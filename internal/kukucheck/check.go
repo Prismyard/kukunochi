@@ -1,0 +1,502 @@
+package kukucheck
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/prismyard/kukunochi/internal/bundle"
+	"github.com/prismyard/kukunochi/internal/kukupolicy"
+	"github.com/prismyard/kukunochi/internal/plan"
+	"github.com/prismyard/kukunochi/internal/qualification"
+)
+
+const PolicyPath = ".kuku/policy.json"
+
+type Request struct {
+	GitDir   string
+	Commit   string
+	Base     string
+	Policy   string
+	PATH     string
+	WorkRoot string
+}
+
+type Issue struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Fix     string `json:"fix"`
+}
+
+type CheckResult struct {
+	Message           string   `json:"message,omitempty"`
+	OutputDigestScope string   `json:"output_digest_scope,omitempty"`
+	ID                string   `json:"id"`
+	PolicySHA256      string   `json:"policy_sha256"`
+	ProfileSHA256     string   `json:"profile_sha256,omitempty"`
+	Argv              []string `json:"argv"`
+	ExecutedArgv      []string `json:"executed_argv,omitempty"`
+	Env               []string `json:"env"`
+	Dir               string   `json:"dir"`
+	ToolSHA256        string   `json:"tool_sha256,omitempty"`
+	InterpreterPath   string   `json:"interpreter_path,omitempty"`
+	InterpreterSHA256 string   `json:"interpreter_sha256,omitempty"`
+	RC                int      `json:"rc"`
+	Code              string   `json:"code"`
+	Output            string   `json:"output"`
+	OutputBase64      string   `json:"output_base64,omitempty"`
+	OutputSHA256      string   `json:"output_sha256,omitempty"`
+	OutputBytes       int64    `json:"output_bytes"`
+	Truncated         bool     `json:"truncated"`
+	DurationMillis    int64    `json:"duration_ms"`
+}
+
+type Report struct {
+	Schema         string        `json:"schema"`
+	Authority      bool          `json:"authority"`
+	Release        bool          `json:"release"`
+	AdviceOnly     bool          `json:"advice_only"`
+	Outcome        string        `json:"outcome"`
+	Code           string        `json:"code"`
+	Message        string        `json:"message"`
+	Fix            string        `json:"fix"`
+	Line           string        `json:"line,omitempty"`
+	Commit         string        `json:"commit,omitempty"`
+	Base           string        `json:"base,omitempty"`
+	Tree           string        `json:"tree,omitempty"`
+	BaseTree       string        `json:"base_tree,omitempty"`
+	TreeSHA256     string        `json:"tree_sha256,omitempty"`
+	PolicySHA256   string        `json:"policy_sha256,omitempty"`
+	PolicySource   string        `json:"policy_source,omitempty"`
+	Isolation      string        `json:"isolation"`
+	Cleanup        string        `json:"cleanup"`
+	ToolClaim      string        `json:"tool_claim"`
+	Issues         []Issue       `json:"issues"`
+	Checks         []CheckResult `json:"checks"`
+	DurationMillis int64         `json:"duration_ms"`
+}
+
+var removeScratch = qualification.RemoveScratch
+
+func NewReport() Report {
+	return Report{Schema: "kuku.check-report.v1", AdviceOnly: true, Outcome: "UNAVAILABLE", Code: "CHECK_UNAVAILABLE",
+		Isolation: "none (same uid)", Cleanup: "process groups; detached sessions are not contained",
+		ToolClaim: "measured executable and direct interpreter bytes; runtime libraries and dynamically loaded code are not pinned",
+		Issues:    []Issue{}, Checks: []CheckResult{}}
+}
+
+func (r Report) ExitCode() int {
+	if r.Outcome == "GREEN" {
+		return 0
+	}
+	if r.Outcome == "RED" {
+		return 1
+	}
+	return 4
+}
+
+func unavailable(r Report, code, message, fix string) Report {
+	r.Outcome, r.Code, r.Message, r.Fix = "UNAVAILABLE", code, message, fix
+	r.Issues = append(r.Issues, Issue{code, message, fix})
+	return r
+}
+
+func policyError(r Report, err error) Report {
+	var p *kukupolicy.Error
+	if errors.As(err, &p) {
+		return unavailable(r, p.Code, p.Message, p.Fix)
+	}
+	return unavailable(r, "POLICY_INVALID", err.Error(), "commit a supported .kuku/policy.json")
+}
+
+func fullID(s string) bool { return len(s) == 40 && strings.Trim(s, "0123456789abcdef") == "" }
+
+func hash(raw []byte) string { sum := sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
+
+func Run(ctx context.Context, req Request) (report Report) {
+	started := time.Now()
+	report = NewReport()
+	report.Commit, report.Base = req.Commit, req.Base
+	defer func() { report.DurationMillis = time.Since(started).Milliseconds() }()
+	if !fullID(req.Commit) || !fullID(req.Base) {
+		return unavailable(report, "REVISION_INVALID", "commit and base must be full lowercase SHA-1 commit IDs", "pass --commit and --base from git rev-parse; symbolic revisions are not accepted")
+	}
+	gitDir, err := filepath.Abs(req.GitDir)
+	if err != nil {
+		return unavailable(report, "REPOSITORY_INVALID", err.Error(), "pass --git-dir pointing to a local Git object store")
+	}
+	gitDir, err = filepath.EvalSymlinks(gitDir)
+	if err != nil {
+		return unavailable(report, "REPOSITORY_INVALID", err.Error(), "pass --git-dir pointing to an existing local Git object store")
+	}
+
+	base, err := bundle.BuildPortable(ctx, gitDir, req.Base, kukupolicy.MaxWorkBytes)
+	if err != nil {
+		return unavailable(report, "BASE_UNAVAILABLE", err.Error(), "fetch the complete SHA-1 base locally; shallow stores, alternates and submodules are not yet supported")
+	}
+	report.BaseTree = base.Tree()
+	raw, err := base.ReadFile(PolicyPath, kukupolicy.MaxPolicyBytes)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return unavailable(report, "POLICY_UNAVAILABLE", err.Error(), "commit a regular readable .kuku/policy.json on the base")
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		if req.Policy == "" {
+			return unavailable(report, "POLICY_ON_LINE", "the base has no committed policy", "commit .kuku/policy.json on the base, or pass --policy FILE@SHA256 for this advice-only bootstrap")
+		}
+		raw, err = explicitPolicy(req.Policy)
+		if err != nil {
+			return unavailable(report, "POLICY_INVALID", err.Error(), "pass a regular policy file followed by @ and its exact SHA-256")
+		}
+		report.PolicySource = "explicit-bootstrap"
+	} else {
+		if req.Policy != "" {
+			return unavailable(report, "POLICY_ON_LINE", "an explicit policy cannot override the committed base policy", "omit --policy; change policy through a reviewed repository change")
+		}
+		report.PolicySource = "base"
+	}
+	p, err := kukupolicy.Decode(raw)
+	if err != nil {
+		return policyError(report, err)
+	}
+	report.Line, report.PolicySHA256 = p.Line.Bookmark, p.Digest()
+	candidate, err := bundle.BuildPortable(ctx, gitDir, req.Commit, kukupolicy.MaxWorkBytes)
+	if err != nil {
+		return unavailable(report, "CANDIDATE_UNAVAILABLE", err.Error(), "fetch the complete SHA-1 candidate locally and resolve unsupported paths or links")
+	}
+	report.Tree, report.TreeSHA256 = candidate.Tree(), candidate.Digest()
+	policies := []kukupolicy.Policy{p}
+	candidateRaw, candidateErr := candidate.ReadFile(PolicyPath, kukupolicy.MaxPolicyBytes)
+	if candidateErr != nil {
+		if report.PolicySource == "base" || !errors.Is(candidateErr, os.ErrNotExist) {
+			report.Issues = append(report.Issues, Issue{"POLICY_INVALID_IN_CANDIDATE", "candidate policy is missing or unreadable", "restore a supported regular .kuku/policy.json in the candidate"})
+		}
+	} else {
+		cp, e := kukupolicy.Decode(candidateRaw)
+		if e != nil {
+			var versionError *kukupolicy.Error
+			if errors.As(e, &versionError) && (versionError.Code == kukupolicy.KukuTooOld || versionError.Code == kukupolicy.PolicyVersionStale) {
+				return policyError(report, e)
+			}
+			report.Issues = append(report.Issues, Issue{"POLICY_INVALID_IN_CANDIDATE", e.Error(), "repair the candidate policy; the base policy still governs this run"})
+		} else {
+			if cp.Line.Bookmark != p.Line.Bookmark {
+				report.Issues = append(report.Issues, Issue{"POLICY_LINE_CHANGED", "candidate changes the protected line name", "keep the line unchanged in this policy change"})
+			}
+			changed := changedChecks(p, cp)
+			if len(changed) > 0 {
+				report.Issues = append(report.Issues, Issue{"POLICY_AMENDMENT_REQUIRED", "candidate removes or changes checks: " + strings.Join(changed, ", "), "review the policy amendment explicitly; this advice cannot authorize it"})
+			}
+			if cp.Digest() != p.Digest() && !sameSelected(p, cp) {
+				policies = append(policies, cp)
+			}
+		}
+	}
+	created, err := os.MkdirTemp(req.WorkRoot, "kuku-check-")
+	if err != nil {
+		return unavailable(report, "WORK_ROOT_UNAVAILABLE", err.Error(), "provide writable temporary storage for a private clean copy")
+	}
+
+	work, err := filepath.EvalSymlinks(created)
+	if err != nil {
+		_ = os.RemoveAll(created)
+		return unavailable(report, "WORK_ROOT_UNAVAILABLE", err.Error(), "provide writable temporary storage for a private clean copy")
+	}
+	defer removeScratch(work)
+
+	leftovers := []Issue{}
+	pathValue, err := executionPath(req.PATH)
+	if err != nil {
+		return unavailable(report, "TOOL_PATH_INVALID", err.Error(), "use PATH containing only absolute existing tool directories")
+	}
+	for _, policy := range policies {
+		if ctx.Err() != nil {
+			return unavailable(report, "CHECK_CANCELLED", ctx.Err().Error(), "rerun the same check when ready")
+		}
+		if candidate.ByteCount() > policy.Limits.WorkBytes {
+			return unavailable(report, "WORK_ROOT_FULL", "candidate tree exceeds policy limits.work_bytes", "raise the reviewed input-tree limit or reduce the candidate tree")
+		}
+		for _, id := range policy.SelectedIDs() {
+			result, cleanupErr := runCheck(ctx, candidate, policy, id, work, pathValue)
+			report.Checks = append(report.Checks, result)
+			if cleanupErr != nil {
+				leftovers = append(leftovers, Issue{"WORK_CLEANUP_FAILED", "check " + id + " finished, but its private copy could not be removed: " + cleanupErr.Error(), "remove the named private check directory once none of its processes is still running; the check result itself is unaffected"})
+			}
+		}
+	}
+	report.Outcome, report.Code, report.Message = "GREEN", "CHECKS_PASSED", "all selected checks passed in private clean copies; advice only"
+	couldNotCheck := false
+	for _, check := range report.Checks {
+		if check.RC != 0 || check.Code != "" && check.Code != "CHECK_PASSED" {
+			report.Outcome, report.Code, report.Message, report.Fix = "RED", "CHECK_FAILED", "one or more selected checks failed", "fix the named check and rerun the same candidate"
+			if check.Code != "CHECK_FAILED" {
+				couldNotCheck = true
+			}
+			message := "check " + check.ID + " did not pass"
+			if check.Message != "" {
+				message += ": " + check.Message
+			}
+			report.Issues = append(report.Issues, Issue{check.Code, message, checkFix(check.Code)})
+		}
+	}
+	if couldNotCheck {
+		report.Outcome = "UNAVAILABLE"
+	}
+	if len(report.Issues) > 0 {
+		if report.Outcome == "GREEN" {
+			report.Outcome = "RED"
+		}
+		if report.Code == "CHECKS_PASSED" {
+			report.Code, report.Message, report.Fix = report.Issues[0].Code, report.Issues[0].Message, report.Issues[0].Fix
+		}
+	}
+	if len(report.Checks) == 0 {
+		return unavailable(report, "NO_CHECKS_RAN", "no selected check could run", "resolve the named policy, tool or execution issue")
+	}
+	report.Issues = append(report.Issues, leftovers...)
+	return report
+}
+
+func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupolicy.Policy, id, work, pathValue string) (result CheckResult, cleanupErr error) {
+	check := policy.Checks[id]
+	toolName := check.Tool.Host
+	if toolName == "" {
+		toolName = check.Tool.Tree
+	}
+	result = CheckResult{ID: id, PolicySHA256: policy.Digest(), Argv: append([]string{toolName}, check.Args...), Env: []string{}, RC: 255}
+	fail := func(code string, err error) (CheckResult, error) {
+		result.Code = code
+		result.Message = err.Error()
+		return result, nil
+	}
+	world, err := os.MkdirTemp(work, "check-")
+	if err != nil {
+		return fail("WORK_ROOT_UNAVAILABLE", err)
+	}
+	defer func() { cleanupErr = removeScratch(world) }()
+	tree := filepath.Join(world, "tree")
+	if err = candidate.Stage(ctx, tree); err != nil {
+		return fail("TREE_STAGE_FAILED", err)
+	}
+	home, tmp := filepath.Join(world, "home"), filepath.Join(world, "tmp")
+	for _, dir := range []string{home, tmp} {
+		if err = os.Mkdir(dir, 0700); err != nil {
+			return fail("WORK_ROOT_UNAVAILABLE", err)
+		}
+	}
+	executable, err := resolveTool(check.Tool, tree, pathValue)
+	if err != nil {
+		return fail("TOOL_UNAVAILABLE", err)
+	}
+	result.Argv = append([]string{executable}, check.Args...)
+	dir, err := filepath.EvalSymlinks(filepath.Join(tree, filepath.FromSlash(check.Params.Dir)))
+	if err != nil || !within(tree, dir) {
+		return fail("CHECK_DIRECTORY_INVALID", errors.New("working directory must exist inside the clean tree"))
+	}
+	result.Dir = dir
+	pin, err := qualification.ExecutableDigest(executable)
+	if err != nil {
+		return fail("TOOL_UNAVAILABLE", err)
+	}
+	envList := kukupolicy.ExecutionEnvironment(check.Env, pathValue, home, tmp)
+
+	profileID := "kuku-" + hash([]byte(id))
+	profile := plan.Profile{FullCheckSet: "full", CheckSets: []plan.CheckSet{{Name: "full", Execution: "local-static", Checks: []plan.Check{{ID: profileID, Argv: result.Argv, SHA256: pin}}}}, Classes: []plan.PathClass{}}
+	profileSHA, err := plan.ProfileDigest(profile)
+	if err != nil {
+		return fail("CHECK_PROFILE_INVALID", err)
+	}
+	checks := []qualification.AdviceCheck{{ID: id, Argv: result.Argv, Env: envList, Dir: dir, SHA256: pin}}
+	results, err := qualification.RunAdvice(ctx, checks, qualification.AdviceLimits{OutputBytes: policy.Limits.OutputBytes, Timeout: time.Duration(policy.Limits.TimeoutSeconds) * time.Second})
+	if err != nil {
+		return fail("CHECK_RUNNER_FAILED", err)
+	}
+	if len(results) != 1 {
+		return fail("CHECK_RUNNER_FAILED", errors.New("runner did not return exactly one selected check"))
+	}
+	r := results[0]
+	if r.Code == "GREEN" {
+		r.Code = "CHECK_PASSED"
+	}
+	result = CheckResult{ID: r.ID, PolicySHA256: policy.Digest(), ProfileSHA256: profileSHA, Argv: r.Argv, ExecutedArgv: r.ExecutedArgv, Env: r.Env, Dir: r.Dir, ToolSHA256: r.SHA256, InterpreterPath: r.InterpreterPath, InterpreterSHA256: r.InterpreterSHA256, RC: r.RC, Code: r.Code, Output: string(r.Output), OutputSHA256: r.OutputSHA256, OutputDigestScope: "retained-output", OutputBytes: r.OutputBytes, Truncated: r.Truncated, DurationMillis: r.DurationMillis}
+	if !utf8.Valid(r.Output) {
+		result.Output = ""
+		result.OutputBase64 = base64.StdEncoding.EncodeToString(r.Output)
+	}
+	if ctx.Err() == nil {
+		if err = candidate.VerifyTracked(ctx, tree); err != nil {
+			result.Code = "TREE_CHANGED_DURING_CHECK"
+			result.Message = err.Error()
+		}
+	}
+	return result, nil
+}
+
+func explicitPolicy(spec string) ([]byte, error) {
+	file, digest, ok := strings.Cut(spec, "@")
+	if !ok || file == "" || len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" {
+		return nil, errors.New("expected FILE@SHA256")
+	}
+	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > kukupolicy.MaxPolicyBytes {
+		return nil, errors.New("policy must be a bounded regular file")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, kukupolicy.MaxPolicyBytes+1))
+	if err != nil || len(raw) > kukupolicy.MaxPolicyBytes || hash(raw) != digest {
+		return nil, errors.New("explicit policy bytes do not match their digest")
+	}
+	return raw, nil
+}
+
+func changedChecks(base, candidate kukupolicy.Policy) []string {
+	changed := []string{}
+	for id, c := range base.Checks {
+		n, ok := candidate.Checks[id]
+		if !ok || !sameCheck(c, n) {
+			changed = append(changed, id)
+		}
+	}
+	position := 0
+	for _, id := range candidate.SelectedIDs() {
+		if position < len(base.SelectedIDs()) && id == base.SelectedIDs()[position] {
+			position++
+		}
+	}
+	if position != len(base.SelectedIDs()) {
+		changed = append(changed, "profile:"+base.Line.Checks)
+	}
+	sort.Strings(changed)
+	return changed
+}
+
+func sameSelected(a, b kukupolicy.Policy) bool {
+	if a.Limits != b.Limits {
+		return false
+	}
+	ids := a.SelectedIDs()
+	if !reflect.DeepEqual(ids, b.SelectedIDs()) {
+		return false
+	}
+	for _, id := range ids {
+		if !sameCheck(a.Checks[id], b.Checks[id]) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameCheck(a, b kukupolicy.Check) bool {
+	if a.Params.Dir == "" {
+		a.Params.Dir = "."
+	}
+	if b.Params.Dir == "" {
+		b.Params.Dir = "."
+	}
+	x, err := json.Marshal(a)
+	if err != nil {
+		return false
+	}
+	y, err := json.Marshal(b)
+	return err == nil && string(x) == string(y)
+}
+
+func executionPath(value string) (string, error) {
+	if value == "" {
+		value = plan.LegacyExecutionPath
+	}
+	dirs := strings.Split(value, string(os.PathListSeparator))
+	seen := map[string]bool{}
+	out := []string{}
+	for _, dir := range dirs {
+		if !filepath.IsAbs(dir) || strings.ContainsAny(dir, "\x00\r\n") {
+			return "", errors.New("PATH contains a relative, empty or invalid entry")
+		}
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			continue
+		}
+		info, err := os.Stat(resolved)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if !seen[resolved] {
+			seen[resolved] = true
+			out = append(out, resolved)
+		}
+	}
+	if len(out) == 0 {
+		return "", errors.New("PATH contains no available absolute tool directory")
+	}
+	return strings.Join(out, string(os.PathListSeparator)), nil
+}
+
+func resolveTool(tool kukupolicy.Tool, root, pathValue string) (string, error) {
+	if tool.Tree != "" {
+		p, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(tool.Tree)))
+		if err != nil {
+			return "", err
+		}
+		if !within(root, p) {
+			return "", errors.New("tree tool escapes clean root")
+		}
+		return p, nil
+	}
+	for _, dir := range filepath.SplitList(pathValue) {
+		p := filepath.Join(dir, tool.Host)
+		info, err := os.Stat(p)
+		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
+			return filepath.EvalSymlinks(p)
+		}
+	}
+	return "", fmt.Errorf("tool %q is not on the execution PATH", tool.Host)
+}
+
+func within(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func checkFix(code string) string {
+	switch code {
+	case "TREE_CHANGED_DURING_CHECK":
+		return "keep tracked check inputs unchanged; write generated files or test mutations to temporary copies"
+	case "TOOL_UNAVAILABLE", "TOOL_PIN_MISMATCH", "TOOL_CHANGED":
+		return "install the intended concrete tool, verify its bytes are stable, and rerun the same candidate"
+	case "INTERPRETER_UNPINNED", "INTERPRETER_INVALID":
+		return "use a direct interpreter shebang or name the interpreter as the policy tool"
+	case "INTERPRETER_UNAVAILABLE":
+		return "install the shebang's named interpreter or select an existing direct interpreter as the policy tool"
+	case "EXEC_START":
+		return "use a tool built for this machine, or give the executable script a valid direct interpreter shebang"
+	case "CHECK_DIRECTORY_INVALID", "DIRECTORY_INVALID", "DIRECTORY_CHANGED":
+		return "set params.dir to an existing stable directory inside the checked tree"
+	case "OUTPUT_LIMIT":
+		return "reduce check output or raise the reviewed limits.output_bytes and rerun"
+	case "CHECK_TIMEOUT":
+		return "fix the slow check or adjust the reviewed limits.timeout_seconds and rerun"
+	case "CHECK_CANCELLED":
+		return "rerun the same candidate when ready"
+	case "WORK_CLEANUP_FAILED":
+		return "remove the named private test directory after stopping its processes, then rerun"
+	default:
+		return "fix the named check or local execution failure and rerun the same candidate"
+	}
+}
+

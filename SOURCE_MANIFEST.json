@@ -1,0 +1,2135 @@
+{
+  "schema": "kuku.source-export.v2",
+  "source_commit": "e8413d80074272e8379685b3ff88d2a149d95405",
+  "privacy_policy_sha256": "fd6e3fd107ef96339abd37608098f5ac20d364ba4c1f5eb8d3a93a2e17382609",
+  "files": [
+    {
+      "source": "native/trunk-guard/cmd/kuku/command_override.go",
+      "export": "cmd/kuku/command_override.go",
+      "source_sha256": "e5f6fa0cb9b1d4ea2a123b100214afc6ed4969e669d4cc2bd7548d728bbb3e90",
+      "export_sha256": "d7beeb05478f7bfc08239ae69472f19d4598bd7d16716efd88994b40ceefaec0",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/diagnostics.go",
+      "export": "cmd/kuku/diagnostics.go",
+      "source_sha256": "6e635a850db8bf15711af306700cb6cd1de4a37322b16cd1a2d839bd33aa71f3",
+      "export_sha256": "95b2ede32720a39af73f4275c3e2b0e861058db62d9c9bd3514bdae5549cef68",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/direct_commands.go",
+      "export": "cmd/kuku/direct_commands.go",
+      "source_sha256": "0ebc45f9d32d7143f3ce1cf52c1a55740cc0e03f80a9ae1527ddbb6a6e0ce167",
+      "export_sha256": "c3b78cd6bbc09cd4e627a31bca4332cd0a98fe90eb58ee988874957c964b8d61",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/help.go",
+      "export": "cmd/kuku/help.go",
+      "source_sha256": "4624fbd35d02aeef8e5ea510e645cfad47f61c3a4531f30719c941a37fb00e7e",
+      "export_sha256": "17e52625a5124427c09d0c900e3a3cac2726db281687f19725143e02b3efa140",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/init.go",
+      "export": "cmd/kuku/init.go",
+      "source_sha256": "bf47f6487aa72e2806f8eeae1b021601332c6eff74546a648ec1da49a1c3d860",
+      "export_sha256": "9fb2db62284d7f3d6a2a957c18eab03231ba9212a0b764ae7ca369fd3369306a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/init_guided.go",
+      "export": "cmd/kuku/init_guided.go",
+      "source_sha256": "257f9c439ef248efade1cec5c5011e105c921ceba229a01912dc78f50caf0d19",
+      "export_sha256": "40e579c9e46fc0817721e9c148e1b2c21fd56833718437a3b34329e3c0db6216",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/init_project.go",
+      "export": "cmd/kuku/init_project.go",
+      "source_sha256": "25e4b9acc682f8d6f4c21d31999d149417f401bda4e483dced493a8a8b49bfad",
+      "export_sha256": "8251ead47f204a40335113a66b0497298320ec731ff8f55db86a6a05de15e08a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/main.go",
+      "export": "cmd/kuku/main.go",
+      "source_sha256": "3e6fae560bcaf34ae5f22ee02ec7637a43283f9cb25def841369425f117402e4",
+      "export_sha256": "8c697d23a3b378563edb91a925bbee2dcd23c7496f61abfe1ab9e3475a984c46",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/profile_commands.go",
+      "export": "cmd/kuku/profile_commands.go",
+      "source_sha256": "f26037071a174bb65c6ec6ffbf8bde048887fd3ab428d4d68d16af870c08c306",
+      "export_sha256": "49bb9f8ab591b759d6a46ef38c0e3d1fc40582b669298430add6301b11d44d30",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/project_config.go",
+      "export": "cmd/kuku/project_config.go",
+      "source_sha256": "cbae56d0f91f75df897c870e3fa5565b623c52e8615c2250d686e3bf226fad8b",
+      "export_sha256": "9bed5940b2151426a8f23b142ec70c7bc28466287fff6d6d9ca618ed42b7bb8f",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/public_bough.go",
+      "export": "cmd/kuku/public_bough.go",
+      "source_sha256": "0ad57019b7c9882c8f47c554d4429af4fd37922f38dbedc33772c278ec83bd44",
+      "export_sha256": "55d2acb9aaf0e6672334d5c4aee26679cc43b427eb4220e6258844abd87966c4",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/public_bough_land_runtime.go",
+      "export": "cmd/kuku/public_bough_land_runtime.go",
+      "source_sha256": "d0e8a9c1f0f9e0836546deb66e70387ae403d75165ad4be88a3caaf92e5f9c22",
+      "export_sha256": "bfefa3cbaf1cafde19781040a2f68dda15a182e3d4be714db9ed98c701a7fdd6",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/public_bough_lane_b_runtime.go",
+      "export": "cmd/kuku/public_bough_lane_b_runtime.go",
+      "source_sha256": "4a916d72604dc2eb9dfe89415897a0718f3ca7bc15fa1996fdcc6af79574da7a",
+      "export_sha256": "81393a28df045cbb7ac71a6302f36feb6b89df949cfed0b380d0aad41740d057",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/public_bough_retire_runtime.go",
+      "export": "cmd/kuku/public_bough_retire_runtime.go",
+      "source_sha256": "ead2053ea443610f8b64177164b1e35c1b872380f4e29c61579342b22c30e25a",
+      "export_sha256": "d736fe463bd280beb821bbb3d3dda4e6ee2a668ac61a1f1292574aa534c10ecb",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/public_bough_runtime.go",
+      "export": "cmd/kuku/public_bough_runtime.go",
+      "source_sha256": "71155c49a7137ebb1bb4707c87c91b4feec4ba5bc20d2bcf8db2457215114177",
+      "export_sha256": "235b207b08355873782e0fe076897ededd3a3737eeb255edcc1954c6cfe5bd6b",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/stones_commands.go",
+      "export": "cmd/kuku/stones_commands.go",
+      "source_sha256": "9f1839bcbdd53860ac7a654e29a1ce69ea1b95fcdbe6cf56b1d0acdb88b7ee47",
+      "export_sha256": "9decae6e83ba050687d535e34f4ab39dfcbad879e8e1065309514ec732f91008",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/version.go",
+      "export": "cmd/kuku/version.go",
+      "source_sha256": "502d0c79b0579e0e3a56612642d1bd312bd8ad1855dd5e0bb00f7f343310c0db",
+      "export_sha256": "e1b26db29e178f195862efb2f6cc434f1a13930f17b3adf04a93618484f85de3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/cmd/kuku/work_commands.go",
+      "export": "cmd/kuku/work_commands.go",
+      "source_sha256": "0548f466f797380f7a5806a30a525e5c6d9e974e7e09a147efab4180dcdc03bb",
+      "export_sha256": "abe986009c6e3598796d5c897e4b2772e47b53fba50a23fcabd39ad3d40d7198",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/go.mod",
+      "export": "go.mod",
+      "source_sha256": "f1a36f55c498d445adfcf42904d9f30ac21f589cfec020ebf5aa8b537220dbed",
+      "export_sha256": "37fb893f40b500b5a8d11d3bf51276d275937cf28aa80d8c808bab6992ef50ae",
+      "transform": "module-path"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/census.go",
+      "export": "internal/boughpublic/census.go",
+      "source_sha256": "dd6423cdd93ffa313e794b7ddb066c072cd316a332cf4fd49533e4f5009775c9",
+      "export_sha256": "aa777e36b840441e0f4c9bb6523f8a27be46c598078fead10f9c8714cb1da083",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/census_read_linux.go",
+      "export": "internal/boughpublic/census_read_linux.go",
+      "source_sha256": "3fc41c4dadf8a81b2321c369d547872458e4a3c759e60c5d793f0a2d869f2bbe",
+      "export_sha256": "12a38b6ce053dac25442f25a98aaa956d7a3a08d93792ffbc143b03e6f307862",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/census_read_other.go",
+      "export": "internal/boughpublic/census_read_other.go",
+      "source_sha256": "7d85becd445dfc9beceecd28b01b32bad67de15763d9d9abf7e5e3c8cee3b347",
+      "export_sha256": "f95e77c7fdb65afd9800e5f4b59a4ddd13d9810065872cd1f0ec49338c129373",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/codec.go",
+      "export": "internal/boughpublic/codec.go",
+      "source_sha256": "7a6b4820dbaba77ee15a15a9e5e0682b2eca3ee8a58186145a5b569ebcfb4682",
+      "export_sha256": "d23a12bcfef3c57d38943d6b53db63abced42e8efd32a0e3e4667bc1f7ac0460",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/init_state.go",
+      "export": "internal/boughpublic/init_state.go",
+      "source_sha256": "5283606245e08b41115896aa5203774d5238902d0f2bf0622bc831d47fbcee2b",
+      "export_sha256": "580be5cf8e7f07517e00df1af319ee753952425d1e71d3a2fbb290910a222557",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/init_state_linux.go",
+      "export": "internal/boughpublic/init_state_linux.go",
+      "source_sha256": "d886f22af26e77688d9032db80ee4f56c87760126f51b687acfd847b2076ebd2",
+      "export_sha256": "08fe5c344b66bf9c9d3aa77083503f47c0e9b3332d50f770d7d86499d9c357a9",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/init_state_other.go",
+      "export": "internal/boughpublic/init_state_other.go",
+      "source_sha256": "ebf1cba2a6b88054ec039b4a7534b042e20e48776dd2e6b7c77c28932089c975",
+      "export_sha256": "ab6ea6f423bd9ccf9edcd23493de3444a411ac439feeedccdec5cd58f77b3c53",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/lifecycle.go",
+      "export": "internal/boughpublic/lifecycle.go",
+      "source_sha256": "c30108553a1afa2765bc4ca440142cb1c883c949c87cb8a4fdec21e60a3cb2fe",
+      "export_sha256": "58d71ba942b60f04634bab359ae4b7c30e34110263427d1656698e6955a9ba03",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/operation_lock.go",
+      "export": "internal/boughpublic/operation_lock.go",
+      "source_sha256": "a66b45df9e228917cacdb1d61e85452f73ebd32e61d2f97cd0ea33f2b7457390",
+      "export_sha256": "4475b7d5f22125b30674006f7a5556104b2d75facaf8d812f553bfd51f5f32f3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/operation_lock_linux.go",
+      "export": "internal/boughpublic/operation_lock_linux.go",
+      "source_sha256": "143378c6fb82cfa9f009f1e5f1e4c75fa541850338a4ed39aa92f4cecfdd7ec0",
+      "export_sha256": "050d86ecae5c9995c30266ea28aa15754e24cc6ad8ee4bed1f1633ff66f292e6",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/operation_lock_other.go",
+      "export": "internal/boughpublic/operation_lock_other.go",
+      "source_sha256": "71b295936171d05ea94e75c69cca9e7b2d725a08d41b9f44a3c397fa6e2697eb",
+      "export_sha256": "0c0883e80cfc6bd8f99b31b76ba340f11fc4c3c5c9307e48381704d442dd58fe",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/snapshot_origin.go",
+      "export": "internal/boughpublic/snapshot_origin.go",
+      "source_sha256": "72b83de340f84e1cd2777f8f725256c69c0b45b51c60a5442bd46d39509ee48e",
+      "export_sha256": "f0fa886550cd1ea1e2ea29c61f39e59aaa1e335aacafc80d4c5e2857abb15c11",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/store.go",
+      "export": "internal/boughpublic/store.go",
+      "source_sha256": "ece827da0a5f1c97027b8d2d5abfe3423b6f8254652c1b6f738ca66670bef7c0",
+      "export_sha256": "a133a3820b9155766ebb49feb87d7993929d1f9c7f81a42c208ff356976cf56a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughpublic/store_other.go",
+      "export": "internal/boughpublic/store_other.go",
+      "source_sha256": "a4445b4a058806d40ec7f69c7b21accc4c408680dbf7ae7a246f57cf70940d61",
+      "export_sha256": "0384a08530f3f336eed3f70918d9dbf558d12540e0760b2d8696a67899c1b64e",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/boughscratch/world.go",
+      "export": "internal/boughscratch/world.go",
+      "source_sha256": "6a727543192954a491e10bd1802be966a793fdc3af1c4283be5e163355595304",
+      "export_sha256": "85ede2a5e6eee9bf922ae44bfba1938d6886c7c639be61833cbeb056b0efc17e",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/bundle/bundle.go",
+      "export": "internal/bundle/bundle.go",
+      "source_sha256": "725dcb8394778eb49a551e57303268dfdc1f1e4e6ee1d14504d6bcd80f4b70e6",
+      "export_sha256": "9a7ff45376bb0bbef401505486d3e3fbf861bdcd9f30de6bf78cc57c1eed2a11",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/bundle/configuration.go",
+      "export": "internal/bundle/configuration.go",
+      "source_sha256": "0d599bf8c30de242399c7e419f18e5d45e10a21abff9440cc62044e011c11670",
+      "export_sha256": "29f8ca4320a745ba7a0c011af2a02876b09e5bf315852b0df87a0300d392fd76",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/bundle/content.go",
+      "export": "internal/bundle/content.go",
+      "source_sha256": "b1caa7c994ff71021c3bb8630e80f0d67b543a0fbf578f10edc8e5b7a3dc52a4",
+      "export_sha256": "bd0ed597551d6a8a3cb593ec8fef60f108240d4a88bf84cbe2125ae28484f832",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/bundle/portable.go",
+      "export": "internal/bundle/portable.go",
+      "source_sha256": "5b815067159a5babc299a1cbebd3e7097694b9d509dd0fc3ab59ba0b2ffbc7c4",
+      "export_sha256": "1571f11d0de11d88ae018d451ee3a074c1f16a825bb616038637961255631cda",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/bundle/receive.go",
+      "export": "internal/bundle/receive.go",
+      "source_sha256": "5f35d255fc8e39da7746754d6015d7d59fc45df46a3a94f08b6d26c0c53a2c64",
+      "export_sha256": "d7174276d2a31e388c11359426d6151e817c7e7313c4b9d94de468be31858a45",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/checkreuse/store.go",
+      "export": "internal/checkreuse/store.go",
+      "source_sha256": "8d36eaf12d3b3ff40847679b80b2be4e4ea77c45ff48f4221b8d2267bdd51e48",
+      "export_sha256": "76598e161ce7e4562b6d29deaa8ba826ade242b5fde15f9863410ca55e16012a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/commandguard/git.go",
+      "export": "internal/commandguard/git.go",
+      "source_sha256": "4e056a5bf1e06b7b291429f51127c3066cf25845275a88eb52dc56dc2cba9d1b",
+      "export_sha256": "0eeff908a0cd3672d49d85b1a02877c4c33598f1f1c42ffbcb188c50f3ce1a7e",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/commandguard/jj.go",
+      "export": "internal/commandguard/jj.go",
+      "source_sha256": "96ef8a4eb54680270658f4f14e32e55fe3562e8b7ca3ee1b18e4c5b364318868",
+      "export_sha256": "e50aa14f0ead998b02dff29b46ce131584cd4d0394e6842c845a7a3cc2ced8dd",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/commandguard/override.go",
+      "export": "internal/commandguard/override.go",
+      "source_sha256": "3f6c3bcdb2c8bfd90a87370143f68898689e019d162955c28c4a887e293eb787",
+      "export_sha256": "446e6604e38e1182a771018316af2f378a0b57d261baf8d2e7faaa6504f739bf",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/commandguard/public_target.go",
+      "export": "internal/commandguard/public_target.go",
+      "source_sha256": "c7c946293a6d13dcd2122bafc09a7946044eab2b5394a69587f530dd803b83c7",
+      "export_sha256": "14a0c6196da123db3b5d8f5b0d99a4049449689e91828486f8c99745f38883c0",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/generationlock/child_allocation.go",
+      "export": "internal/generationlock/child_allocation.go",
+      "source_sha256": "d03c237f722ca077f6b86d576c47e31be2f29fb77ef5861de05c0e068d692198",
+      "export_sha256": "1da0569af8d5261a7265a3cf216cbfef7952f2193e5ab8f88c5278c2c0ff2c3b",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/generationlock/lock.go",
+      "export": "internal/generationlock/lock.go",
+      "source_sha256": "786725471b87d9a617e483124d7662e8a077f71bb9bcd9f8ad85afc3123a74c6",
+      "export_sha256": "416d481f9f03a214195987a1919f59d00fd9509d1cab48b26b6c4632b143f9c1",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/gitobject/query.go",
+      "export": "internal/gitobject/query.go",
+      "source_sha256": "89f88fffc8f5daa5575147d2a1046533fccee1131a25519deee0d2a1e23b1bea",
+      "export_sha256": "c5d1e5c4f5567ac4bf8ba0ba690c5851ecb9845f3f1dfb632fbfb62fec916946",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/gitobject/store.go",
+      "export": "internal/gitobject/store.go",
+      "source_sha256": "e06ac9991765fc47d1a106affd26ae7ab427fdd2c363fb90257871b1be21763c",
+      "export_sha256": "a4a2e3a3074bb1de12f7c8e2143faffdba1b7e637901096ad396d0c7460a8dad",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/helpers/process.go",
+      "export": "internal/helpers/process.go",
+      "source_sha256": "7b01ace2c8e1586fefce2b7d7921a4b92abb49a18fa7d6a2a742fe8bd261a973",
+      "export_sha256": "0b659ce7f3421d4853360faa0f8393fb6c6d0c6afcc43f87c4571047ea0a9c29",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/helpers/process_boundary.go",
+      "export": "internal/helpers/process_boundary.go",
+      "source_sha256": "613cb18b012feab79f7707809dcac0f83201dc8b0580990b0fe400f7deb0d078",
+      "export_sha256": "07431788255c86f1b4730e5eb2a02a83c12c586306c022265882e560cac1a9e9",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/helpers/process_containment_linux.go",
+      "export": "internal/helpers/process_containment_linux.go",
+      "source_sha256": "8b606d383c4726bd029cd3efdeddafdd1aa6eb538c36d7c46ced6f4701c8df29",
+      "export_sha256": "3c222d280a2e9b4e61fcfb5bd27ecb0d6d6afd2965a881094f5555f4d6090b33",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/helpers/process_containment_other.go",
+      "export": "internal/helpers/process_containment_other.go",
+      "source_sha256": "fb6a157fe758e3ccfab413d083f0c63a6890a155de2521f613f9a5f32323e1f2",
+      "export_sha256": "e851fd46ec9ae51dc1733c1b54405e0e6ee36966710c17003288dd2bc427a3cd",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/helpers/process_stream.go",
+      "export": "internal/helpers/process_stream.go",
+      "source_sha256": "9d5c87271f1268de8eff8d5d9feb142142b5439b1814b659c891c184ec3f7516",
+      "export_sha256": "85765b6356a4d92ce89c75091df9372e87dbae5d7a40d797c4f4cd2f0c41f829",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/archival.go",
+      "export": "internal/jj/archival.go",
+      "source_sha256": "4e2044014c9bf952111e7528840bb69c6e54cc2c87762ddf8bb5bf945cbfcee7",
+      "export_sha256": "2e4300f816999513e5395216ab0379d7b21c550de4db17d21c979b4a717c0228",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/caller_tree.go",
+      "export": "internal/jj/caller_tree.go",
+      "source_sha256": "b9301e3275dd2661e4f53594f3eb1c1f5796648a4d6e4dd24e676db18206530d",
+      "export_sha256": "adfcd08e313f7c60b2a5bc9274b23e2f0949ed4e247c6d182a80b2c60b043dbc",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/estate.go",
+      "export": "internal/jj/estate.go",
+      "source_sha256": "9a8c1043a7a50d1fe9b95ae6bf76b08896a13e64130c7828bab0f23d3bd7fbf5",
+      "export_sha256": "fc5ec8a6a367179723bc1066db4f34bc0a39f75f90182f59e59f6a8e0785673b",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/file_fingerprint.go",
+      "export": "internal/jj/file_fingerprint.go",
+      "source_sha256": "fa97b8826115bfb07281567df6ae3dcae8e7459dbdfaf52e25a51d510e7c4c6e",
+      "export_sha256": "c800a90ad4caea01389d2ca8935a3267fe58d2392b7288938b0caeabeb3d3abe",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/manifest_diff.go",
+      "export": "internal/jj/manifest_diff.go",
+      "source_sha256": "b25b3d80215ed2c2f10326d3ceb39f11aebe973cd270fbe8f5b06a55869573d1",
+      "export_sha256": "a6d34b5568788de94aae2182c67d5aee39d6f02dd1b57eb87a2d38cfb9975254",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/operation_scope.go",
+      "export": "internal/jj/operation_scope.go",
+      "source_sha256": "6d53bf48ffdf6f241a52b4f6ab2ad07082b0194c61c4b0df1ae4d7270ee7e27a",
+      "export_sha256": "c324516a69cb63b283c3f3dc91b573254161d165912907fee5657c88bc871bcc",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/operation_transitions.go",
+      "export": "internal/jj/operation_transitions.go",
+      "source_sha256": "c67efea5abe78f7ebe31ebd7d40c514121114fc0f144855f308562c12b06ee92",
+      "export_sha256": "854b0aeb46cacef0341d225e116168350e5715bfe801deac4078b59263e1dc1e",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/protected_history.go",
+      "export": "internal/jj/protected_history.go",
+      "source_sha256": "4802f2888efb6e86f109c534fd3a8c6bcae935ce5046e275f75f4b9831de0962",
+      "export_sha256": "86f0b3eeabf2d7627a876eddfe255553bf72ac68db68ce9f4b3c766878b9d171",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/read.go",
+      "export": "internal/jj/read.go",
+      "source_sha256": "b11e6774dba67a40b86e261b140b72419a664ac4553d2b9a0af281eef6acfa63",
+      "export_sha256": "46ab952e581a5eebebfd99ab19f9b16fe7c4810974e8911d96a788a63205327b",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/rollback.go",
+      "export": "internal/jj/rollback.go",
+      "source_sha256": "133d46abcdbe160f14cdb6e6d6a056cd8b08aa02ce135759c5ac5bb6db3d2224",
+      "export_sha256": "341e7d41bcc0c64f759e7e40fd5fb865366ef4cc0bd05d5e3bc67126e46155c0",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/room_facts.go",
+      "export": "internal/jj/room_facts.go",
+      "source_sha256": "00b00a1a22aa0b7f8729782006e3fefb989744d379842aa609b2412f593a33b0",
+      "export_sha256": "7fc2a047c84926e2dd093e0f91d035307908501a5dab54d18d5e00280d0d39e4",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/scope_bookmarks.go",
+      "export": "internal/jj/scope_bookmarks.go",
+      "source_sha256": "daaa2b07d2ee09f52332fd3abaf89ee857c68f80280b7388b23e401cf6d88834",
+      "export_sha256": "9f702c0e83f88ca09fdd3490243e90a6f47fbec2da36c03fcd0d129a97e41194",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/scope_proof.go",
+      "export": "internal/jj/scope_proof.go",
+      "source_sha256": "6ccae938a66f97170dde70a93ad15b950c6dc20d7889bd55d957a9b0636c13d6",
+      "export_sha256": "5863345142f1706d18ff822922ae37c305e733c237aa1922892639e9782a410d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/train.go",
+      "export": "internal/jj/train.go",
+      "source_sha256": "c638f61149d23d536712c20dbdf0b66850938ba8e163d6754b7d039af5a0b0ea",
+      "export_sha256": "0d468f630e851251a2559907f5d9f241a27ea82922c87baf9229839fd3344c67",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jj/write.go",
+      "export": "internal/jj/write.go",
+      "source_sha256": "242019193be75363282aaa919ec96451f2a5df4fc23888c1dd28fbc643c36be1",
+      "export_sha256": "0b592951d42388177be4d1b059e00913603a0d697e365eec06687393fa262ea5",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jqjson/decode.go",
+      "export": "internal/jqjson/decode.go",
+      "source_sha256": "95cdeb4c98c0dc8ce665f2cd7a138b16bc54b37917e8f895d081677871710f96",
+      "export_sha256": "127f1b9ffb93395ffd771f650ca7ebd8bf07812948ef45f98f8c9b3982fba6aa",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jqjson/encoding.go",
+      "export": "internal/jqjson/encoding.go",
+      "source_sha256": "360ee8676d2f239b06aee32aaa2350377995bfe3550ec5576850eecc49351fe9",
+      "export_sha256": "abff6561080d86a59e69459b700403b222c23bf369e2baf3435bb0b5b54a3916",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jqjson/marshal.go",
+      "export": "internal/jqjson/marshal.go",
+      "source_sha256": "f19f40524190dd6cd63247bdf796f0f8db65d515457bb4dc775705cfb8ffcb44",
+      "export_sha256": "c20430892d6300cff6e3875bf5bf1bca1916dfd1146b75439bc8fabd2f22528e",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jqval/compare.go",
+      "export": "internal/jqval/compare.go",
+      "source_sha256": "a46a020f4a780167d026778cc6fadf19f8ae85628839bb791f7f2edf175e187e",
+      "export_sha256": "321c46cac0a77d12354329e2cde3a9e580aa4de83e36d3ac07aa0032f2f4c116",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jqval/number.go",
+      "export": "internal/jqval/number.go",
+      "source_sha256": "4493e939b1e72ef5b4401b70ca850ce11f092ea50680f7e4fd276e4a54e9e80c",
+      "export_sha256": "5d999e5ee9deaeb1471f0403e1d1684f3070b67c0b81609984b0361a7d9dda33",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jqval/regex.go",
+      "export": "internal/jqval/regex.go",
+      "source_sha256": "54e0b3089be89b4097a80f7261b0a207a00be7b5b3fe26f44f410ac9647ed451",
+      "export_sha256": "21fee36491f7682d390132de6465f361e77061d4ad2d2704ef379ede58e867e0",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/jqval/value.go",
+      "export": "internal/jqval/value.go",
+      "source_sha256": "a26e98ac65e48245b2287cd3f7f0a2d8d974b086dbc9628ade70f9b68b86cf7a",
+      "export_sha256": "ee764ba1312226bdbb01877ec0b54b555a113417e75db6577a8676e2b41c2f76",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukubranch/commands.go",
+      "export": "internal/kukubranch/commands.go",
+      "source_sha256": "880296900848daea54af1c59fb2b2a98640a83c69aed969789d5fc2ec49ff844",
+      "export_sha256": "fe09fdbea2e1bbd7c20cd951071b545c7bf64ecb0c5d8ceba67720d27c41d5b7",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukubranch/reconcile.go",
+      "export": "internal/kukubranch/reconcile.go",
+      "source_sha256": "d71bf6a06c411a97b643a17fda051fcfba4faeb722e1623801a5dcbea11ff5f3",
+      "export_sha256": "d48df4c0824699d50dda0c4e48f3adc5192808b5354a69f8535ed244aedb0cba",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukubranch/records.go",
+      "export": "internal/kukubranch/records.go",
+      "source_sha256": "b6b99087ca60ae15a6ceba0387097fdd3e7c75ced404d01cad06c73041b07764",
+      "export_sha256": "9e190054e945d901dc5b5dec67a382115f8ea994e0c534eadc431c1957c49bf2",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukucheck/check.go",
+      "export": "internal/kukucheck/check.go",
+      "source_sha256": "c3d9542051d3cfe7a7fa01d813d001cd4e27e010f7c5bc8cbb3f77fc33adc392",
+      "export_sha256": "5f42125b6b282e47dcc040a56b1104f03dc941627f70065ac43974c24e77f2c4",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukucheck/render.go",
+      "export": "internal/kukucheck/render.go",
+      "source_sha256": "d9c2b5f3cf1bb71d58aa34285ff91f2720800d2d1907bcbc87ed43adc6e51127",
+      "export_sha256": "c289c9b221830c7cc824b8f2d3f4254c6608291b23f14214bc3d4927a786b85d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukucreate/create.go",
+      "export": "internal/kukucreate/create.go",
+      "source_sha256": "f14307fc613f74b5b21bb614a35f7d43137600c44bdf2901aaafd44397c9b36a",
+      "export_sha256": "25839eb3a4f358d65da8fd0d4dd24084725e10b3981b1feae64077170ec4bb1f",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukucreate/recovery.go",
+      "export": "internal/kukucreate/recovery.go",
+      "source_sha256": "7df98d1962d3a28a30cb52a0b31ae186869b90cbd199d4ee728601df23500314",
+      "export_sha256": "4d36a45b4acacd7797c0028f6557eb53fd922a575cd61099809d270e493cb570",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukufold/composition.go",
+      "export": "internal/kukufold/composition.go",
+      "source_sha256": "da23fa21d89edc4b3b40295f12197bf2ae0bdaf5dc277a362100b6084be57581",
+      "export_sha256": "40421e7ddaffb800dcc9e220545cbdc14082b18984fd42a3d31a1ed82c30b61a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukufold/fold.go",
+      "export": "internal/kukufold/fold.go",
+      "source_sha256": "3e48abf51fc02cfeb8439b95543f2dafbc748395e31f6a84280c1c9eda00275f",
+      "export_sha256": "f6b0eccac4cd2053b900004ce9e08a7711f810219d732a8aa7654b7a06ec62d0",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukufold/recovery.go",
+      "export": "internal/kukufold/recovery.go",
+      "source_sha256": "b6c778cf976e7357702e0d4eceee6aa1489b346a922db8732330d9d2d6f3a74d",
+      "export_sha256": "e908fb7b155ff3e77c34691a234d424ada27ff91cf1e62fc7c1855b201ce372d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukufold/runtime.go",
+      "export": "internal/kukufold/runtime.go",
+      "source_sha256": "df4fa002532f6da51eefcee503944ea394fcd28e1087cec1dec3ffb272b92a83",
+      "export_sha256": "a3c9dfb47305147d6cc3848e38ce4e0e688d4a1435853b3df7f40f8a1bda73ca",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukufold/runtime_successor.go",
+      "export": "internal/kukufold/runtime_successor.go",
+      "source_sha256": "57222761c2e9e13ec0426389f1fcc269637a246d056dcebda9edb1bfb7c149af",
+      "export_sha256": "ed65358744234aad148975b4ce9eab6bfd787bd7ddba822355450b418592e193",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukufold/scratch.go",
+      "export": "internal/kukufold/scratch.go",
+      "source_sha256": "41ad1256d4e3a652e132fbd1652a547d57dc2425ae2aae8caf24926ba7c45fb0",
+      "export_sha256": "518f740f1e3f6a66845146fd5a78d0f986b6135b4cef4d3b806513f1200c233a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/admission_git.go",
+      "export": "internal/kukuhost/admission_git.go",
+      "source_sha256": "81598bf3471658faa28f3ade67a366bcfad21244f6a5ed935e5deb02fa41142e",
+      "export_sha256": "38a98497b34b61a89d75fcd1e4a5b4041c897b018a2890a2b8262e3f7d097e64",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/admission_staging.go",
+      "export": "internal/kukuhost/admission_staging.go",
+      "source_sha256": "b13c150411f2382cfcd163a3baba1d320150c9a0b5ac74bf17b8ea69e0463534",
+      "export_sha256": "96331628642c22389236fca4a3f68a995313b0fb5085e26f3f149a07969852b6",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/client.go",
+      "export": "internal/kukuhost/client.go",
+      "source_sha256": "3df688dac99b25263465b78c28c13db75e4f5e3a3d0647202f58a5d3faa48aba",
+      "export_sha256": "962b61b21427061a024a2f6cd10915a756df8befcd5dc5c10ba1544f7ef11f8f",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/config.go",
+      "export": "internal/kukuhost/config.go",
+      "source_sha256": "27510682782b5b8a4fad695b7772adfdeaff600ba4ce1c6c1ce2c55724843503",
+      "export_sha256": "8b1111e22f3bb5beb87c1b32ffec2c87e64dff96cd4d59d7dd0a84a4e65466a2",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/host_config.go",
+      "export": "internal/kukuhost/host_config.go",
+      "source_sha256": "4a8d4e8d155dd96f6c98d154e6bc2eb58fb361958e6e95284870ade569dce338",
+      "export_sha256": "7638d2699c4082cc746c30dab1d7c3d8b1299f7de045d75f684d6bc04b32113a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/journal.go",
+      "export": "internal/kukuhost/journal.go",
+      "source_sha256": "2cbabc23c0e7a155f80698d3df534130c66a28316a6c0a2083137e048f1b6ea5",
+      "export_sha256": "0c717bc2ed00520be01a0b9eff3b3ea92ea6601033c3d327ec9e2c0107b71ca3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/pack_git.go",
+      "export": "internal/kukuhost/pack_git.go",
+      "source_sha256": "3a31f6aba5a62f057d25f23bdd536182aaf9496aa538e6d59a734d6dcdc09d78",
+      "export_sha256": "87a4c7f9dc8f229c9699c10517fe5bd51afd6ac6118712228f2098a435efbdfa",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/protocol.go",
+      "export": "internal/kukuhost/protocol.go",
+      "source_sha256": "1dc27dab0515fbc02f6103b3e3b102bc9e3d5da012c55da0f833aa598e6d3247",
+      "export_sha256": "f796d4d636459980259c1f9810a06378c296df2ac56529d4738a666dc9486797",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/receipt.go",
+      "export": "internal/kukuhost/receipt.go",
+      "source_sha256": "8f4d82e61155cdb97f0b4752bfd2a9f61af642f7dbe7d842a5aa5e8e3a31ce59",
+      "export_sha256": "b993c404ade6f65c391fa8e834c2e299cce24ba8dbdf7de4d4c9ca6c648ab780",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/repository_git.go",
+      "export": "internal/kukuhost/repository_git.go",
+      "source_sha256": "36ea1581d01c84613cc111c5944a4c202a1becb22d62f2c109eb6fe2f9b270d3",
+      "export_sha256": "1ac837e332966664b076be8a38e0ee8e73041dcf4bf313e2bba0733b980c71dd",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/service.go",
+      "export": "internal/kukuhost/service.go",
+      "source_sha256": "ebe5a33adba9ef9954c65e1ea4ec1f5e5b36323446e06b9659212fb754bff551",
+      "export_sha256": "ffa3965ea13e48ffcc530af7f7c59086ede527b49e0f6d787287e9658e5fb2b3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuhost/types.go",
+      "export": "internal/kukuhost/types.go",
+      "source_sha256": "03ee99deb7c6ae22c77701914a9c51b57e49a112dbc2c170dcf218d037dde985",
+      "export_sha256": "35cb0f420fdcebd1d9e4bac5f7cc3fd4b5f223c45c09ad6d86e3c079475de4d3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuland/land.go",
+      "export": "internal/kukuland/land.go",
+      "source_sha256": "fd65c845824f5fa1eef1821228516bff2ad58ce66ca8abc93db4284fcf6e781d",
+      "export_sha256": "fc73f25c83dd2d377f3e22939482800ee3c2391736be63509553367f3cb37257",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuleaf/close.go",
+      "export": "internal/kukuleaf/close.go",
+      "source_sha256": "73ad2a882626bcf8e3f704d09854e64b93c87414f5193adc1b733fd69b36fc3f",
+      "export_sha256": "9c29cf065606c801ed7716af6930f4eba079108d51aaae769d5c4d02cae13524",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuleaf/commands.go",
+      "export": "internal/kukuleaf/commands.go",
+      "source_sha256": "998f086e2a8730556b771ddeb561b2cc990d8dc158aa599bd86d563060f76c67",
+      "export_sha256": "ba3d7aad603c1b13a943d4070e228737506f522254d6026e98eaa6cebd4e404b",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuleaf/observation.go",
+      "export": "internal/kukuleaf/observation.go",
+      "source_sha256": "50fa10597cb141577993e14e1026508e0a3e353b2fdfc2ee4d208b363f9aa146",
+      "export_sha256": "c5667007a51d05c49c7ab6097ffc4a777c6f6627b2aa7e8e948d2b9b503698e6",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuleaf/process.go",
+      "export": "internal/kukuleaf/process.go",
+      "source_sha256": "7a8e6df084d997ec50d8eb99efb890c064fb422576b8e646a68beb5e40e8e0f7",
+      "export_sha256": "f52f2d70c5c337dec7d2640d40027d14e258071dedebf2aadf954d9b86af0e64",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuleaf/removal.go",
+      "export": "internal/kukuleaf/removal.go",
+      "source_sha256": "3d1ffc342b8b75a8d8c1df0621fa5a710899d3eb08a10629f78539664a3cf42a",
+      "export_sha256": "b928ef07a738eb606b1a08739d81528fdd1f4c91e181ce38cf379a24646f45bb",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/admission.go",
+      "export": "internal/kukulocal/admission.go",
+      "source_sha256": "d59b7e98f4425d3f5ba0cb90ff1895185214781841cfb3c0f47c295c2fa99923",
+      "export_sha256": "91b3d060a31ae66c4bdca6d7da8ccf6997fe69c5ea2c451cc8cd1e2bb64668fa",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/bough_checks.go",
+      "export": "internal/kukulocal/bough_checks.go",
+      "source_sha256": "a910d34e4d7e3b66c452f35f102de4088c2e891e02acb5010fb5067a1ec96ff9",
+      "export_sha256": "28889e359ad512a9f025d5aa2a142b133a4e4b25c2cd35ce9aa33f9bff037801",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/check_interpreters.go",
+      "export": "internal/kukulocal/check_interpreters.go",
+      "source_sha256": "e4006eb31b5cba06c8f510ba7a0a2300953e615d0044e8605c5693f56367be9a",
+      "export_sha256": "b35117aeeb7f80b0a465b2113f004b4e46002632edc23c30e1360a47c477cdcb",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/commands.go",
+      "export": "internal/kukulocal/commands.go",
+      "source_sha256": "f84d18e48afad3e74d6d95dc18ccbda87ea8438b6f7455a555185d1c9d336480",
+      "export_sha256": "22e10af7133c43aa15acd41f45e469df2ae167998d429721ffc1c54df780a002",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/display.go",
+      "export": "internal/kukulocal/display.go",
+      "source_sha256": "6f3e98f5d2e61129dccd0f57938ed4afb702f10ae732955ba126fc0d39d45d39",
+      "export_sha256": "2f09ae4f729f9afdbc05e896556f4769e2578ba0374241371ec39ddc62bee0d6",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/project_repository.go",
+      "export": "internal/kukulocal/project_repository.go",
+      "source_sha256": "c134699664112b1833d4e1622d20d6cd3be5b3b845b4285b54f25ac8c40065f8",
+      "export_sha256": "1b0e3886967f0a95be48f28afb60ad406413d479f6de990008386eedc1ff019f",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/public_bough_check.go",
+      "export": "internal/kukulocal/public_bough_check.go",
+      "source_sha256": "415ad60fd9c3b3e28f3e93ea321a179fbe1aa42694c2c2508cb76eb9356eaca5",
+      "export_sha256": "9aeab8d65385ea04bbbbdbea1cbbfc2b674dc555e9a60ee41f82aa73f9c35186",
+      "transform": "go-imports-comments-and-public-bough-stones"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/public_bough_create.go",
+      "export": "internal/kukulocal/public_bough_create.go",
+      "source_sha256": "722f6b2cd94444b8cf87ed78ebf0cab91c6c1b0a9dbcfe1bdb37e70f52ba9a51",
+      "export_sha256": "349bcec1924bf72fa6eb04f1910fc28fe35d148622b3f8eaaf16fcd609827446",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/public_bough_fold_continuity.go",
+      "export": "internal/kukulocal/public_bough_fold_continuity.go",
+      "source_sha256": "d62aa1f07e2c254b75d59ceaf1573dce46b2af7fbb2f4cd17be16bbc6c25e26f",
+      "export_sha256": "d1c300064fda4bae2821a51ae1dc54866e4b1330e0b07440a9ad4b5c548b9214",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/public_bough_land.go",
+      "export": "internal/kukulocal/public_bough_land.go",
+      "source_sha256": "184dd15de1d4c0d549153a3793be8a26fe47b79d27b40ff0567260c352a46e67",
+      "export_sha256": "6bb2dc18cf565d74b0f63414023f7cb9636645200913c8f6e27cdac66240229e",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/public_bough_retire.go",
+      "export": "internal/kukulocal/public_bough_retire.go",
+      "source_sha256": "69c6cdf490c4d54fd622fd505fb1143dfe0964443d5e9855acfd409afaa1fc80",
+      "export_sha256": "6627fbc6a0f2c756db53bda9763cf8d2cc5df3e544a3508302697c2296892ba7",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/reuse.go",
+      "export": "internal/kukulocal/reuse.go",
+      "source_sha256": "9345d545b5df0d71a097aef0ee937b165a5626b27423c177abd9dec98bede4f1",
+      "export_sha256": "5b103f6e5510131815e353c1e0c808d26b149d602403934fb9b0e09f2cd187ec",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukulocal/tip_origin.go",
+      "export": "internal/kukulocal/tip_origin.go",
+      "source_sha256": "1b798d5fdb7df48dc920fdecef21a8e7901d07f0c2e785997b17ba66fed0a23c",
+      "export_sha256": "e3f3b6dfb475b61405bfedd1b612fc33dd9b531dc5add6065e9f6d7bf1bf4757",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukupolicy/policy.go",
+      "export": "internal/kukupolicy/policy.go",
+      "source_sha256": "fd918165518aa0998756050bbe6b62b955c8f82a22f6e7bf564bbeabd4ea169a",
+      "export_sha256": "0d386dcec91abe72815af7f6bbfc0792264bcd423b81ea185522020a5a6f1081",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuproject/config.go",
+      "export": "internal/kukuproject/config.go",
+      "source_sha256": "090ae193f088b70da8e6700b5b514b4c3d7d420f72ec384e06d75518a39df669",
+      "export_sha256": "8e25cfa6385953be5b0eda1e760d3ca180fce5a29cef030695109ee0fed67a73",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuproject/publication.go",
+      "export": "internal/kukuproject/publication.go",
+      "source_sha256": "b7fca153c865d31479a1ebb07120b0b421b3b37bab63a6fe1922395472a715ce",
+      "export_sha256": "e183c0a6a9eb00f973bfe897822a0603bc5717567776cc41077214a075f9e964",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuretire/retire.go",
+      "export": "internal/kukuretire/retire.go",
+      "source_sha256": "1a7163307a5f26a4234ac1b3ef568b2d33e6d76b6df27fed68052f96ec0763e7",
+      "export_sha256": "9dea26d19aa57a5c000702ea5cfa89cb250d3d9d8c12a8806514a607edc2a132",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukusetup/off_duty.go",
+      "export": "internal/kukusetup/off_duty.go",
+      "source_sha256": "2156cd3f7f6be655a85342316bf3dfc380051cafca74ae42fa4da66cb56ba126",
+      "export_sha256": "aa1ccecdd12d0bceaf7d2b525207e608f0b516d3598ddfb9746d4140e48a2d0f",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukusetup/public_bough.go",
+      "export": "internal/kukusetup/public_bough.go",
+      "source_sha256": "95939b204c13c035236765ec10a52ede60c64fcbbb2b7887da357b8f4bda1132",
+      "export_sha256": "630790e734caec7d7d63d226b85d5f603629f510373d24ebbde1376541191184",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukusetup/public_bough_disposition.go",
+      "export": "internal/kukusetup/public_bough_disposition.go",
+      "source_sha256": "0e8f1f4f71d2439ca916bc9a176c96d76fdbb41f48adf3ae47f9cf9f0aa6698a",
+      "export_sha256": "b9e7c4fb911e8178423d643975a40cd8721e21e511c48f64df1dc12bf95bb721",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukusetup/setup.go",
+      "export": "internal/kukusetup/setup.go",
+      "source_sha256": "51d5fcd03b2a4f13a2b11b29b66ea309cd6d0a741eeb9c62b62e3628d0992d8c",
+      "export_sha256": "2c2d039d17065aaad56eb7f904f902838d06ca8eaa13036cad719f037992d89d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukustate/current_profile.go",
+      "export": "internal/kukustate/current_profile.go",
+      "source_sha256": "faf31369572c2c972ddad1de4de2b73f02c7ae7a50b8e7bdae8b62aa33bd4ee2",
+      "export_sha256": "9cb3ba06d030e720c22787c66bab60707df79233f71d35ad321c96196e943aad",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/kukuwork/commands.go",
+      "export": "internal/kukuwork/commands.go",
+      "source_sha256": "7c45d9c3fcecf1eeaf30b0241eeac8f4ad0e3cc4f4d8678c969de916397ec071",
+      "export_sha256": "6864cbf1ad2f399da2baaa69998eed2486c7d33f1481c08eacae335847e07cc8",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/diagnostic.go",
+      "export": "internal/land/diagnostic.go",
+      "source_sha256": "7637c3f8b17301c1526c3693473e04fae02ff65f073c7668f5062a5ba7915b69",
+      "export_sha256": "e1ccca515b00ccb55b96481d24f28396dbbc61e1a2634f26186b7b116089d1a3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/live.go",
+      "export": "internal/land/live.go",
+      "source_sha256": "469d610d046c65533c5102c52ff3a5f6c44fc1e2a68a3f5fa5dfa7cb93be6b78",
+      "export_sha256": "a92f733f030a512fb8a7aecb5095782a5bcff06ae83489ef5669d1371738d8e9",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/local.go",
+      "export": "internal/land/local.go",
+      "source_sha256": "60f50b12b64286ca4e6450705b47c3fbddac1e751fb090ea8b1d61cc0fb7b362",
+      "export_sha256": "b82145aa2c72f96a60df0b73069e9437b9d736611b7ad1ea91d15369e025a499",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/local_generation_lease.go",
+      "export": "internal/land/local_generation_lease.go",
+      "source_sha256": "ae155dd4f2de954e91bb20d45a9947c46efa02b3c0423eff8dd58ead57409266",
+      "export_sha256": "3ad71c836d584431c5d73fc48068018e8ebfd27e94c8e89358e5231b325fdf9b",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/local_observe.go",
+      "export": "internal/land/local_observe.go",
+      "source_sha256": "548b9e6bfc34ab7156c1ab79cff8383234f3f754b421b5a32fcc644cf3384677",
+      "export_sha256": "588b1af7e5695e1a166b67fd242d3194a3dcfa5c75a7bcdee9a19a22ed7fb776",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/observe.go",
+      "export": "internal/land/observe.go",
+      "source_sha256": "5d89dab760090113afc3e8396eec0fce82028d98b254c2f0ae125fff33793cf0",
+      "export_sha256": "94ce925383a980bf748b80327e3b39958bc883eb2e649b63077a267f889c621a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/paths.go",
+      "export": "internal/land/paths.go",
+      "source_sha256": "9bf6c9116fb6633f38d9b70158fb404d7aace09c08ce700328cffd27d27a9ad1",
+      "export_sha256": "2093f2679eea71731c1cd8713061790a13227f23ba80c184f80910a1df141afa",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/prepared_fold.go",
+      "export": "internal/land/prepared_fold.go",
+      "source_sha256": "0bd28a71ed701782d8600cfd4573ff618fd0901f1f339e596e8fd24cb316a71b",
+      "export_sha256": "d4deaa64f196a06afc0966e751b7947f0e1876090359652d98bccc21e505c211",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/public_bough_attachments.go",
+      "export": "internal/land/public_bough_attachments.go",
+      "source_sha256": "47518724c887443077d81cc808c56b4919e62ab2ef034a3e27d2115a50606fa9",
+      "export_sha256": "11e5b7cda81eabfd7367e1523134141eade37f8db1bcaa4d9ea2006d60a44de5",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/public_bough_backend.go",
+      "export": "internal/land/public_bough_backend.go",
+      "source_sha256": "1d3ca420c4e825a88bde9acc183e5ed404e8a24be7d0de5d63225705a0186887",
+      "export_sha256": "650a964394c04e050fc27e44deabf181c6c363562e49a099e22b40012554c17f",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/public_bough_history.go",
+      "export": "internal/land/public_bough_history.go",
+      "source_sha256": "e4a0f47b6ae3feeb31cd6e0bf7ef3a61fb14514765707ece46f23b7622ddcb01",
+      "export_sha256": "e124284b1fe5da6080a00989d08e2309e2cbad53717d04e45ce97955c45ef850",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/public_bough_materialize.go",
+      "export": "internal/land/public_bough_materialize.go",
+      "source_sha256": "589689be435d2bc4367cf7d5e8a189b3b758506bc9f21ccc79fd1697d6df7ed4",
+      "export_sha256": "688b4dce8fe8d2ad9363b88fe46335c0d989ccc951164a3bed71c4a6ca04d94e",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/public_bough_successor.go",
+      "export": "internal/land/public_bough_successor.go",
+      "source_sha256": "7d3aec5982db7ea7acbba1bbc36f02a030bbf678c2f287faee3e05d419309e58",
+      "export_sha256": "21c2f179d40f1acadbcc9fffa19c5e6fb9f20401c5034a784063c83b1a6e89fd",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/request.go",
+      "export": "internal/land/request.go",
+      "source_sha256": "e9372a9b62e99a5ae2a14c60e1c27bb327c98aa8232757fcf9335c336db3aa8b",
+      "export_sha256": "46befbda78b36973bc78b70ad8510bc6eb324061e8a7318acbf95eb348901dc3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/reviewed.go",
+      "export": "internal/land/reviewed.go",
+      "source_sha256": "ee8600b1527aae2c83a23aad0eba61b6818f7b996f1b97ccd0407e99c9bec51a",
+      "export_sha256": "6a6a98d49cf02423a018fd1d629a8f6e5fcb42b7099457c0a4338f035646f1d8",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/transaction.go",
+      "export": "internal/land/transaction.go",
+      "source_sha256": "1c16de62118002a2a104c7f9c864a1c4e8e619a6fd408c2194d76735c03e197d",
+      "export_sha256": "cbb5a67df0dc846d4791a8ee53a597467a351b1ddb99b3804adf1ac77d7a117c",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/land/transaction_records.go",
+      "export": "internal/land/transaction_records.go",
+      "source_sha256": "7f4bc4d62b155f69413872a5d82449605fac8ccdecefed0923e6cbf1d8538c23",
+      "export_sha256": "a551e24132c587e3ff90d77b6345c12da630a57de1f17126d9e32c8faa7bd13e",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/linepolicy/lines.go",
+      "export": "internal/linepolicy/lines.go",
+      "source_sha256": "bf6073d8968484b395953a05dfa6f0e28555228df358584e10daa73d467f282c",
+      "export_sha256": "76281620bed344d2050ae8acb886e7e8a47f2410b7e03dbde326316ef1edb756",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/capture.go",
+      "export": "internal/nativehelperport/capture.go",
+      "source_sha256": "d136ff5446433492f77e9d2dcbfd85ad88a78bf4fcb5c11eca65e96b167ac2d9",
+      "export_sha256": "afa495a057ad2f312bec446a908c0bbcff61dd20d3d21df50d5465cc93af0d0d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/common.go",
+      "export": "internal/nativehelperport/common.go",
+      "source_sha256": "a2fcb23219d3e57f8a830cacad70c4253afcad6599bb27f82654534ad1d0c6a7",
+      "export_sha256": "a66d20590f880a3a118e9ab3a47029bee72e695c25cff00594339b1dfd80eb66",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/default_dispatch.go",
+      "export": "internal/nativehelperport/default_dispatch.go",
+      "source_sha256": "e9e38409d39d7fc4b9bdf534941921e7ea8fd00b006476cb1164f3acbb8d85f5",
+      "export_sha256": "ad4a7a2feff008039234ea0b35d742f071a6179b25d67545aed4ccda21515a7b",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/dynamic.go",
+      "export": "internal/nativehelperport/dynamic.go",
+      "source_sha256": "a96214abac44a8edc7e83b4d564491d39f16854392a18785978901618c18230e",
+      "export_sha256": "3e656894750a4e342af88138fc191197632c1bb01de0c5ee9b6e7dcd022dd35f",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/fs_linux.go",
+      "export": "internal/nativehelperport/fs_linux.go",
+      "source_sha256": "46c853ad7ed5ff6e8d6e56e8e8ad07977badbf686a7ade336c36ba7fff455d77",
+      "export_sha256": "c074e708213124871de93c5580159347d2d128a6dd9d68d4a4dad784049ba55c",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/native_sources.go",
+      "export": "internal/nativehelperport/native_sources.go",
+      "source_sha256": "036941de51ad824615327dcf144588e5590862cd61bab8fac03a462e2c14010c",
+      "export_sha256": "e180a679ab098abb42a88bf663d6b9ef0c021305f852f952f227843108a5daf3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/observe_config.go",
+      "export": "internal/nativehelperport/observe_config.go",
+      "source_sha256": "c880b5a77a74426a12336dc6bf599eda42d6b7dfed8604a7a1fef5e05778a010",
+      "export_sha256": "c20256131ecf6833d5bade494b0fd37b142b5ef4da8ce7495b2c0a6022f76f06",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/profile.go",
+      "export": "internal/nativehelperport/profile.go",
+      "source_sha256": "8fb27d2039b8254859ebb1b371d15f6b3def3d45d4437079acff7ba3528d2d6d",
+      "export_sha256": "1a1c2d3c85b91efa00e6cbf2412a336cff0d4b739d43efd5b669444dc031bf14",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/raw.go",
+      "export": "internal/nativehelperport/raw.go",
+      "source_sha256": "1e6ed19c0b1dc449e50a5976eb7e91c73944c8317e8cc66e65462ada37d9548c",
+      "export_sha256": "0f2bce0e117b3b9cfecce80a426f50c31dbc8bb70cdd23b2926b05440509d7be",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/recheck.go",
+      "export": "internal/nativehelperport/recheck.go",
+      "source_sha256": "2c8f8295469f8e6833e517a3a02f9459c9041df510d71d32be8956dc6a2ddf0e",
+      "export_sha256": "c7192d6eb09bd43dbb96de42f8de4f88c8ec28cdedac9ad3639982b418fae5a8",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/shell_primitives.go",
+      "export": "internal/nativehelperport/shell_primitives.go",
+      "source_sha256": "53931eb51881c7d88fffa92d6b70fd1f2e8f6157c658722e154ec7a2abf9b551",
+      "export_sha256": "e6f36dba71073e8b67471b901aa81ec9d079de02f06a3569c2fa4b6d27bb2a97",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/source_change.go",
+      "export": "internal/nativehelperport/source_change.go",
+      "source_sha256": "b4711fcd88750b4bed1a7511e2a977bffdbfc1634f1bd99a9dcb6a7292d96b76",
+      "export_sha256": "848fb62b9a8b93d15fc1a909ef77edee2b30d11acd70a9ea565b10c8f9792072",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/nativehelperport/toml_decode.go",
+      "export": "internal/nativehelperport/toml_decode.go",
+      "source_sha256": "fb0c2cfd96415ddca030c4b51bd18959a7fb060eee5f7cdf568892b87dee1283",
+      "export_sha256": "a87cfd88e4c42d6d1ab3fa2e3a645e3bfd7140ce86f8f2c608a83ba8ca16231c",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/plan/admission.go",
+      "export": "internal/plan/admission.go",
+      "source_sha256": "5d3c8ef164ee8abe9d9733b9aa9c41fc34ee2836717c55d6767c1a6c06a9ad97",
+      "export_sha256": "3914509be4e8a7206e324f0bb092567666bdc1b0e0489f8c140bd33445b4cc3d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/plan/cargo_wall.go",
+      "export": "internal/plan/cargo_wall.go",
+      "source_sha256": "164bedb89cf5e853374b8c8d9ed7e21d20c1b31f4ed8d10ac29994c83b086ed3",
+      "export_sha256": "791d0f858e4ab1d6795acbad8adef76b3142287c07a0210c498a6bba1d55a08d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/plan/path_class_binding.go",
+      "export": "internal/plan/path_class_binding.go",
+      "source_sha256": "37ce5a17ee6368affc554f24ed864642f7f529a8fd19aff4b3ec28e7b8c8934a",
+      "export_sha256": "d83647768ba7cd53b09fb4f9f447ddbcbc78c72381a7eb4d5673c473015cae52",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/plan/plan.go",
+      "export": "internal/plan/plan.go",
+      "source_sha256": "005fc0e3cd9d7ca3e9012026985bbcc858d89cf7b3aabcf20d2633b86862bc7e",
+      "export_sha256": "394aea83f8e2f8295690db86f0ff310fffefcc76fd76b722d0c1d53fdf660775",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/plan/profile.go",
+      "export": "internal/plan/profile.go",
+      "source_sha256": "2b2b35606101a477ff0f6b544089cb122d11021a169eb11ac3d6496356141dba",
+      "export_sha256": "235a2d62ea92598c0b992bf5ad679ae5c594982820ceeaad6e46117bb04dd5e3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/plan/qualification_profile.go",
+      "export": "internal/plan/qualification_profile.go",
+      "source_sha256": "89e12a29203656b240e8ffd440c663f33f1695fe2d10ca15673d67cd15387bd1",
+      "export_sha256": "38b5bdc0c788a61c33d799f66535a3af2b1e708d04ced887627743771d023142",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/plan/render.go",
+      "export": "internal/plan/render.go",
+      "source_sha256": "9c626ea951b02d17c61e7ca6410261a2104442f0c8a8553b72724b20a9f8fb1c",
+      "export_sha256": "456c6dcd63b6074ae3c8433fb98ff36d24024305c7b30dfe656d49ef75140ee0",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/plan/store.go",
+      "export": "internal/plan/store.go",
+      "source_sha256": "d76110b7168a9d085a760e074c2909f5889955bbc69776f64352328871043985",
+      "export_sha256": "71f15a60f1a7d65faebf643afe2b47cd09ef781f92645df0781b43c75abefad1",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/procview/mount.go",
+      "export": "internal/procview/mount.go",
+      "source_sha256": "d378c96c62c3110760ba481187a114c1bbd72c37e9b5923a0a5d2b7894d95564",
+      "export_sha256": "39d933e13f16ec3807de9eef59ba6893bc28c4e8e20d084168d6b7faba0ddf89",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/profile/reference.go",
+      "export": "internal/profile/reference.go",
+      "source_sha256": "72aeb2b23a55b21dff54b722b2b33a62dee36c0b3df655b8a8da8e89f5658464",
+      "export_sha256": "8e5dc49c42a00f2f5bdfa73ca0126a0cca88f0de504f8bd62a5ccef838deeea8",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/advice.go",
+      "export": "internal/qualification/advice.go",
+      "source_sha256": "ac5b52cfd41704514d10561727c661091bb2d7983844379ad45f9b09605425fa",
+      "export_sha256": "8c016de56e5893f7e6084dd8e4918c11e7400ba5b22284cf4f5a4454b81d955d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/annex.go",
+      "export": "internal/qualification/annex.go",
+      "source_sha256": "78700c4b5328d5d3fc237f4ac29370aed199d22b51539f34b4c5b5c01595f75d",
+      "export_sha256": "de340451d1e103060727ae9fa2f1468ca71f26b4ee6a9be2a72ec3cf929d5c62",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/batch.go",
+      "export": "internal/qualification/batch.go",
+      "source_sha256": "6042930c06c7865ec09718c40ae0a065017a38bb8abddcc35079e486ca182427",
+      "export_sha256": "633abaf08f15fc5d11ff1d543f209473361da4e43dc3400a70ee3759f8df5294",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/context_finalization.go",
+      "export": "internal/qualification/context_finalization.go",
+      "source_sha256": "10d4ff1e85e7f612f6892c1c145308afa09d27adcbf52354c983f255559848c1",
+      "export_sha256": "449e70339cec4137f983eb80d2afe3b48817ca2af24fad7154e6148b54c961f5",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/custody_preflight.go",
+      "export": "internal/qualification/custody_preflight.go",
+      "source_sha256": "78137078e37653d947976a5fbbdc793c167e24163aee8deb6d441cd750735e14",
+      "export_sha256": "b8982ebcd3ff379c6369eae299da599acb8b549e127ae81b55ea82ec0350efa2",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/fold.go",
+      "export": "internal/qualification/fold.go",
+      "source_sha256": "3ad336b9ed4b47901a8f7da1abf60b6b4b6df82cf73dff0b965fe4d8b973541e",
+      "export_sha256": "314c73be7e91ead369fb7820eefa6af20054626f6c0799afc182868225f434b5",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/lane_unit_error.go",
+      "export": "internal/qualification/lane_unit_error.go",
+      "source_sha256": "77d1e34dd1276a4f8740c0bce34d6d8cdaded962ca5cb136ca5b1318a346b0e6",
+      "export_sha256": "6df191964b753f35e534cfb0ba369f2fb88825c258d5b09553363bd1ac578ae3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/node_adapter.go",
+      "export": "internal/qualification/node_adapter.go",
+      "source_sha256": "56ca3851e9ec0f7831c8060b2b72c9088e1fa518d209b597f011720926d28529",
+      "export_sha256": "54f2c0e69f79b66fc10bf53db86527e62c404704570a37022b8f71490be4004a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/node_lanes.go",
+      "export": "internal/qualification/node_lanes.go",
+      "source_sha256": "d7bd58bed8a470ba7357dbe95e81c21791c70a81632f8fbb5cf73d210cd9c0ed",
+      "export_sha256": "74285cef8424fb26e469f3ffd5757b5757736f2e93caf1cf8e2390dd2e590a8c",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/off_launch_linux.go",
+      "export": "internal/qualification/off_launch_linux.go",
+      "source_sha256": "e93b49f2e7d5e8108114584955f7e93a396bca22aa849f0cd00612996a341bc9",
+      "export_sha256": "49c92187f6a3d1af55d55cfea0f6598a460b2e4807698d1e6e55d588c2b79917",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/off_launch_other.go",
+      "export": "internal/qualification/off_launch_other.go",
+      "source_sha256": "7224425454ecb1cb9267d488f62f8f173c916fa6eb6cb14ca671819ca4e4ba59",
+      "export_sha256": "dba30f1518e676c42b28d4c01fe162c7aeb932f8e3fbc32d8d636e39908f590f",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/off_native.go",
+      "export": "internal/qualification/off_native.go",
+      "source_sha256": "d6c6466eb8d16de47d11f06bf6666020c8ed1fc069652904c00df20248cb14e5",
+      "export_sha256": "f5ba9ad2df8b151b2b70ec89a436d8892baf08190754477b4ec5673cfeaef47e",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/predecessor.go",
+      "export": "internal/qualification/predecessor.go",
+      "source_sha256": "f866d3d03199053d4972471775a0fa6dae3ec370c1099eb870a4173f2e2cf0ef",
+      "export_sha256": "79ee2bfe22e5d120ed5917b570de6d08a794924f68765ec859cb1d9fa9a3e079",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/qualifying_scope.go",
+      "export": "internal/qualification/qualifying_scope.go",
+      "source_sha256": "bf92a81b6203877cdf7dd1feaf17da53ad79b15b1b494580f4b3dadc37ce7a3f",
+      "export_sha256": "bee7fd4aba905135dc0821b3e4b660c2d49658da33e4067162305daac9382ccb",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/queue.go",
+      "export": "internal/qualification/queue.go",
+      "source_sha256": "8aa9dc415053c462350e3adfc38368099892f70d33caeb4e76885651546e42a4",
+      "export_sha256": "f3ac88d2a3d586ab160f7d3d9313c90d1e32724532161109718cd4d3f3c15265",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/rebind.go",
+      "export": "internal/qualification/rebind.go",
+      "source_sha256": "bfd765674f6066e56192f0e2146089c2a0ceb145851ceada3f829ea16e496934",
+      "export_sha256": "379b178aa71a487f42962075787972886868744253393f222c1fd44a181ce44d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/record.go",
+      "export": "internal/qualification/record.go",
+      "source_sha256": "f3013313294056f19f26e1c0e8151aa0ed66ab5f3916c764925f113de61c545b",
+      "export_sha256": "f992bcdd7099445265304afd1f592c8db35b85b53c09cf777fb70926ad0451dd",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/reuse.go",
+      "export": "internal/qualification/reuse.go",
+      "source_sha256": "761481c3ff80c60e12503a7324836dc014b9273ef305562c19d85f5a06c8e208",
+      "export_sha256": "81f6810dceb5278d38bd3399b94fd94ae23ed45e57227874a8668e9e24325cf3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/runner.go",
+      "export": "internal/qualification/runner.go",
+      "source_sha256": "b65695055c02c553949b14f532b2229a4e7e3c359275431745e8f2854061cd7d",
+      "export_sha256": "7286890f96f06783b919397018f65ca5091f8a901f14d2ba8a8d1c76c0c6d784",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/runner_lease.go",
+      "export": "internal/qualification/runner_lease.go",
+      "source_sha256": "92d50c466b585f156b5f0125d529f32e273450c8f47281abcf01bb7cbe956686",
+      "export_sha256": "b2ca005c6a7c265d6295532bf320bae635a87a7c7c5962df422c2cf32a1f800a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/runner_settle.go",
+      "export": "internal/qualification/runner_settle.go",
+      "source_sha256": "07bee205d499436373a4f68ff7ee6d266635f9d1edde92d5675b518e975af02f",
+      "export_sha256": "82d3d4efcb256257a5f93f3783fe0cf813b715adea7cf5a8a5f8159449fd86eb",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/seal.go",
+      "export": "internal/qualification/seal.go",
+      "source_sha256": "474f550447cf74276a4aeea079386eb07386da4d46864134d1b64a8097a329d9",
+      "export_sha256": "84bff5dfed92282e69f298988981b6cef7f907e964a9c95b20477b8f52479551",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/store.go",
+      "export": "internal/qualification/store.go",
+      "source_sha256": "df9038d867c668f5268a153fbd1233c747b05e4b9cbc53d222a9b62d6a16477b",
+      "export_sha256": "2a2febedc26bd2c69476f6e492c8b8dfc8e773e5e9f91f4fbc2c3da34ffb4e73",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/transport.go",
+      "export": "internal/qualification/transport.go",
+      "source_sha256": "89afa6dccdd686cb31bb97bf0d0bc9581573ab06c9ba35aa0356a97f8d0a5220",
+      "export_sha256": "7fa8f960942571e7571f87c93f993df0e584688283d0ae3947bc7043d161a9db",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/transport_context.go",
+      "export": "internal/qualification/transport_context.go",
+      "source_sha256": "b5e67f65a9233ecc88bba65282da4d32ddd75a1640be395bea853338cd1336e2",
+      "export_sha256": "35d7ade2e925a0f45584ac38e2ef2d2eca63b790364e2473a95f27be1178a274",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/transport_mount.go",
+      "export": "internal/qualification/transport_mount.go",
+      "source_sha256": "6307c9baa69723d5e32693c7a117218f1a2ee2ba22c404cf423b6cb6c79c216d",
+      "export_sha256": "9a2d3e4073ecaead09df358024996f692686afabd353e1a5c7cf69fef94a6cb7",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/transport_readback.go",
+      "export": "internal/qualification/transport_readback.go",
+      "source_sha256": "ffcea64e3a5eda0edff717d7868218e9513150ad70e59aac01ea81a36edfdb65",
+      "export_sha256": "7ba971aa07eec9f892a8b24b1d4c6a277e298b9e1e65ba6370d0a52a0b56e54f",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/qualification/transport_settings.go",
+      "export": "internal/qualification/transport_settings.go",
+      "source_sha256": "7d4d32f4f01706933f10c4b83018b279c20d632ef5ae9b74e4044028b7486436",
+      "export_sha256": "2bd11e40782e5aa6fc2796502f9a3dff8917c7447b98300dbab38d015662627a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/rawtree/check.go",
+      "export": "internal/rawtree/check.go",
+      "source_sha256": "7d9a45610266bc6849851d70ee97ed9fbe94914052bd7c4edfebaea14378e65e",
+      "export_sha256": "f4c8bff89689d7f005b59e99a6b10c72b5d13868da5a811a7181fa05a928e554",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/rawtree/git.go",
+      "export": "internal/rawtree/git.go",
+      "source_sha256": "2a0aaa233deb5f94af0ce7c7db28e39cecef82c9c95e45b0eb41089fd99f5727",
+      "export_sha256": "e86cac91c2583b68e56a1885b284b271d0aabe64f912c86260572d9518342694",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/rawtree/ignore.go",
+      "export": "internal/rawtree/ignore.go",
+      "source_sha256": "cf979df881381958271ceccd571fd58e2269ba03545ce046de6cc68bc382a0b6",
+      "export_sha256": "0a3b4f2834cfac3479b51e9079f20d3c6cdcf400f57b18e7638ebd9946af91e2",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/readwork/readwork.go",
+      "export": "internal/readwork/readwork.go",
+      "source_sha256": "df05f4c46413eed350f6a99dcce89e2d1a5cda6db865698d079ba6708c23cec3",
+      "export_sha256": "c8cdb714d4e3c7ff9bbcfac750db6d125ed9d548691ae558f97184e6bb19fcb0",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/commit_references.go",
+      "export": "internal/receipt/commit_references.go",
+      "source_sha256": "6ff3d0675a1cfbe7a265d6bca353d5450fec3ee2810144a0d29b4f4207d45b97",
+      "export_sha256": "bedeef3b76dff98d3ac25aeb51b9a610895f848ea60ae3f75051000b2dfa19ab",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/existing_generation_lease.go",
+      "export": "internal/receipt/existing_generation_lease.go",
+      "source_sha256": "245de5d3445e765aa4d969e498982381827c8b1e8b0be42ebb5006bdd6b60cda",
+      "export_sha256": "43ee02d7e2224197bfbf4c23e2503dd0d9ba8a3dff8104d9ba6389bd9d4859a6",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/family_archive.go",
+      "export": "internal/receipt/family_archive.go",
+      "source_sha256": "a069f43c37d2d1a6a3385bf9e3da6467825827ddb82103fcb42f4f62a0dffc43",
+      "export_sha256": "3280bf591f20dff5e80d5d096690d95c00d0d82e0697e9d7b88dc5075699eefa",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/family_detach_repair.go",
+      "export": "internal/receipt/family_detach_repair.go",
+      "source_sha256": "56c7faedf83599ad4bc9063878ec61aa35f6126b3ede5265f1798c734e28cbba",
+      "export_sha256": "f0b17643b1e0f20234d558a47464d598681c0a4d4c513c573fe6652759763d59",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/family_generation.go",
+      "export": "internal/receipt/family_generation.go",
+      "source_sha256": "dc56cd409390b5cb5ccf395fa9e391d071a227c2c20aa5431604fba7a38f7275",
+      "export_sha256": "74eddbdb09de2bfcf6552c93547682d50a2a423eacbeac0adf54f338feb8d391",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/family_jq.go",
+      "export": "internal/receipt/family_jq.go",
+      "source_sha256": "501140af5cb1f7181ecac4644161eb6be6d725682a87f2b0c41d7809f20ca110",
+      "export_sha256": "6224612489c3a441c321c888d2bab35e4461e0bd566e2a31b0bbc6b09d5c65f7",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/family_refresh.go",
+      "export": "internal/receipt/family_refresh.go",
+      "source_sha256": "87ccc1b1868bbb1c5bbd2d636d673cb5ba01e02e69094391766abcd1862c977b",
+      "export_sha256": "1938dbc59578352734e7da5d0652c8089937bd8447e46bf0cb075a079f04add7",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/family_scan.go",
+      "export": "internal/receipt/family_scan.go",
+      "source_sha256": "17be295a503173b6cd2f2012a6984b419d4c1051c8f8ae7ad0a03b2eaaaeba17",
+      "export_sha256": "e4d3250664f5d6072871f00b6fe3c67ba31c25cb3fcda1c98d2dbc3b7a7a31f8",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/family_validation.go",
+      "export": "internal/receipt/family_validation.go",
+      "source_sha256": "66bc47b2c356f6ebe04e87b62d228622e3d31da95f85928f0b8a6ea969bb2a7c",
+      "export_sha256": "df264e8bdca07611adb41eb1f751ec06b80c413dc829a0578997fec1c1ae1c38",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/family_value.go",
+      "export": "internal/receipt/family_value.go",
+      "source_sha256": "caff6ee75ac09e319bab97b060a8ea9f7726b7055b639381aff10a1e3dff9041",
+      "export_sha256": "75f3e31000b89826d8adc9314859be0e0cb66aeecb621464805e87015ae1588a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/local.go",
+      "export": "internal/receipt/local.go",
+      "source_sha256": "905dfbc4d49ef8e49959ee6d502c86d74bf345bec33d1f6ee14d43924b4583c2",
+      "export_sha256": "3d95ba280e95892e53dfa4809d0685e29e7d5497a65bb9440f20a7961a7b8d10",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/no_evidence.go",
+      "export": "internal/receipt/no_evidence.go",
+      "source_sha256": "379108ab73f24ee0ea0aed76b6d7725f1e62ee9ab7ae7de1b81a294ca350cc78",
+      "export_sha256": "34870826bc1ff3d34dc2480924bf087338a3624911bf032ca122f9e2fcd2165e",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/pending_intent.go",
+      "export": "internal/receipt/pending_intent.go",
+      "source_sha256": "3a93ba76e11245d48f0bd34722d68351f59d3ad16d76bb0342a443174f867ba8",
+      "export_sha256": "4c2013f2082afb1aa0c88a59444704f2f44e48d4276ea520d64e31d74a4d87e6",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/receipt/store.go",
+      "export": "internal/receipt/store.go",
+      "source_sha256": "b7509351879b771012f51f7e1baf87760acedffaaa8adb85230206423330f509",
+      "export_sha256": "995d7e4355b22dfcd5decf51356624409eef1df3a209667b18dfdfe48b97f30c",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/refcas/move.go",
+      "export": "internal/refcas/move.go",
+      "source_sha256": "3f6881901c65e54e21ccd74861a0e281f6d61e7fc0e896d9ac220acc35e19809",
+      "export_sha256": "73e7040ca6ddbbd29b502481fa7193cf79bce95de196f7ed38423d3a5d46becf",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/refcas/physical.go",
+      "export": "internal/refcas/physical.go",
+      "source_sha256": "ff7664815a7eb8939da45a2ad80d870153d6994ffc97247cb85fc1bbfb682ec2",
+      "export_sha256": "38d0e8f1e3026ec818f8813da6cbc3a3759f70a0a822b6f14a88e573d16e97dd",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/registrar/allocator_git.go",
+      "export": "internal/registrar/allocator_git.go",
+      "source_sha256": "27ca02e11fd74006590833960bef054367b795e94833269adb7c53d30fc8f234",
+      "export_sha256": "978d77c14cd864ba8cca58f837005069a564d458493f4cc711cb7aa6277bbf1d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/registrar/capacity.go",
+      "export": "internal/registrar/capacity.go",
+      "source_sha256": "a60a999af14939698ffa7eed655c127ef68de9df0285152c5cc40edfe0e34de7",
+      "export_sha256": "5e39bead856f22b2571ad5249f2257f5249e6cb5b47ab606e09bbd48be4fbf3c",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/registrar/genesis.go",
+      "export": "internal/registrar/genesis.go",
+      "source_sha256": "b16df7990d4f69e2a06475cd15044ec7956db50bf6482ad820d7269168d91d83",
+      "export_sha256": "e870a1062cc80f6ce0839243f37290c75e48cfddef59154992fec6327c977dc2",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/registrar/held.go",
+      "export": "internal/registrar/held.go",
+      "source_sha256": "fcc707e953fc8c655cdf301a0eb5a722804034e56446f7190a87977f39cdf9b4",
+      "export_sha256": "4b35cca60955ff81499f33aba37bacf01112de7bfcfba5fac2d78e02709be0e7",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/registrar/pool.go",
+      "export": "internal/registrar/pool.go",
+      "source_sha256": "a5a912ef6dcbb5d52e8dcccd6c0e8deca515e6978edbe8d2ab49008d5fd3914b",
+      "export_sha256": "a03bce787240a6cba6211b6d5766d75989dc3a86e8e75e64917cd97f077d41a1",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/registrar/registrar.go",
+      "export": "internal/registrar/registrar.go",
+      "source_sha256": "1a478ea071b8fbb831b44c3d958454188c1eebe218ff7605b8a647da6db0c6ca",
+      "export_sha256": "a44b9129bafba54aa9ecbf80d5f3fcec0bbc799be4856058d23a340745460476",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/registrar/return.go",
+      "export": "internal/registrar/return.go",
+      "source_sha256": "b31750455b29d8da6e3341d9402a7a956c01f81373a78f3a6f8f87c90c5e7887",
+      "export_sha256": "1fdbf1dfafff23deedd6bdc0b468e24d58d159365795c4cc1a1a084f6642c37e",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/admission.go",
+      "export": "internal/room/admission.go",
+      "source_sha256": "62a87331ca53e2f5f6952d466a2a63db8a0ba98b274b420a644d06c3da4172be",
+      "export_sha256": "59d97571be6b51ebeb9a8f8b548e0442e42500e97b028752a72967b40a70ba6d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/close.go",
+      "export": "internal/room/close.go",
+      "source_sha256": "8ee7459be6ee0d373e4ff795850e04f5b147209ecccc32f43ddab21efd7af993",
+      "export_sha256": "69a40f632528efc30aabfd27d271a0ac476599281db9d1f2a8bf065d72f926c6",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/close_records.go",
+      "export": "internal/room/close_records.go",
+      "source_sha256": "0b5845beaaf5e2090a28b75d6a1714e93a58a8dcf17b9448737cc666c56f5b70",
+      "export_sha256": "c6c49cdae0da30016723ce6b5d5bad06774f9f415d2cb84f8d839b4ab1526f00",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/close_state.go",
+      "export": "internal/room/close_state.go",
+      "source_sha256": "0e9dba1b95ae2221a937e6481da61c2c196b0ab322fae037aa71d67d445de192",
+      "export_sha256": "fd4b4eb94db1fd9ce0f0bbe3323c9091deeb213a93dce2c335edd7d593fd1b81",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/ledger_contract.go",
+      "export": "internal/room/ledger_contract.go",
+      "source_sha256": "c4cca8fcecdcfb7c73ccfed2f821821f20599e59098561121805144fcc5fdc36",
+      "export_sha256": "21f9c9495c7fb1131d009418cc7e5547835b6aabdebd062fcb3d8bac9586995a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/member.go",
+      "export": "internal/room/member.go",
+      "source_sha256": "0ed0db3e78cfd020e1a8df47d9cf77947a91afbffe1651aa9aa6362f1cbe2187",
+      "export_sha256": "4f77323866e6e580e6be22104119e1cb3176c7dd8f67f7fddd3c1416be860107",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/physical.go",
+      "export": "internal/room/physical.go",
+      "source_sha256": "2b238618f58188a3d064d1198dafd0dfdf51e979393821fc86facf60e807b543",
+      "export_sha256": "35ae61defd29eebe610c5166630ec024642b5834326ce7faf7618e2791b1cf33",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/proc_producer.go",
+      "export": "internal/room/proc_producer.go",
+      "source_sha256": "b8f93216f8b2e9f4e8abd8af2a642fd838dc8691fb5388ab06d4975a55a72970",
+      "export_sha256": "0efd2179957e1b095b8a3cf18ecbeb00ab5649eb1750142a410fb8df2f073992",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/process.go",
+      "export": "internal/room/process.go",
+      "source_sha256": "1d4eadb8f3062800010c827f07c1af32f11790c8b6cc2577bbfa42ed62f67b5a",
+      "export_sha256": "3644e0ac98437f2d3a26500476ea3635cb70fc2293093e1b4d6f777140c7ecc9",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/process_object_identity.go",
+      "export": "internal/room/process_object_identity.go",
+      "source_sha256": "cfb41b3d89d929ee26703e78252a15a7e9ba76dcf57d7f9cc62fad7f830bd4f5",
+      "export_sha256": "9b1603d6a8e8c1a4d47d69f115898877174b6b854dd44313ffe00eaf64ec4c0b",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/process_visibility.go",
+      "export": "internal/room/process_visibility.go",
+      "source_sha256": "f5a46cdf3fbd8b0dd4384bdb50f92439075d863fc882e67df6cfb4b54b5931bf",
+      "export_sha256": "b3a880dc6083824896cb1d573abff53eaa48b893e8fc0933e948b8cb5dbbdae8",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/report.go",
+      "export": "internal/room/report.go",
+      "source_sha256": "cb3c5b5f49f07a3a011a31ad6807b8e5cdb5e8dedddb5da16a567e0a5994d136",
+      "export_sha256": "917622b986725d2efd2e9350e72fff00263f9902f7abfd1ef964580fae6fd25f",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/report_closure.go",
+      "export": "internal/room/report_closure.go",
+      "source_sha256": "72954ec3a58a5730539428d0fec48fb8b146d638afa64513ec76a2f67898b287",
+      "export_sha256": "c488c6bc729a9e6faf5260b99a8158f26260a9f601cf6c00eb791d2a161cade2",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/rooms.go",
+      "export": "internal/room/rooms.go",
+      "source_sha256": "980f4c2f02b22800bbc3a94a9180a547f3a27927d9cd7bf1f28e0ea8f923a52f",
+      "export_sha256": "9385921e0700bdce7a77a1458bc3b17493eda6d6b296ea0b5f64b59a30d01170",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/standalone.go",
+      "export": "internal/room/standalone.go",
+      "source_sha256": "99014ea2b6a785f2a14236322bbaea51c38e6a7901a5b38756108de33ea45788",
+      "export_sha256": "af908463b2c1df76e2b2147070d68641867eeab3e2ad725c1dc797a6b2875547",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/standalone_git.go",
+      "export": "internal/room/standalone_git.go",
+      "source_sha256": "f1a8ea138fa98a1d951996aafbfb690f6f5b84f434802ae68f09c11767ce29ef",
+      "export_sha256": "3b7d509174b5131dd95e2f807ce9e5748a248603c1541451e8ae42ab4bae23e9",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/standalone_selection.go",
+      "export": "internal/room/standalone_selection.go",
+      "source_sha256": "71a6051006021909a0a9098c2c1591d7bda2c6cabf9bb396fbfd9b27b03e4d1c",
+      "export_sha256": "c80450e0716ac300a2890e1a30b955c1737cc477399831480e289920082ec134",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/room/standalone_stability.go",
+      "export": "internal/room/standalone_stability.go",
+      "source_sha256": "7cb70f73291d0796e8841b3ef65458ee351342f816afc9b5504e21acffa874af",
+      "export_sha256": "80f1eb661c62135aaea3391fbc6b6b8b2faea638dfcc9b3bf56d09c478ca3270",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomarchive/canonical.go",
+      "export": "internal/roomarchive/canonical.go",
+      "source_sha256": "00a6d22d9499b5b611c4f142a16a8f7a96fbd60d35777dec8efbfadc1f85a442",
+      "export_sha256": "e3f5cb819fa200c4b58945552234da3721d94752b3af83c85e17073abeda85d7",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomarchive/hranadriver/driver.go",
+      "export": "internal/roomarchive/hranadriver/driver.go",
+      "source_sha256": "3b7fac1f976b54f410536e211aaed77501d4cdaea0d62b9507dff9ba47b76a17",
+      "export_sha256": "7a360629cb0c2d9ab82a15d1b30aa142357219140ae1b34301b744bc009d0e7c",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomarchive/hranadriver/hrana.go",
+      "export": "internal/roomarchive/hranadriver/hrana.go",
+      "source_sha256": "2dc7f2ffe07d9ad3d9a032cc3a39cff82fb1df32bca06ab939ff095e9a7c8cb1",
+      "export_sha256": "6dcda8971e450a4ed181b88a129fd6617edf49bd21fcd925ebad9978fd7b9029",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomarchive/memory.go",
+      "export": "internal/roomarchive/memory.go",
+      "source_sha256": "840d3fffedb74c6ebe8ea88d6e6b5456a0a7872e1f484fe4bce2b5d7fc3d3eb0",
+      "export_sha256": "91bf5808d1d4b4c8dfcf700227b066ec0e712562f10779af66d2f2d477c6aae8",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomarchive/reconcile.go",
+      "export": "internal/roomarchive/reconcile.go",
+      "source_sha256": "f3cf87426c4c0594de1cfc3fb4e32ec515bf695b018ccce856c51820672d4009",
+      "export_sha256": "bcaa421e42ab5672f822178fef4737f1416838c549a0adc70244902a076fc366",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomarchive/sqlstore/export.go",
+      "export": "internal/roomarchive/sqlstore/export.go",
+      "source_sha256": "af775cdbe0eda36386e15ea1e317233f3216648dd4b055f7948dc633f9b51f22",
+      "export_sha256": "c6ec611ee3f7c2c2a6170a71cdf0c636a88cde1f4341973de463864d330059e1",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomarchive/sqlstore/migrator.go",
+      "export": "internal/roomarchive/sqlstore/migrator.go",
+      "source_sha256": "04d80db22681d1ccfdea20d52ba4b570e6772bf7c19751ed46fe37e1384da9ea",
+      "export_sha256": "6724788bc15a311790ae7c8548161680bcf1d4d400e2d7f31f211e813e15b384",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomarchive/sqlstore/schema.go",
+      "export": "internal/roomarchive/sqlstore/schema.go",
+      "source_sha256": "81066149c54bee5cb56ff1349af861a4da3cce028801cbf0065f6ec25582de0f",
+      "export_sha256": "aa686774677e44b207d5f9ae908950b41d0fd006b7cb0f7d8b0c42dd67d3fc60",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomarchive/sqlstore/store.go",
+      "export": "internal/roomarchive/sqlstore/store.go",
+      "source_sha256": "9d4b8be077d3a03413a4183c78825451fd036c6dedb528d274952ed2e5e6ba98",
+      "export_sha256": "475d3f93811d4054c38c67efa60a9244187430cd7cc721c59deb9e65862782fb",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomarchive/store.go",
+      "export": "internal/roomarchive/store.go",
+      "source_sha256": "fac98ab3cc3801d22be71a6dd3453574b6b788e4d093fecb010e3dbdae5ddf79",
+      "export_sha256": "0ec413b6f1453b147a138dd2cf5cb4e0082fb14c7d0b6cc4e3dae6099695c468",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomarchive/types.go",
+      "export": "internal/roomarchive/types.go",
+      "source_sha256": "a3521d32221241a52c5a654f876c1544da071c8ce7b92f3e45e0d0e099810a02",
+      "export_sha256": "fa3baf9172ee57de2a2df15d8ec3285849105b38d1347709910166b0aa154587",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roomcapacity/capacity.go",
+      "export": "internal/roomcapacity/capacity.go",
+      "source_sha256": "50330f73a801bf09d28f61b9bdac9bf409dd6fd385e97da7523e5ec6ca2bcc53",
+      "export_sha256": "1703ee28ca607286d6613f8b2934a75a56bec7c1477b0751a4503c100509146a",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roommaintenance/cursor.go",
+      "export": "internal/roommaintenance/cursor.go",
+      "source_sha256": "6175a054cc0b3f240568bcfe633a97455d4f6c60ae71e16572c5eed4c0b6dc8f",
+      "export_sha256": "e6e36d4489829d1ab5a48380f397d3a7f44ed1d1eb2000ad3830564d8b6c2317",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roommaintenance/maintenance.go",
+      "export": "internal/roommaintenance/maintenance.go",
+      "source_sha256": "4589727b1984fe5c90374f04e1affd0e55d8f2fe0afe6f18a5ac48008500a05f",
+      "export_sha256": "e40c44475e2282d89fc964c0d5306a4ccf4b79e9f3aefa5de6cc912cc0d412cd",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roommaintenance/profile.go",
+      "export": "internal/roommaintenance/profile.go",
+      "source_sha256": "68bf4b5c07ac451b8ebf2b8934654155361513606b899adfc72544272c5e0f82",
+      "export_sha256": "837d75334e91ef80dceffa478926c2960dd68a6b6f0896c55f8921c87fd365d3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roompool/inspect.go",
+      "export": "internal/roompool/inspect.go",
+      "source_sha256": "e1eaf8d56a1d800386c7cfd18d1992380f1e15e0d2ab18b13bf544b3f79155fb",
+      "export_sha256": "a52ec7409a942b75b5fd45b82bedb50ee685df0355719ed84b40f096cdcb965c",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roompool/records.go",
+      "export": "internal/roompool/records.go",
+      "source_sha256": "6fca5414b72e5358c7d9dfc00818f6e8d2cc735efc27d75fd8ba7d4131c28a0b",
+      "export_sha256": "989240901551887f5960ba03a8b66922093ad7302e1283e7c6f3330eda8c7e5c",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/roompool/return_records.go",
+      "export": "internal/roompool/return_records.go",
+      "source_sha256": "a77879563b046260598e272c102da649023c31a71022354ed65606b98d8cd4a0",
+      "export_sha256": "676dcf97faf5cdda21cb745a51124db7ec25ecc8fd18546814a4c8f7f211a8d2",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/runtime/signals.go",
+      "export": "internal/runtime/signals.go",
+      "source_sha256": "07a7ea0f43e9cc7824e294fdb1ad0342cb16712e842711708c05c6d30b2bd7c7",
+      "export_sha256": "697a101285afbaa20cdca7554eb61e5943abf566c09d74c0a69a5e4a5c26f73d",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/runtime/streams.go",
+      "export": "internal/runtime/streams.go",
+      "source_sha256": "d8f63178fab0c5bd91b66fcf8d6f1cffad2cf8e8fa7fdce7aed34473f6e75d06",
+      "export_sha256": "ab3773f5921ac0ed0285f0e5e7ddece6e80b5a28c567d48001bf5d6b46c48f9c",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/settings/config_home.go",
+      "export": "internal/settings/config_home.go",
+      "source_sha256": "61517906935998c4bf0cf55b750ab82528bbd69069ca0cf38c142b75436c4de8",
+      "export_sha256": "be7f6c253cd3eec7434b72433f6d724745652f290515b29ac6bc4cc076cdbfcb",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/settings/directories.go",
+      "export": "internal/settings/directories.go",
+      "source_sha256": "154d6ce1890d6f98bedd2153f55233edfca4eba6cab540802648b6a3588b7861",
+      "export_sha256": "d8ab13bc39f3840b00dc579c88ef987361b96ffd10d506a116c8a47550281f7c",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/settings/freeze.go",
+      "export": "internal/settings/freeze.go",
+      "source_sha256": "6cb444e1612fcb72616adda6f4abcf58cc83d77a63e183f2820657b7b1e23c29",
+      "export_sha256": "62b2dad2ac6f3dc25052a6dc2763e4abe472905bc298eaa00e93ca81f6e72afe",
+      "transform": "go-imports-comments-and-public-stones-configure"
+    },
+    {
+      "source": "native/trunk-guard/internal/settings/jj_guards.go",
+      "export": "internal/settings/jj_guards.go",
+      "source_sha256": "98524d89830717625cacfe9dc085c0d9cedad7b7eac3b9ac0fdca0306a11b33b",
+      "export_sha256": "3530390637a24a0666bb05d4935936007e60977febff4c4d5a02a036a7fc88e0",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/settings/local_toolchain.go",
+      "export": "internal/settings/local_toolchain.go",
+      "source_sha256": "153b7861ccb67cc1f7f22c187525516cba68d1460555117dac5cbf0aa1c0d417",
+      "export_sha256": "75a95ad51f46fcc30f6edc85e3c0b9b0295cdc9ca0de5143a971a36e5ffe84e0",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/settings/repository.go",
+      "export": "internal/settings/repository.go",
+      "source_sha256": "2f7831a4d7e6af05cf6f8aca4c9da2b005e7488ecce8622ea92a136c39b3ed1e",
+      "export_sha256": "f2f632ec8fdea2e3509438c67eb7746694444ad02fb89ded64c8ed9911544ff0",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/settings/room_maintenance.go",
+      "export": "internal/settings/room_maintenance.go",
+      "source_sha256": "c9c130c09a6bd17f52ccc244f7f919c95104d712f06c46b89c81322999e11461",
+      "export_sha256": "a6828f5cffcaaaf750efa20c9ad7a673d12edcd2fa46de28c90f57d2faaa7206",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/settings/settings.go",
+      "export": "internal/settings/settings.go",
+      "source_sha256": "17d46092d4e1642d5dc16212490b5c780a7aa9a2c5e04f286802806c5920e48a",
+      "export_sha256": "4d0379f37a03053ac910f382b74c8e93d323b3d08a156611af587cba0ff6b65c",
+      "transform": "go-imports-comments-and-public-stones"
+    },
+    {
+      "source": "native/trunk-guard/internal/state/reference.go",
+      "export": "internal/state/reference.go",
+      "source_sha256": "6d37af34bd6b1ca8715e76e781d1ca21ac9af635bb80cf9ee7ac311edded68b3",
+      "export_sha256": "3e40cafd51b1050575a14642e17eabc6f60d3b3a8dc300e39607221f44203320",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/state/schema.go",
+      "export": "internal/state/schema.go",
+      "source_sha256": "c9a969fd10e3486eaeb4029408a0075e477bc7ca0cb1fdbfbf220286d8b7ce80",
+      "export_sha256": "d07c42d03f1204f94e6438bb4c06750565642014f959101365af8ca289a21515",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/state/store.go",
+      "export": "internal/state/store.go",
+      "source_sha256": "548639480239416da728bb372679e775679e3c760ab3df6909afe22f918b21c7",
+      "export_sha256": "edfd2d2922c889b2ba1f962f1d00b82d35b199c5f143d3137f4c8cedb7b35ce1",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/timing/timing.go",
+      "export": "internal/timing/timing.go",
+      "source_sha256": "2cffd859b998098315002a035f657207349f7b1c916d752ce9e36dec7a97b501",
+      "export_sha256": "2ddfa07b7c538fd4b250a8dda21afaf23252591aa84c49daf6abe7e75889f70f",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/transition/ladder.go",
+      "export": "internal/transition/ladder.go",
+      "source_sha256": "6377e99f42a5b281f0cdda8298be7a55e3fae921f59f66f55c0e32fe0730ad0c",
+      "export_sha256": "4fcd24a717c9509d0526ef41b5d6dd696a9c325822ad233f636bdf1f35dba5be",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/zshcompat/paste.go",
+      "export": "internal/zshcompat/paste.go",
+      "source_sha256": "de1febb17e2e933f80429642741dce38760c7cfc7d8582968d6606d00a1c55d4",
+      "export_sha256": "b5c9f6178801229fff8fdd746b54ef1a77faa11784476c5c3b79ad3e4d990b27",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/zshcompat/physical.go",
+      "export": "internal/zshcompat/physical.go",
+      "source_sha256": "353323fa0c3bd88516ceb48f84a1338861c0883ddf9783712945b098eb0dbf2e",
+      "export_sha256": "12dc4e1d25def22ddb26bac4c7fdd72e0c1234c8e88dac4289682fa49ab3de34",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/zshcompat/print.go",
+      "export": "internal/zshcompat/print.go",
+      "source_sha256": "a285a29f8b73f543246b796d6f8897d966eb0b3ed4e4e84006c0b784e9377c20",
+      "export_sha256": "f1b8ad7f2a4f0ea6b8ec8a6cf41022b3b606b5ade155eb4ae5f656a1787cc987",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/zshcompat/quote.go",
+      "export": "internal/zshcompat/quote.go",
+      "source_sha256": "d68dc1198c2093c9db4d06c7c9d98d78558df816b723473753beef98fbd51157",
+      "export_sha256": "8cda1dffdc674ec299983f4d87af8140f2b5eb3197fa7b32d126e5dc9ad49c68",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/internal/zshcompat/text_length.go",
+      "export": "internal/zshcompat/text_length.go",
+      "source_sha256": "1cd7f0b1cb955ebf09259dd99b3065f7844afd9f978bf61e16032275bd1ba64e",
+      "export_sha256": "ff9c7204e59c45d941c7bb8e64a20e0f4437a47c3378e3e268c44743ea475220",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/release/CONTRIBUTING.md",
+      "export": "CONTRIBUTING.md",
+      "source_sha256": "e607de0e519b9b4cb0f6f1dab64f295e172fe08da456bcc8258f513ce2de8b0f",
+      "export_sha256": "e607de0e519b9b4cb0f6f1dab64f295e172fe08da456bcc8258f513ce2de8b0f",
+      "transform": "exact-bytes"
+    },
+    {
+      "source": "native/trunk-guard/release/CREDITS.md",
+      "export": "CREDITS.md",
+      "source_sha256": "a8794bd11eaf7a855fc822205746fba1d56bae3c59ccfdba4d4078db33a5b6da",
+      "export_sha256": "a8794bd11eaf7a855fc822205746fba1d56bae3c59ccfdba4d4078db33a5b6da",
+      "transform": "exact-bytes"
+    },
+    {
+      "source": "native/trunk-guard/release/LICENSE",
+      "export": "LICENSE",
+      "source_sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
+      "export_sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
+      "transform": "exact-bytes"
+    },
+    {
+      "source": "native/trunk-guard/release/NOTICE",
+      "export": "NOTICE",
+      "source_sha256": "7915271dd56b96cac27ef242f4fe4fe89319ec38c66289529babd0486fb6d7d7",
+      "export_sha256": "7915271dd56b96cac27ef242f4fe4fe89319ec38c66289529babd0486fb6d7d7",
+      "transform": "exact-bytes"
+    },
+    {
+      "source": "native/trunk-guard/release/README.md",
+      "export": "README.md",
+      "source_sha256": "42f084b3bf7194a2d6b85dec5474c9d2e6b7d4872f94ba6ab63a9f8b76f37b26",
+      "export_sha256": "42f084b3bf7194a2d6b85dec5474c9d2e6b7d4872f94ba6ab63a9f8b76f37b26",
+      "transform": "exact-bytes"
+    },
+    {
+      "source": "native/trunk-guard/release/RELEASE_NOTES.md",
+      "export": "RELEASE_NOTES.md",
+      "source_sha256": "61f12f5d2f7f905e9d29d586d4dcfbb00b16da47a061e19965df5994ada26856",
+      "export_sha256": "61f12f5d2f7f905e9d29d586d4dcfbb00b16da47a061e19965df5994ada26856",
+      "transform": "exact-bytes"
+    },
+    {
+      "source": "native/trunk-guard/release/SECURITY.md",
+      "export": "SECURITY.md",
+      "source_sha256": "fdbfceca31655737eb3c81f7b42253192b88a6301f3882cda81e374679ee2c53",
+      "export_sha256": "fdbfceca31655737eb3c81f7b42253192b88a6301f3882cda81e374679ee2c53",
+      "transform": "exact-bytes"
+    },
+    {
+      "source": "native/trunk-guard/release/STONES.md",
+      "export": "STONES.md",
+      "source_sha256": "7622f5b365e502503f924e1566255ef36c57e7ed821906498d880c2fc2516207",
+      "export_sha256": "7622f5b365e502503f924e1566255ef36c57e7ed821906498d880c2fc2516207",
+      "transform": "exact-bytes"
+    },
+    {
+      "source": "native/trunk-guard/release/TRUST_ROOT.md",
+      "export": "TRUST_ROOT.md",
+      "source_sha256": "26232cf0f4db62a983e463d3cd9e82bca9b9c8f30623b2bbf3e64f04ba156491",
+      "export_sha256": "26232cf0f4db62a983e463d3cd9e82bca9b9c8f30623b2bbf3e64f04ba156491",
+      "transform": "exact-bytes"
+    },
+    {
+      "source": "native/trunk-guard/release/examples/policy.json",
+      "export": "examples/policy.json",
+      "source_sha256": "e4c0433be83c910a25ea7f85b9dc76fbf1bf2c0d10b17b4f5465f78041424064",
+      "export_sha256": "e4c0433be83c910a25ea7f85b9dc76fbf1bf2c0d10b17b4f5465f78041424064",
+      "transform": "exact-bytes"
+    },
+    {
+      "source": "native/trunk-guard/release/examples/settings.md",
+      "export": "examples/settings.md",
+      "source_sha256": "cd330d23790e769060f44628faac527116579a6aa9e336a9f3f601991bf09ad3",
+      "export_sha256": "cd330d23790e769060f44628faac527116579a6aa9e336a9f3f601991bf09ad3",
+      "transform": "exact-bytes"
+    },
+    {
+      "source": "native/trunk-guard/switchgate/api.go",
+      "export": "switchgate/api.go",
+      "source_sha256": "80266562fbafa9c07b4e698b980bcc05f27143e4324a5d6f5adab14d980a2873",
+      "export_sha256": "6854f6dac613ddffb3faeeb12341eef4c1584de5ac651ceeb14bdf1be24b2995",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/switchgate/census.go",
+      "export": "switchgate/census.go",
+      "source_sha256": "4f3e48ea4ab15e4b690877ccb111481332b5895e41748156276e4b894995da41",
+      "export_sha256": "9f9d891cdaa1ddb35619aae7697d2562533cfcebc5783d1de85478923a836b95",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/switchgate/codes.go",
+      "export": "switchgate/codes.go",
+      "source_sha256": "a4c84c2e86b27ab9d75e7b7005d006f6e96ccb643d225842894b013ba76b7c7e",
+      "export_sha256": "867dd65d8789a23737082021eea9fb9b73920b7cee81c4a1f53c9c4522c7d2d6",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/switchgate/finish.go",
+      "export": "switchgate/finish.go",
+      "source_sha256": "359948962d266298940da536711229a0420d19db15861e533ee8e48e28b55520",
+      "export_sha256": "ba537154ff98e7030ca47965653fc70f4a9e920e51760d81135cd29becae4966",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/switchgate/identity.go",
+      "export": "switchgate/identity.go",
+      "source_sha256": "10e86298c77b090ae697063086780dd1c93cc514b55738360337ba8cfc5e6117",
+      "export_sha256": "2d6a54a42519d010726fff554ec67fb86a74df6887ab94b3b8fdd4d69d2b38eb",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/switchgate/lineid.go",
+      "export": "switchgate/lineid.go",
+      "source_sha256": "57ef4d43672c110b4bc3744a92d37b9615962258772e05d341ba72f7504f966e",
+      "export_sha256": "298cfd794601833a5d90e27b88ffc0b8e94dba7fd4bde87fde19eb2cbc23a6a3",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/switchgate/lock.go",
+      "export": "switchgate/lock.go",
+      "source_sha256": "8c4f837acac3781801ac10451061f9e25a5085694e173361727065824d4bd5b8",
+      "export_sha256": "68bccbaea9297e05adcd14fada5920e2d9ebf0e2bb921c20fcb95f6c035f9f69",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/switchgate/never_enrolled.go",
+      "export": "switchgate/never_enrolled.go",
+      "source_sha256": "7c589085a8a8998bcfb69db82a7322cf072b8b55d4a86fd2eda60746a983b5f8",
+      "export_sha256": "d1016d1690acd78b8836d2ce4da83010d1ba03a2030441545458976a91e81295",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/switchgate/owned.go",
+      "export": "switchgate/owned.go",
+      "source_sha256": "b7680367c10574c1c347a7b47dff3353f81fe2b6f60ff5bb426c55e5547d01cc",
+      "export_sha256": "fb13450cb3f90107c8383714c1e7ff585ac9602cda4481f065026e9dacbde941",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/switchgate/repolock.go",
+      "export": "switchgate/repolock.go",
+      "source_sha256": "a610f4e464cb1df72009609ca35dfbf9a5d3c1f62c4f79085f2f8675e7539d7e",
+      "export_sha256": "78fcd48e6d927a995277063509dd25f91ad62f31df85be18e7a1c211e7a19496",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/switchgate/resolve.go",
+      "export": "switchgate/resolve.go",
+      "source_sha256": "88fdc1cd140957efa508c06d1a2139851815a97ece91d6cecbd100bd370c95b3",
+      "export_sha256": "4e7fc2a8393dcde218605c445d0dc2520caf3fedff3caa12ec6dadb9cfd47f02",
+      "transform": "go-imports-and-comments"
+    },
+    {
+      "source": "native/trunk-guard/third_party/go-toml-LICENSE.txt",
+      "export": "THIRD_PARTY_NOTICES.md",
+      "source_sha256": "26844e4b53c5adec04e557fd7dfef281cc0205a7d355626b1c68b778b99e9e7b",
+      "export_sha256": "26844e4b53c5adec04e557fd7dfef281cc0205a7d355626b1c68b778b99e9e7b",
+      "transform": "exact-bytes"
+    }
+  ]
+}

@@ -1,0 +1,661 @@
+package kukuproject
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"unicode/utf8"
+
+	"github.com/prismyard/kukunochi/internal/kukusetup"
+	"github.com/prismyard/kukunochi/internal/kukustate"
+	"github.com/prismyard/kukunochi/internal/nativehelperport"
+	"github.com/prismyard/kukunochi/internal/settings"
+	"github.com/prismyard/kukunochi/internal/state"
+)
+
+const Name = "kuku.toml"
+
+type Config struct {
+	Schema           string   `json:"schema"`
+	Line             string   `json:"line"`
+	CheckTool        string   `json:"check_tool"`
+	CheckArgs        []string `json:"check_args"`
+	CheckArgsPrivate bool     `json:"check_args_private,omitempty"`
+	GreenReuse       bool     `json:"green_reuse"`
+	JJGuards         bool     `json:"jj_guards"`
+}
+
+func FromRequest(r kukusetup.Request) Config {
+	selector := r.CheckName
+	if selector == "" {
+		selector = r.CheckTool
+	}
+	if selector == "~" || strings.HasPrefix(selector, "~/") {
+		selector = r.CheckTool
+	}
+	if filepath.IsAbs(selector) {
+		if relative, err := filepath.Rel(r.Repository, selector); err == nil && relative != ".." && !strings.HasPrefix(relative, "../") {
+			selector = "./" + relative
+		} else {
+			selector = filepath.Base(selector)
+		}
+	}
+	args := append([]string{}, r.CheckArgs...)
+	private := r.CheckTool == "/usr/bin/env" || r.CheckTool == "/bin/env"
+	for _, arg := range args {
+		private = private || filepath.IsAbs(arg) || strings.Contains(arg, "=")
+	}
+	if private {
+		args = nil
+	}
+	return Config{Schema: "kuku.project.v1", Line: "main", CheckTool: selector, CheckArgs: args, CheckArgsPrivate: private, GreenReuse: r.GreenReuse, JJGuards: r.JJGuards}
+}
+func (c Config) Request(repo string) kukusetup.Request {
+	args := c.CheckArgs
+	if c.CheckArgsPrivate {
+		args = nil
+	}
+	return kukusetup.Request{Repository: repo, JJ: "jj", Git: "git", CheckTool: c.CheckTool, CheckName: c.CheckTool, CheckArgs: args, GreenReuse: c.GreenReuse, JJGuards: c.JJGuards}
+}
+func (c Config) Command() string {
+	parts := []string{strconv.QuoteToGraphic(c.CheckTool)}
+	if c.CheckArgsPrivate {
+		return strings.Join(parts, " ") + " [private machine arguments; bind explicitly on each machine]"
+	}
+	for _, arg := range c.CheckArgs {
+		parts = append(parts, strconv.QuoteToGraphic(arg))
+	}
+	return strings.Join(parts, " ")
+}
+func Encode(c Config) []byte {
+	if c.Line == "" {
+		c.Line = "main"
+	}
+	if c.validate() != nil {
+		return nil
+	}
+	var b strings.Builder
+	b.WriteString("# Kukunochi project settings. Data only; commands are never sourced.\n# Checks run as you in private committed copies. Review before trusting.\n# Use kuku config export/import to carry these settings to another project.\n")
+	for _, row := range [][2]string{{"schema", c.Schema}, {"line", c.Line}, {"check_tool", c.CheckTool}} {
+		fmt.Fprintf(&b, "%s = %s\n", row[0], tomlString(row[1]))
+	}
+	b.WriteString("# Exact argv; no shell expansion. For a shell command, select the shell explicitly.\ncheck_args = [")
+	for i, arg := range c.CheckArgs {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(tomlString(arg))
+	}
+	b.WriteString("]\n")
+	if c.CheckArgsPrivate {
+		b.WriteString("# Exact arguments stay private. Bind with kuku init --check-tool and --check-arg.\ncheck_args_private = true\n")
+	}
+	fmt.Fprintf(&b, "# Reuse exact green content only when explicitly enabled.\ngreen_reuse = %t\n# Everyday jj guide rails; raw tools remain a bypass.\njj_guards = %t\n", c.GreenReuse, c.JJGuards)
+	return []byte(b.String())
+}
+
+func tomlString(value string) string {
+	var b bytes.Buffer
+	encoder := json.NewEncoder(&b)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(value)
+	return strings.ReplaceAll(strings.TrimSuffix(b.String(), "\n"), "\x7f", `\u007f`)
+}
+func Decode(raw []byte) (Config, error) {
+	var c Config
+	if !utf8.Valid(raw) {
+		return c, errors.New("project TOML must be valid UTF-8")
+	}
+	object, ok := nativehelperport.DecodeTOML(raw)
+	if !ok {
+		return c, errors.New("invalid, duplicate, or oversized project TOML")
+	}
+
+	for key, value := range object {
+		switch key {
+		case "schema", "line", "check_tool":
+			if _, ok := value.(string); !ok {
+				return c, errors.New("project string setting has a non-string TOML value")
+			}
+		case "check_args":
+			values, ok := value.([]any)
+			if !ok {
+				return c, errors.New("check_args must be a TOML string array")
+			}
+			for _, value := range values {
+				if _, ok := value.(string); !ok {
+					return c, errors.New("check_args must contain only TOML strings")
+				}
+			}
+		case "green_reuse", "jj_guards", "check_args_private":
+			if _, ok := value.(bool); !ok {
+				return c, errors.New("project flag must be a TOML boolean")
+			}
+		}
+	}
+	encoded, err := json.Marshal(object)
+	if err != nil {
+		return c, err
+	}
+	if err = state.Decode(encoded, &c); err != nil {
+		return c, err
+	}
+	if c.Line == "" {
+		c.Line = "main"
+	}
+	return c, c.validate()
+}
+
+func (c Config) validate() error {
+	if c.CheckArgsPrivate && len(c.CheckArgs) != 0 {
+		return errors.New("private check arguments must not appear in project TOML; bind them with kuku init --check-tool and --check-arg")
+	}
+	if c.Line != "" && c.Line != "main" {
+		return errors.New("this release supports only protected line main; no history was reset")
+	}
+	selector := strings.TrimPrefix(c.CheckTool, "./")
+	if c.Schema != "kuku.project.v1" || selector == "" || selector == "." || filepath.IsAbs(c.CheckTool) || filepath.Clean(selector) != selector || selector == ".." || strings.HasPrefix(selector, "../") || strings.ContainsAny(selector, "\x00\r\n") || !utf8.ValidString(selector) || len(c.CheckArgs) > 255 {
+		return errors.New("project config requires a portable PATH command or project-relative check selector")
+	}
+	for _, arg := range c.CheckArgs {
+		if !utf8.ValidString(arg) || strings.ContainsRune(arg, 0) || len(arg) > 1<<20 {
+			return errors.New("check arguments must be bounded UTF-8 without NUL")
+		}
+	}
+	return nil
+}
+func Read(path string) (Config, []byte, error) {
+	var c Config
+	root, _, err := state.OpenReadRoot(filepath.Dir(path))
+	if err != nil {
+		return c, nil, err
+	}
+	defer root.Close()
+	raw, _, err := readAt(root, filepath.Base(path))
+	if err != nil {
+		return c, nil, err
+	}
+	c, err = Decode(raw)
+	return c, raw, err
+}
+
+func sameConfigFile(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.Mode() == b.Mode() && a.ModTime().Equal(b.ModTime())
+}
+
+func readAt(root *os.Root, name string) (raw []byte, info os.FileInfo, err error) {
+	info, err = root.Lstat(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > 1<<20 {
+		return nil, nil, errors.New("project config must be a regular file up to 1 MiB")
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	opened, err := f.Stat()
+	if err != nil || !sameConfigFile(info, opened) {
+		return nil, nil, errors.New("project config changed while opening")
+	}
+	raw, err = io.ReadAll(io.LimitReader(f, (1<<20)+1))
+	if err != nil {
+		return nil, nil, err
+	}
+	after, e := f.Stat()
+	named, ne := root.Lstat(name)
+	if e != nil || ne != nil || int64(len(raw)) != info.Size() || !sameConfigFile(opened, after) || !sameConfigFile(after, named) {
+		return nil, nil, errors.New("project config changed while reading")
+	}
+	return raw, info, nil
+}
+
+func Write(repo string, raw []byte) error {
+	return publish(repo, nil, raw)
+}
+
+func Replace(repo string, expectedRaw, replacementRaw []byte) error {
+	if expectedRaw == nil {
+		return errors.New("replacement requires explicit expected project bytes")
+	}
+	return publish(repo, expectedRaw, replacementRaw)
+}
+
+func publish(repo string, expectedRaw, raw []byte) (err error) {
+	if _, err := Decode(raw); err != nil {
+		return err
+	}
+	root, _, err := state.OpenReadRoot(repo)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	return publishAt(root, expectedRaw, raw, nil)
+}
+
+func publishAt(root *os.Root, expectedRaw, raw []byte, beforePublish func() error) (err error) {
+	stage, lock, err := privateStaging(root)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, lock.Close(), stage.Close()) }()
+	if err = reconcileAt(root, stage); err != nil {
+		return err
+	}
+	var expected os.FileInfo
+	if expectedRaw == nil {
+		if _, err := root.Lstat(Name); !errors.Is(err, os.ErrNotExist) {
+			if err == nil {
+				return os.ErrExist
+			}
+			return err
+		}
+	} else {
+		current, info, err := readAt(root, Name)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(current, expectedRaw) {
+			return errors.New("project config differs from expected bytes")
+		}
+		expected = info
+	}
+	dir, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, dir.Close()) }()
+	id := make([]byte, 16)
+	if _, err = rand.Read(id); err != nil {
+		return err
+	}
+	temp := stagingDirectory + "/.kuku.toml-" + hex.EncodeToString(id) + ".tmp"
+	f, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return err
+	}
+	published := false
+	defer func() {
+		if temp != "" {
+			named, ne := root.Lstat(temp)
+			if ne == nil {
+				opened, oe := f.Stat()
+				if oe == nil && os.SameFile(named, opened) {
+					err = errors.Join(err, root.Remove(temp), dir.Sync())
+				} else {
+					err = errors.Join(err, errors.New("project temporary identity changed; foreign bytes retained"), oe)
+				}
+			} else if !errors.Is(ne, os.ErrNotExist) {
+				err = errors.Join(err, ne)
+			}
+		}
+		err = errors.Join(err, f.Close())
+		if err != nil {
+			err = &state.PublicationError{Name: Name, Published: published, Err: err}
+		}
+	}()
+	n, err := f.Write(raw)
+	if err != nil {
+		return err
+	}
+	if n != len(raw) {
+		return io.ErrShortWrite
+	}
+	if err = f.Sync(); err != nil {
+		return err
+	}
+	stageDir, err := stage.Open(".")
+	if err != nil {
+		return err
+	}
+	if err = errors.Join(stageDir.Sync(), stageDir.Close()); err != nil {
+		return err
+	}
+	if beforePublish != nil {
+		if err = beforePublish(); err != nil {
+			return err
+		}
+	}
+	opened, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	named, err := root.Lstat(temp)
+	if err != nil || !sameConfigFile(opened, named) {
+		return errors.Join(errors.New("project temporary identity changed"), err)
+	}
+	if expectedRaw == nil {
+		if err = root.Link(temp, Name); err != nil {
+			return err
+		}
+		published = true
+		if err = root.Remove(temp); err != nil {
+			return err
+		}
+	} else {
+		current, info, err := readAt(root, Name)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(current, expectedRaw) || !sameConfigFile(expected, info) {
+			return errors.New("project config changed before replacement")
+		}
+		if err = root.Rename(temp, Name); err != nil {
+			return err
+		}
+		published = true
+	}
+	temp = ""
+	if err = dir.Sync(); err != nil {
+		return err
+	}
+	final, err := root.Lstat(Name)
+	if err != nil || !sameConfigFile(opened, final) {
+		return errors.Join(errors.New("published project config identity changed"), err)
+	}
+	return nil
+}
+
+type binding struct{ Schema, Repository, IdentitySHA256, ConfigSHA256 string }
+
+func trustLocation(repo string, raw []byte) (string, string, binding, error) {
+	var b binding
+	identity, err := settings.CaptureRepositoryIdentity(repo)
+	if err != nil {
+		return "", "", b, err
+	}
+	encoded, err := state.Encode(identity)
+	if err != nil {
+		return "", "", b, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", "", b, err
+	}
+	b = binding{Schema: "kuku.project-trust.v1", Repository: repo, IdentitySHA256: state.Digest(encoded), ConfigSHA256: state.Digest(raw)}
+	key := state.Digest([]byte(repo + "\x00" + b.IdentitySHA256))
+	return filepath.Join(home, ".local/state/kukunochi/config-trust", key, b.ConfigSHA256), "binding.json", b, nil
+}
+
+func CheckHome(repo, home string) error {
+	retained, err := anchoredHome(repo)
+	if err != nil {
+		return err
+	}
+	if retained != "" && retained != home {
+		return fmt.Errorf("project execution home differs from its retained guard history at %q; restore and preserve that same home and its receipts, then run kuku init --home %q; moving the anchor is not supported", retained, retained)
+	}
+	return nil
+}
+
+func CheckHomeHistory(repo, home string) error {
+	if err := CheckHome(repo, home); err != nil {
+		return err
+	}
+	anchor, err := anchoredHome(repo)
+	if err != nil || anchor == "" {
+		return err
+	}
+	if _, err := kukusetup.ExistingProfile(repo, anchor); err != nil {
+		return fmt.Errorf("retained execution-home history is unavailable at %q; restore that same physical home, immutable profiles and receipts, then run kuku init --home %q; init will not reset its history: %w", anchor, anchor, err)
+	}
+	return nil
+}
+
+func anchoredHome(repo string) (string, error) {
+	raw := []byte{}
+	root, _, _, err := trustLocation(repo, raw)
+	if err != nil {
+		return "", err
+	}
+	store, err := state.OpenExistingWriter(filepath.Dir(root), nil)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer store.Close()
+	retained, err := store.Read("execution-home.json", 16<<10)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var home string
+	if err = json.Unmarshal(retained, &home); err != nil || !filepath.IsAbs(home) || filepath.Clean(home) != home || home == "/" {
+		return "", errors.New("private execution-home anchor is invalid; preserve it and restore the original private state")
+	}
+	canonical, err := state.Encode(home)
+	if err != nil || !bytes.Equal(retained, canonical) {
+		return "", errors.New("private execution-home anchor differs from its canonical retained bytes; restore the original private state")
+	}
+	return home, store.Recheck()
+}
+
+func Trusted(repo string, raw []byte) (string, error) {
+	root, name, want, err := trustLocation(repo, raw)
+	if err != nil {
+		return "", err
+	}
+	store, err := state.OpenExistingWriter(root, nil)
+	if err != nil {
+		return "", err
+	}
+	defer store.Close()
+	data, err := store.Read(name, 16<<10)
+	if err != nil {
+		return "", err
+	}
+	var got binding
+	if err = state.Decode(data, &got); err != nil {
+		return "", err
+	}
+	if got != want {
+		return "", errors.New("project trust binding differs")
+	}
+	current, err := kukustate.ReadCurrentProfile(root)
+	if err != nil {
+		return "", err
+	}
+	ref, err := state.ParseReference(current.ProfileReference)
+	if err != nil {
+		return "", err
+	}
+	c, err := settings.Load(ref)
+	if err != nil {
+		return "", err
+	}
+	if c.View().Roots.Repository != repo {
+		return "", errors.New("trusted profile belongs to another repository")
+	}
+	config, err := Decode(raw)
+	if err != nil {
+		return "", err
+	}
+	if strings.ContainsRune(config.CheckTool, '/') {
+		checks := c.View().Qualification.CheckSets
+		if len(checks) != 1 || len(checks[0].Checks) != 1 || len(checks[0].Checks[0].Argv) == 0 || !strings.HasPrefix(checks[0].Checks[0].Argv[0], filepath.Join(c.View().Roots.Install, "tools", "check-")) {
+			return "", fmt.Errorf("%w: legacy project runner requires renewed consent to retain its exact bytes independently of its room", os.ErrNotExist)
+		}
+	}
+	return current.ProfileReference, store.Recheck()
+}
+func Trust(repo string, raw []byte, reference string) error {
+	root, name, b, err := trustLocation(repo, raw)
+	if err != nil {
+		return err
+	}
+	if err = settings.EnsurePrivateRoot(root, []string{repo}); err != nil {
+		return err
+	}
+	config, err := Decode(raw)
+	if err != nil {
+		return err
+	}
+	ref, err := state.ParseReference(reference)
+	if err != nil {
+		return err
+	}
+	c, err := settings.Load(ref)
+	if err != nil {
+		return err
+	}
+	if c.View().Roots.Repository != repo {
+		return errors.New("trust profile repository differs")
+	}
+	if err = CheckHome(repo, c.View().ConfigHome); err != nil {
+		return err
+	}
+	anchor, err := state.Encode(c.View().ConfigHome)
+	if err != nil {
+		return err
+	}
+	history, err := state.OpenExistingWriter(filepath.Dir(root), []string{repo})
+	if err != nil {
+		return err
+	}
+	err = errors.Join(history.PublishContent("execution-home.json", anchor), history.Close())
+	if err != nil {
+		return err
+	}
+	data, err := state.Encode(b)
+	if err != nil {
+		return err
+	}
+	store, err := state.OpenExistingWriter(root, []string{repo})
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	if err = store.PublishContent(name, data); err != nil {
+		return err
+	}
+	current, err := kukustate.ReadCurrentProfile(c.View().Roots.State)
+	if err != nil {
+		return err
+	}
+	if config.CheckArgsPrivate {
+		checks := c.View().Qualification.CheckSets
+		if len(checks) != 1 || len(checks[0].Checks) != 1 || len(checks[0].Checks[0].Argv) == 0 {
+			return errors.New("private argument binding requires one exact setup check")
+		}
+	}
+	if err = kukustate.WriteCurrentProfileBinding(root, reference, current.InitMain, current.InitOperation, current.SourceTools, config.CheckTool, config.CheckArgsPrivate); err != nil {
+		return err
+	}
+	return kukustate.WriteCurrentProfileBinding(filepath.Dir(root), reference, current.InitMain, current.InitOperation, current.SourceTools, config.CheckTool, config.CheckArgsPrivate)
+}
+
+func LocalRequest(repo, workspace string, config Config, explicitHome ...string) (kukusetup.Request, error) {
+	request := config.Request(repo)
+	request.CheckWorkspace = workspace
+	request.ProjectCheck = strings.ContainsRune(config.CheckTool, '/')
+	if len(explicitHome) > 1 {
+		return request, errors.New("at most one explicit execution home is supported")
+	}
+	if len(explicitHome) == 1 {
+		request.Home = explicitHome[0]
+		if err := CheckHome(repo, request.Home); err != nil {
+			return request, err
+		}
+	}
+	root, _, _, err := trustLocation(repo, nil)
+	if err != nil {
+		return request, err
+	}
+	current, err := kukustate.ReadCurrentProfile(filepath.Dir(root))
+	if err == nil {
+		ref, parseErr := state.ParseReference(current.ProfileReference)
+		if parseErr != nil {
+			return request, parseErr
+		}
+		profile, loadErr := settings.Load(ref)
+		if loadErr != nil {
+			return request, loadErr
+		}
+		if profile.View().Roots.Repository != repo {
+			return request, errors.New("private machine binding belongs to another repository")
+		}
+		if request.Home == "" {
+			request.Home = profile.View().ConfigHome
+		}
+		if current.SourceTools != nil {
+			request.JJ, request.Git = current.SourceTools.JJ.Path, current.SourceTools.Git.Path
+			if current.CheckSelector == config.CheckTool {
+				request.CheckTool = current.SourceTools.CheckTool.Path
+			}
+		}
+		checks := profile.View().Qualification.CheckSets
+		if current.CheckSelector == config.CheckTool && len(checks) == 1 && len(checks[0].Checks) == 1 {
+			argv := checks[0].Checks[0].Argv
+			if config.CheckArgsPrivate && current.CheckArgsPrivate && len(argv) != 0 {
+				request.CheckArgs = append([]string{}, argv[1:]...)
+			}
+			prefix := filepath.Join(profile.View().Roots.Install, "tools", "check-")
+			for _, arg := range argv {
+				request.RetainedCheck = request.RetainedCheck || strings.HasPrefix(arg, prefix)
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return request, err
+	}
+	if strings.ContainsRune(config.CheckTool, '/') {
+		request.CheckTool = filepath.Join(workspace, config.CheckTool)
+	}
+	if config.CheckArgsPrivate && request.CheckArgs == nil {
+		return request, errors.New("project requires private check arguments on this machine; run kuku init --check-tool <executable> with the complete --check-arg values; no substitute check was selected")
+	}
+	anchor, err := anchoredHome(repo)
+	if err != nil {
+		return request, err
+	}
+	if anchor != "" {
+		if request.Home == "" {
+			request.Home = anchor
+		}
+		if err := CheckHomeHistory(repo, request.Home); err != nil {
+			return request, err
+		}
+	}
+	if request.Home == "" {
+		data := os.Getenv("XDG_DATA_HOME")
+		if data == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return request, err
+			}
+			data = filepath.Join(home, ".local/share")
+		}
+		if !filepath.IsAbs(data) || !utf8.ValidString(data) {
+			return request, errors.New("XDG_DATA_HOME must be an absolute UTF-8 path")
+		}
+		request.Home = filepath.Join(data, "kukunochi/home")
+	}
+	return request, CheckHome(repo, request.Home)
+}
+
+func TrustedSourceTools(repo string, raw []byte) (*kukustate.SourceTools, error) {
+	if _, err := Trusted(repo, raw); err != nil {
+		return nil, err
+	}
+	root, _, _, err := trustLocation(repo, raw)
+	if err != nil {
+		return nil, err
+	}
+	current, err := kukustate.ReadCurrentProfile(root)
+	return current.SourceTools, err
+}
+

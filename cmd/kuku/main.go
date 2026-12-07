@@ -1,0 +1,222 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+
+	"github.com/prismyard/kukunochi/internal/helpers"
+	"github.com/prismyard/kukunochi/internal/kukucheck"
+)
+
+const usage = `Usage:
+  kuku init [--repo DIR] [--home DIR] [--jj FILE] [--check COMMAND | --check-tool FILE [--check-arg ARG ...]] [--green-reuse | --no-green-reuse] [--jj-guards | --no-jj-guards] [--git FILE] [--json]
+  kuku check [--git-dir DIR] [--commit COMMIT] [--base BASE] [--policy FILE@SHA256] [--json]
+  kuku check --bough NAME [--commit COMMIT] [--base TIP] [--profile PROFILE] [--json]
+  kuku land [COMMIT_OR_JJ_NAME] --bough NAME --expected FULL_BOUGH_HEAD [--profile PROFILE] [--json]
+  kuku bough wall new NAME --scope PATH [--scope PATH ...] --check CHECK_SET [--check CHECK_SET ...] --output FILE [--profile PROFILE] [--json]
+  kuku bough create NAME --wall WALL [--scope PATH ...] [--expected-main MAIN_TIP] [--profile PROFILE] [--json]
+  kuku bough list [--profile PROFILE] [--json]
+  kuku bough show NAME [--profile PROFILE] [--json]
+  kuku bough fold NAME [--expected BOUGH_TIP] [--expected-main MAIN_TIP] [--profile PROFILE] [--json]
+  kuku bough retire NAME --expected BOUGH_TIP [--profile PROFILE] [--json]
+  kuku bough recover NAME --record RECORD [--profile PROFILE] [--json]
+  kuku land [COMMIT_OR_JJ_NAME] [--expected BASE_OR_JJ_NAME] [--profile FILE@SHA256] [--actor NAME] [--check EXTRA ...] [--json]
+  kuku qualify [--profile FILE@SHA256] [--expected TIP_OR_JJ_NAME] [--actor NAME] [--check EXTRA ...] [--json]
+  kuku config export
+  kuku config import FILE
+  kuku stones submit --repository NAME --git-dir DIR --candidate COMMIT --expected TIP [--line NAME] [--request-id ID] [--git FILE] [--config FILE] [--json]
+  kuku stones query --repository NAME --request-id ID [--line NAME] [--config FILE] [--json]
+  kuku stones reconcile --request-id ID [--abandon] [--json]
+  kuku stones reconcile --list [--json]
+  kuku stones receive
+  kuku rollback --to GOOD_OR_JJ_NAME [--expected TIP_OR_JJ_NAME] [--profile FILE@SHA256] [--actor NAME] [--check EXTRA ...] [--json]
+  kuku doctor --profile FILE@SHA256 [--json]
+  kuku status --profile FILE@SHA256 [--json]
+  kuku version [--json] [--buildinfo FILE@SHA256]
+  kuku help [COMMAND]
+
+Advanced:
+  kuku jj [--profile FILE@SHA256] [--override REASON] -- ARGV
+  kuku git [--profile FILE@SHA256] [--override REASON] -- ARGV
+  kuku branch create NAME --profile FILE@SHA256 --purpose TEXT [--json]
+  kuku branch collect NAME --profile FILE@SHA256 [--json] COMMIT [COMMIT ...]
+  kuku branch show NAME --profile FILE@SHA256 [--json]
+  kuku branch promote NAME --profile FILE@SHA256 --commit COMMIT --expected TIP [--actor NAME] [--check EXTRA ...] [--json]
+  kuku branch reconcile NAME --record SHA256 --profile FILE@SHA256 [--json]
+  kuku leaf open NAME --profile FILE@SHA256 --purpose TEXT [--revision COMMIT] [--json]
+  kuku leaf inspect NAME --profile FILE@SHA256 [--json]
+  kuku leaf close NAME --profile FILE@SHA256 [--json]
+
+Checks run in private clean copies, as the current user, with no sandbox.
+Policy comes from the exact base's .kuku/policy.json; --policy is only for a base
+without one. Check defaults to @- against main in a configured project; explicit
+commit and base inputs must be full lowercase SHA-1 IDs in a complete local store.
+Land defaults to @- onto main; each jj name is resolved once, displayed and pinned.
+The check result is advice, never a landing receipt. Check changes no refs or guard records.
+Land uses a pinned settings generation and the source-owned guard engine. Local
+mode runs all configured checks in private committed copies; --check only adds
+checks. It preserves original workspaces, including dirty bytes, and moves only
+the selected protected line. Rollback checks a new descendant restoring GOOD's
+full tree; it never rewinds history. Checks run as the current user, not a sandbox.
+Init retains explicit local executable byte pins, not package-signature claims.
+No command activates another installation. Stones submit sends committed objects
+to the configured host; LANDED requires that host's bound terminal receipt.
+Exit: 0 green or LANDED, 1 red or REFUSED, 2 BLOCKED, 3 RECONCILED,
+4 unavailable or UNCERTAIN, 64 usage.
+`
+
+var version = "0.1.0"
+var sourceCommit string
+
+func helpText() string {
+	return usage
+}
+
+func main() {
+	ctx, stop := commandContext()
+	defer stop()
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func commandContext() (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	return helpers.WithOwnProcessGroup(ctx), stop
+}
+
+func run(ctx context.Context, args []string, out, stderr io.Writer) int {
+	if len(args) == 0 {
+		return writeHelp(out, stderr, "kuku init      Set up a project\nkuku bough     Manage project Boughs and inspect their retained state\nkuku land      Check and land an exact commit\nkuku qualify   Check an externally moved protected tip\nkuku rollback  Restore an earlier tree with a new commit\nkuku config    Export or import portable project settings\nkuku stones    Submit to or query the designated Stones host\nkuku doctor    Check your setup (read-only; --profile required)\nkuku status    Inspect the protected tip and finished change\nkuku help      Commands and options\n")
+	}
+	if text, ok := requestedHelp(args); ok {
+		return writeHelp(out, stderr, text)
+	}
+	if args[0] == "stones" {
+		return runStones(ctx, args[1:], out, stderr)
+	}
+	if args[0] == "config" {
+		return runConfig(args[1:], out, stderr)
+	}
+	if args[0] == "doctor" || args[0] == "status" {
+		return runDiagnostics(ctx, args, out, stderr)
+	}
+	if len(args) > 0 && (args[0] == "jj" || args[0] == "git") {
+		return runDirectCommand(ctx, args, out, stderr)
+	}
+	if len(args) > 0 && (args[0] == "branch" || args[0] == "leaf") {
+		return runWorkCommand(ctx, args, out, stderr)
+	}
+	if len(args) > 0 && args[0] == "init" {
+		return runInit(ctx, args[1:], out, stderr)
+	}
+	if args[0] == "bough" || publicBoughTarget(args) {
+		return runPublicBough(ctx, args, out, stderr)
+	}
+	if len(args) > 0 && (args[0] == "land" || args[0] == "rollback" || args[0] == "qualify") {
+		return runProfileCommand(ctx, args, out, stderr)
+	}
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		if _, err := fmt.Fprint(out, helpText()); err != nil {
+			return reportWriteFailure(stderr, err)
+		}
+		return 0
+	}
+	if len(args) > 0 && args[0] == "version" {
+		return runVersion(args[1:], out, stderr)
+	}
+	if args[0] != "check" {
+		return usageRefusal(stderr, "unknown command: "+args[0], "run kuku help and use a documented command")
+	}
+	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+
+	fs.SetOutput(io.Discard)
+	gitDir := fs.String("git-dir", "", "local Git directory")
+	commit := fs.String("commit", "", "full candidate commit ID")
+	base := fs.String("base", "", "full base commit ID")
+	policy := fs.String("policy", "", "bootstrap policy FILE@SHA256")
+	asJSON := fs.Bool("json", false, "JSON advice report")
+	if err := fs.Parse(args[1:]); err != nil {
+		if err == flag.ErrHelp {
+			return writeHelp(out, stderr, commandHelp("check"))
+		}
+		return usageRefusal(stderr, err.Error(), "run kuku check --help and use only the documented flags and values")
+	}
+	if fs.NArg() != 0 {
+		return usageRefusal(stderr, "check does not accept positional arguments", "remove positional arguments and pass inputs through the documented flags")
+	}
+	var emptyExplicit bool
+	fs.Visit(func(f *flag.Flag) {
+		if (f.Name == "git-dir" && *gitDir == "") || (f.Name == "commit" && *commit == "") || (f.Name == "base" && *base == "") {
+			emptyExplicit = true
+		}
+	})
+	if emptyExplicit {
+		return usageRefusal(stderr, "check inputs cannot be empty", "supply a value or omit the flag to use project defaults")
+	}
+	usedProjectInference := false
+	if *gitDir == "" || *commit == "" || *base == "" {
+		inferredDir, inferredCommit, inferredBase, err := inferCheckInputs(ctx, *gitDir, *commit, *base, stderr)
+		if err != nil {
+			if errors.Is(err, errNoCheckProject) {
+				return usageRefusal(stderr, "check needs a configured project or explicit --git-dir, --commit and --base", "run kuku init or supply the three inputs explicitly")
+			}
+			if _, writeErr := fmt.Fprintf(stderr, "kuku: CHECK_INFERENCE_REFUSED: %q\nfix: inspect the project setup and retry, or pass all three check inputs explicitly\n", diagnosticError(err)); writeErr != nil {
+				return reportWriteFailure(stderr, writeErr)
+			}
+			return 4
+		}
+		*gitDir, *commit, *base = inferredDir, inferredCommit, inferredBase
+		usedProjectInference = true
+	}
+	report := kukucheck.Run(ctx, kukucheck.Request{GitDir: *gitDir, Commit: *commit, Base: *base, Policy: *policy, PATH: os.Getenv("PATH")})
+	if usedProjectInference && report.Code == "POLICY_ON_LINE" && report.Message == "the base has no committed policy" {
+		report.Fix = "kuku land uses your kuku.toml checks; for kuku check, commit .kuku/policy.json on the base (see README), or pass --policy FILE@SHA256 for bootstrap"
+		for i := range report.Issues {
+			if report.Issues[i].Code == report.Code {
+				report.Issues[i].Fix = report.Fix
+			}
+		}
+	}
+	var err error
+	if *asJSON {
+		err = json.NewEncoder(out).Encode(report)
+	} else {
+
+		if report.Code == "REVISION_INVALID" {
+			report.Fix = `pass full IDs from jj log --no-graph -r main -T commit_id and jj log --no-graph -r @- -T commit_id; symbolic revisions are not accepted`
+			for i := range report.Issues {
+				if report.Issues[i].Code == report.Code {
+					report.Issues[i].Fix = report.Fix
+				}
+			}
+		}
+		err = kukucheck.WriteText(out, report)
+	}
+	if err != nil {
+		return reportWriteFailure(stderr, err)
+	}
+	if ctx.Err() != nil {
+		return 130
+	}
+	return report.ExitCode()
+}
+
+func usageRefusal(stderr io.Writer, message, fix string) int {
+	if _, err := fmt.Fprintf(stderr, "kuku: USAGE_INVALID: %s\nfix: %s\nRun kuku help for commands and options.\n", strconv.QuoteToGraphic(message), fix); err != nil {
+		return reportWriteFailure(stderr, err)
+	}
+	return 64
+}
+
+func reportWriteFailure(stderr io.Writer, err error) int {
+	fmt.Fprintln(stderr, "kuku: REPORT_WRITE_FAILED:", strconv.QuoteToGraphic(err.Error()), "\nfix: provide a writable output destination")
+	return 4
+}
+

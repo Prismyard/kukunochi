@@ -1,0 +1,9 @@
+{
+  "schema": "kuku.policy.v1",
+  "kuku": "0.0.0",
+  "line": {"bookmark": "main", "checks": "full"},
+  "check_profiles": {"full": ["value-check"]},
+  "checks": {
+    "value-check": {"tool": "sh", "args": ["check.sh"]}
+  }
+}

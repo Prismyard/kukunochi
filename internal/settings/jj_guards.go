@@ -1,0 +1,83 @@
+package settings
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/prismyard/kukunochi/internal/state"
+)
+
+type JJGuards struct {
+	OplogRewrite            bool     `json:"oplog_rewrite"`
+	ProtectedBookmarks      bool     `json:"protected_bookmarks"`
+	Push                    bool     `json:"push"`
+	DefaultRoomSnapshot     bool     `json:"default_room_snapshot"`
+	AliasAndAmbientConfig   bool     `json:"alias_and_ambient_config"`
+	ForeignWorkspaceCWD     bool     `json:"foreign_workspace_cwd"`
+	OwnOpRevert             bool     `json:"own_op_revert"`
+	RewriteWithDescendants  bool     `json:"rewrite_with_descendants"`
+	AbandonUnlandedEvidence bool     `json:"abandon_unlanded_evidence"`
+	GitDirectRefs           bool     `json:"git_direct_refs"`
+	GitHistoryRewrite       bool     `json:"git_history_rewrite"`
+	PushRemoteAllowlist     bool     `json:"push_remote_allowlist"`
+	CommitMessageNeutral    bool     `json:"commit_message_neutral"`
+	AllowedRemotes          []string `json:"allowed_remotes,omitempty"`
+
+	Git *Tool `json:"git,omitempty"`
+}
+
+func AllJJGuards() *JJGuards {
+	return &JJGuards{OplogRewrite: true, ProtectedBookmarks: true, Push: true,
+		DefaultRoomSnapshot: true, AliasAndAmbientConfig: true, ForeignWorkspaceCWD: true,
+		OwnOpRevert: true, RewriteWithDescendants: true, AbandonUnlandedEvidence: true,
+		GitDirectRefs: true, GitHistoryRewrite: true, PushRemoteAllowlist: true,
+		CommitMessageNeutral: true}
+}
+
+func (g *JJGuards) Switches() []struct {
+	Name string
+	On   bool
+} {
+	if g == nil {
+		g = &JJGuards{}
+	}
+	return []struct {
+		Name string
+		On   bool
+	}{
+		{"oplog_rewrite", g.OplogRewrite}, {"protected_bookmarks", g.ProtectedBookmarks},
+		{"push", g.Push}, {"default_room_snapshot", g.DefaultRoomSnapshot},
+		{"alias_and_ambient_config", g.AliasAndAmbientConfig}, {"foreign_workspace_cwd", g.ForeignWorkspaceCWD},
+		{"own_op_revert", g.OwnOpRevert}, {"rewrite_with_descendants", g.RewriteWithDescendants},
+		{"abandon_unlanded_evidence", g.AbandonUnlandedEvidence}, {"git_direct_refs", g.GitDirectRefs},
+		{"git_history_rewrite", g.GitHistoryRewrite}, {"push_remote_allowlist", g.PushRemoteAllowlist},
+		{"commit_message_neutral", g.CommitMessageNeutral},
+	}
+}
+
+func (g *JJGuards) Enabled() bool {
+	for _, s := range g.Switches() {
+		if s.On {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *JJGuards) Validate() error {
+	if g == nil {
+		return nil
+	}
+	if g.Git != nil && (!absolute(g.Git.Path) || !state.Hex(g.Git.SHA256, 64)) {
+		return errors.New("jj_guards.git requires an absolute path and SHA-256")
+	}
+	seen := map[string]bool{}
+	for _, remote := range g.AllowedRemotes {
+		if remote == "" || len(remote) > 128 || strings.HasPrefix(remote, "-") || strings.ContainsAny(remote, " /\\\x00\r\n\t:*?[") || seen[remote] {
+			return errors.New("jj_guards.allowed_remotes requires unique literal remote names")
+		}
+		seen[remote] = true
+	}
+	return nil
+}
+

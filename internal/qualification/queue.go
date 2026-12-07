@@ -1,0 +1,293 @@
+package qualification
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/prismyard/kukunochi/internal/jj"
+	"github.com/prismyard/kukunochi/internal/state"
+)
+
+type QueueEntry struct {
+	Schema              string   `json:"schema"`
+	Authority           bool     `json:"authority"`
+	ID                  string   `json:"id"`
+	Sequence            int      `json:"sequence"`
+	Revision            int      `json:"revision"`
+	Heads               []string `json:"heads"`
+	Room                string   `json:"room"`
+	CallerRoot          string   `json:"caller_root"`
+	PlanSHA256          string   `json:"plan_sha256"`
+	QualificationSHA256 string   `json:"qualification_sha256"`
+	PredecessorSHA256   *string  `json:"predecessor_sha256"`
+	State               string   `json:"state"`
+	Reason              string   `json:"reason"`
+}
+
+type Queue struct {
+	store        *state.Store
+	lock         *os.File
+	info         os.FileInfo
+	held         bool
+	existingRoot *os.Root
+}
+
+func OpenQueue(root string, forbidden []string) (*Queue, error) {
+	store, err := state.OpenWriter(root, forbidden)
+	if err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(root, ".queue.lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		store.Close()
+		return nil, err
+	}
+	info, err := lock.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		lock.Close()
+		store.Close()
+		return nil, ErrRecord
+	}
+	return &Queue{store: store, lock: lock, info: info}, nil
+}
+
+func OpenExistingQueue(root string, forbidden []string) (*Queue, error) {
+	store, err := state.OpenExistingWriter(root, forbidden)
+	if err != nil {
+		return nil, err
+	}
+	dir, rootInfo, err := state.OpenReadRoot(root)
+	if err != nil {
+		store.Close()
+		return nil, err
+	}
+	if rootInfo.Mode() != os.ModeDir|0700 {
+		dir.Close()
+		store.Close()
+		return nil, ErrRecord
+	}
+	named, err := dir.Lstat(".queue.lock")
+	if err != nil || !existingQueueLock(named) {
+		dir.Close()
+		store.Close()
+		return nil, errors.Join(ErrRecord, err)
+	}
+	lock, err := dir.OpenFile(".queue.lock", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		dir.Close()
+		store.Close()
+		return nil, err
+	}
+	info, err := lock.Stat()
+	if err != nil || !sameExistingQueueLock(named, info) {
+		lock.Close()
+		dir.Close()
+		store.Close()
+		return nil, errors.Join(ErrRecord, err)
+	}
+	q := &Queue{store: store, lock: lock, info: info, existingRoot: dir}
+	if err := q.checkCustody(); err != nil {
+		q.Close()
+		return nil, err
+	}
+	return q, nil
+}
+
+func existingQueueLock(info os.FileInfo) bool {
+	if info == nil || info.Mode() != 0600 {
+		return false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == uint32(os.Geteuid()) && st.Nlink == 1
+}
+
+func sameExistingQueueLock(before, after os.FileInfo) bool {
+	if !existingQueueLock(before) || !existingQueueLock(after) || !os.SameFile(before, after) {
+		return false
+	}
+	a, b := before.Sys().(*syscall.Stat_t), after.Sys().(*syscall.Stat_t)
+	return a.Gid == b.Gid && a.Size == b.Size && a.Mtim == b.Mtim && a.Ctim == b.Ctim
+}
+func (q *Queue) Close() error {
+	if q.held {
+		_ = syscall.Flock(int(q.lock.Fd()), syscall.LOCK_UN)
+	}
+	var err error
+	if q.existingRoot != nil {
+		err = q.existingRoot.Close()
+	}
+	return errors.Join(err, q.lock.Close(), q.store.Close())
+}
+func (q *Queue) Acquire(ctx context.Context) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := syscall.Flock(int(q.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	q.held = true
+	return q.recheck()
+}
+func (q *Queue) Release() error {
+	if !q.held {
+		return ErrRecord
+	}
+	q.held = false
+	return syscall.Flock(int(q.lock.Fd()), syscall.LOCK_UN)
+}
+func (q *Queue) recheck() error {
+	if !q.held {
+		return errors.New("train queue lock is not held")
+	}
+	return q.checkCustody()
+}
+
+func (q *Queue) checkCustody() error {
+	if q.existingRoot != nil {
+		namedRoot, err := os.Lstat(q.store.Path())
+		root, rootErr := q.existingRoot.Stat(".")
+		named, nameErr := q.existingRoot.Lstat(".queue.lock")
+		held, heldErr := q.lock.Stat()
+		if err != nil || rootErr != nil || nameErr != nil || heldErr != nil ||
+			root.Mode() != os.ModeDir|0700 || !os.SameFile(namedRoot, root) ||
+			!sameExistingQueueLock(q.info, named) || !sameExistingQueueLock(q.info, held) {
+			return ErrRecord
+		}
+		return q.store.Recheck()
+	}
+	named, err := os.Lstat(filepath.Join(q.store.Path(), ".queue.lock"))
+	if err != nil || !os.SameFile(named, q.info) {
+		return ErrRecord
+	}
+	return q.store.Recheck()
+}
+func (q *Queue) Entries() ([]QueueEntry, error) {
+	if err := q.recheck(); err != nil {
+		return nil, err
+	}
+	names, err := q.store.List("train-")
+	if err != nil {
+		return nil, err
+	}
+	latest := map[string]QueueEntry{}
+	for _, name := range names {
+		raw, err := q.store.Read(name, 64<<10)
+		if err != nil {
+			return nil, err
+		}
+		var e QueueEntry
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.DisallowUnknownFields()
+		if d.Decode(&e) != nil {
+			return nil, ErrRecord
+		}
+		encoded, err := json.Marshal(e)
+		if err != nil || !bytes.Equal(raw, append(encoded, '\n')) || e.Schema != "bifrost.guard-train-queue.v1" || e.Authority || !recordHex(e.ID, 32) || e.Sequence < 1 || e.Revision < 1 || len(e.Heads) < 1 || len(e.Heads) > jj.MaxTrainHeads || !oneOf(e.State, "QUALIFYING", "QUALIFIED", "LANDED", "RED", "REFUSED", "REQUEUED", "HOLD") || !recordHex(e.PlanSHA256, 64) || e.QualificationSHA256 != "" && !recordHex(e.QualificationSHA256, 64) || e.QualificationSHA256 == "" && e.State != "QUALIFYING" && e.State != "REQUEUED" || !filepath.IsAbs(e.CallerRoot) || name != queueName(e) {
+			return nil, ErrRecord
+		}
+		if old, ok := latest[e.ID]; ok {
+			if e.Sequence != old.Sequence || e.Revision != old.Revision+1 {
+				return nil, ErrRecord
+			}
+		} else if e.Revision != 1 {
+			return nil, ErrRecord
+		}
+		latest[e.ID] = e
+	}
+	rows := []QueueEntry{}
+	seen := map[int]bool{}
+	for _, e := range latest {
+		if seen[e.Sequence] {
+			return nil, ErrRecord
+		}
+		seen[e.Sequence] = true
+		rows = append(rows, e)
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Sequence < rows[j].Sequence })
+	return rows, nil
+}
+func queueName(e QueueEntry) string { return fmt.Sprintf("train-%s-%08d.json", e.ID, e.Revision) }
+
+func (q *Queue) History(id string) ([][]byte, error) {
+	if !recordHex(id, 32) {
+		return nil, ErrRecord
+	}
+	if _, err := q.Entries(); err != nil {
+		return nil, err
+	}
+	names, err := q.store.List("train-" + id + "-")
+	if err != nil {
+		return nil, err
+	}
+	history := make([][]byte, 0, len(names))
+	for i, name := range names {
+		if name != fmt.Sprintf("train-%s-%08d.json", id, i+1) {
+			return nil, ErrRecord
+		}
+		raw, err := q.store.Read(name, 64<<10)
+		if err != nil {
+			return nil, err
+		}
+		history = append(history, raw)
+	}
+	return history, q.recheck()
+}
+func (q *Queue) Append(e QueueEntry) error {
+	if err := q.recheck(); err != nil {
+		return err
+	}
+	e.Schema = "bifrost.guard-train-queue.v1"
+	raw, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	return q.store.Publish(queueName(e), append(raw, '\n'))
+}
+
+func (q *Queue) RequeueSuffix(sequence int, reason string) error {
+	rows, err := q.Entries()
+	if err != nil {
+		return err
+	}
+	for _, e := range rows {
+		if e.State == "HOLD" {
+			return errors.New("HOLD: a train has uncertain landing effects; no suffix may be skipped or replayed")
+		}
+	}
+	for _, e := range rows {
+		if e.Sequence < sequence || e.State == "LANDED" {
+			continue
+		}
+		e.Revision++
+		e.State = "REQUEUED"
+		e.Reason = strings.ToValidUTF8(reason, "?")
+		if len(e.Reason) > 512 {
+			e.Reason = e.Reason[:512]
+		}
+		if err := q.Append(e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+

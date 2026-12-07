@@ -1,0 +1,71 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/prismyard/kukunochi/internal/boughpublic"
+	"github.com/prismyard/kukunochi/internal/kukulocal"
+	"github.com/prismyard/kukunochi/internal/kukuretire"
+	"github.com/prismyard/kukunochi/internal/kukusetup"
+	guardruntime "github.com/prismyard/kukunochi/internal/runtime"
+	"github.com/prismyard/kukunochi/internal/settings"
+	"github.com/prismyard/kukunochi/internal/state"
+)
+
+func runPublicBoughRetire(ctx context.Context, p publicBoughArgs, cfg settings.Configuration, roots boughpublic.Roots, key boughpublic.Generation, streams guardruntime.Streams) error {
+	if ctx == nil || p.action != "retire" && p.action != "recover" {
+		return errors.New("a live public retirement or original recovery request is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	expected, err := publicRuntimeRoots(cfg)
+	if err != nil || expected != roots {
+		return errors.Join(errors.New("Bough retirement roots differ from the retained project"), err)
+	}
+	profile, err := state.ParseReference(p.profile)
+	if err != nil {
+		return err
+	}
+	observation, err := kukulocal.NewPublicBoughObservation(ctx, cfg, roots, kukusetup.NewOFFDutyVerifier(cfg))
+	if err != nil {
+		return err
+	}
+	engine, err := kukuretire.New(cfg, roots, profile, observation)
+	if err != nil {
+		return errors.Join(err, observation.Close())
+	}
+	var result kukuretire.Result
+	if p.action == "recover" {
+		record, parseErr := state.ParseReference(p.record)
+		if parseErr != nil {
+			return errors.Join(parseErr, observation.Close())
+		}
+		result, err = engine.Recover(ctx, p.name, key, record)
+	} else {
+		result, err = engine.Retire(ctx, kukuretire.Request{Name: p.name, Expected: p.expected})
+	}
+	err = errors.Join(err, ctx.Err(), observation.Close())
+	return writePublicBoughRetireResult(p, result, streams.Stdout, err)
+}
+
+func writePublicBoughRetireResult(p publicBoughArgs, result kukuretire.Result, out io.Writer, outcome error) error {
+	if result.State == "" && result.Record == "" && outcome != nil {
+		return outcome
+	}
+	if outcome != nil && result.State == "LOCAL_RETIRED" {
+		result.State = "HELD"
+	}
+	var err error
+	if p.json {
+		err = json.NewEncoder(out).Encode(result)
+	} else {
+		_, err = fmt.Fprintf(out, "%s %s  phase=%s head=%q record=%q\n", p.name, result.State, result.Phase, result.Head, result.Record)
+	}
+	return errors.Join(outcome, err)
+}
+

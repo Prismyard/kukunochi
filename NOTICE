@@ -1,0 +1,11 @@
+Kukunochi
+Copyright 2026 Prismyard contributors
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+Developed by the Prismyard family. See CREDITS.md for acknowledgments.
+This public projection has no external Go module dependencies and includes
+no go-toml implementation or runtime code. THIRD_PARTY_NOTICES.md retains the
+go-toml v2 MIT license and copyright notice as provenance: tests in the
+originating repository use inputs copied from the go-toml v2.4.3 test suite.
+Those tests and inputs are excluded from this projection.

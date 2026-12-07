@@ -1,0 +1,326 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/prismyard/kukunochi/internal/jj"
+	"github.com/prismyard/kukunochi/internal/kukulocal"
+	"github.com/prismyard/kukunochi/internal/nativehelperport"
+	"github.com/prismyard/kukunochi/internal/qualification"
+	"github.com/prismyard/kukunochi/internal/settings"
+	"github.com/prismyard/kukunochi/internal/state"
+)
+
+type diagnosticLine struct {
+	Name    string `json:"name"`
+	Status  string `json:"status"`
+	Message string `json:"message"`
+	Fix     string `json:"fix,omitempty"`
+}
+
+type diagnosticReport struct {
+	Schema      string           `json:"schema"`
+	Profile     string           `json:"profile"`
+	ReadOnly    bool             `json:"read_only"`
+	Main        string           `json:"main,omitempty"`
+	Finished    string           `json:"finished,omitempty"`
+	LandCommand string           `json:"land_command,omitempty"`
+	Lines       []diagnosticLine `json:"lines"`
+}
+
+func runDiagnostics(ctx context.Context, args []string, out, diag io.Writer) int {
+	command := args[0]
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	reference := fs.String("profile", "", "immutable settings FILE@SHA256")
+	asJSON := fs.Bool("json", false, "write observations as JSON")
+	if err := fs.Parse(args[1:]); err != nil {
+		if err == flag.ErrHelp {
+			return writeHelp(out, diag, commandHelp(command))
+		}
+		return usageRefusal(diag, err.Error(), "run kuku "+command+" --help")
+	}
+	if fs.NArg() != 0 {
+		return usageRefusal(diag, command+" takes no positional arguments", "supply --profile FILE@SHA256 explicitly")
+	}
+	ref, err := state.ParseReference(*reference)
+	if err != nil {
+		return usageRefusal(diag, "invalid --profile: "+err.Error(), "pass the exact FILE@SHA256 reference printed by kuku init")
+	}
+	report := diagnosticReport{Schema: "kuku." + command + ".v1", Profile: *reference, ReadOnly: true, Lines: []diagnosticLine{}}
+	configuration, err := settings.Load(ref)
+	if err != nil {
+		report.Lines = append(report.Lines, diagnosticLine{"profile", "PROBLEM", err.Error(), "run kuku init again, then pass its exact FILE@SHA256 reference"})
+	} else {
+		collectDiagnostics(ctx, command, configuration, *reference, &report)
+	}
+	if *asJSON {
+		err = json.NewEncoder(out).Encode(report)
+	} else {
+		err = writeDiagnosticText(out, report)
+	}
+	if err != nil {
+		return reportWriteFailure(diag, err)
+	}
+	for _, line := range report.Lines {
+		if line.Status == "PROBLEM" || line.Status == "UNAVAILABLE" {
+			return 1
+		}
+	}
+	return 0
+}
+
+func collectDiagnostics(ctx context.Context, command string, configuration settings.Configuration, reference string, report *diagnosticReport) {
+	d := configuration.View()
+	init := reinitializeCommand(d)
+	add := func(name string, err error, healthy, fix string) bool {
+		line := diagnosticLine{Name: name, Status: "OK", Message: healthy}
+		if err != nil {
+			line.Status, line.Message, line.Fix = "PROBLEM", diagnosticError(err), fix
+		}
+		report.Lines = append(report.Lines, line)
+		return err == nil
+	}
+	if d.Policy != "wild" || d.Mode() != settings.LandingLocal || d.JJ.Provenance != settings.LocalBytePin {
+		add("profile", errors.New("diagnostics require a local Kukunochi profile"), "", "run kuku init for this repository and pass its new profile reference")
+		return
+	}
+	var repoErr error
+	if d.RepositoryIdentity == nil {
+		repoErr = errors.New("profile has no repository identity")
+	} else {
+		repoErr = settings.VerifyRepositoryIdentity(d.Roots.Repository, *d.RepositoryIdentity)
+	}
+	repoOK := add("repository", repoErr, d.Roots.Repository+" is a colocated Jujutsu/Git repository", init)
+	homeErr := settings.VerifyConfigHome(d)
+	homeUsable := homeErr == nil
+	homeFix := init
+	if homeErr == nil && d.ConfigHomeIdentity.Mode&0077 != 0 {
+		homeErr = errors.New("kuku's settings folder is accessible to other users")
+		homeFix = "chmod 700 " + shellWord(d.ConfigHome) + "; " + init
+	}
+	add("folder", homeErr, "kuku's private settings folder is "+d.ConfigHome, homeFix)
+	toolOK := add("jj", settings.VerifyLocalToolchain(configuration), d.JJ.Binary+"; "+d.JJ.Version+" (tested: "+kukulocal.QualifiedJJ+")", init)
+	if toolOK && d.JJ.Version != kukulocal.QualifiedJJ {
+		report.Lines[len(report.Lines)-1] = diagnosticLine{"jj", "NOTICE", d.JJ.Version + "; this release was tested with " + kukulocal.QualifiedJJ, init}
+	}
+	path, err := configuration.ExecutionPath()
+	if err != nil || !repoOK || !homeUsable || !toolOK {
+		return
+	}
+	environment := []string{"PATH=" + path, "HOME=" + d.ConfigHome, "LC_ALL=C", "TZ=UTC"}
+	protected, err := nativehelperport.ProtectedProfile(d.Lines().Primary, d.Lines().BoughPrefix)
+	if err == nil {
+		_, err = (nativehelperport.ConfigSource{Environment: environment}).Capture(d.Roots.Repository, protected)
+	}
+
+	if !add("settings", err, "kuku's existing Jujutsu settings can be read", init) {
+		return
+	}
+	reader := jj.Reader{Executable: d.JJ.Binary, Env: environment, Dir: d.Roots.Repository}
+	observer := kukulocal.ReadOnlyObserver(configuration, reader)
+	tip, err := observer.ObserveTip(ctx)
+	if err == nil && tip.Primary != tip.Git {
+		err = errors.New("main is at " + tip.Primary + " but main@git is at " + tip.Git)
+	}
+	healthy := "main and main@git agree at " + tip.Primary
+	if observer.PhysicalGit != nil {
+		healthy = "main, main@git and physical Git agree at " + tip.Primary
+	}
+	recoveryFix := diagnosticRecoveryFix(d.JJ.Provenance, reference)
+	if !add("main", err, healthy, "inspect jj -R "+shellWord(d.Roots.Repository)+" bookmark list main --all-remotes and the physical Git ref; reconcile the intended tip, then "+recoveryFix) {
+		return
+	}
+	report.Main = tip.Primary
+	origin, originErr := kukulocal.DiagnosticTipOriginObserved(ctx, configuration, tip, reader)
+	originOK := originErr == nil && origin != kukulocal.TipExternal
+	if originErr != nil {
+		fix := "inspect the retained guard history; " + recoveryFix
+		var legacy interface{ LegacyRootTransactions() []string }
+		if errors.As(originErr, &legacy) {
+			fix = kukulocal.LegacyRootRecoveryRemedy(originErr)
+		}
+		add("main origin", originErr, "", fix)
+	} else if origin == kukulocal.TipExternal {
+		report.Lines = append(report.Lines, diagnosticLine{"main origin", "NOTICE", kukulocal.ExternalTipNotice(d.Lines().Primary, tip.Primary), recoveryFix})
+	} else if origin == kukulocal.TipAtInit {
+		add("main origin", nil, "this tip was recorded at init", "")
+	} else if origin == kukulocal.TipLegacy {
+		report.Lines = append(report.Lines, diagnosticLine{"main origin", "NOTICE", "legacy profile: JJ reference agreement is available, but the complete physical Git and original-operation history proof is not established", init})
+	} else {
+		add("main origin", nil, "a validated Kuku receipt and protected-line operation history name this tip", "")
+	}
+	if command == "status" {
+		collectFinished(ctx, reader, d, tip.Operation, reference, report)
+		if !originOK {
+			report.LandCommand = ""
+		}
+		return
+	}
+	values, err := (nativehelperport.ConfigSource{Environment: environment}).ObserveConfigStrings(d.Roots.Repository, []string{"user", "name"}, []string{"user", "email"})
+	if err == nil && (strings.TrimSpace(values[0]) == "" || strings.TrimSpace(values[1]) == "") {
+		err = errors.New("kuku's Jujutsu identity needs a non-empty name and email")
+	}
+	add("identity", err, "kuku's Jujutsu name and email are non-empty", init)
+	for _, set := range d.Qualification.CheckSets {
+		for _, check := range set.Checks {
+			executed, _, err := kukulocal.CheckCommand(check.Argv, []string{})
+			if err == nil {
+				var digest string
+				digest, err = qualification.ExecutableDigest(executed[0])
+				if err == nil && digest != check.SHA256 {
+					err = errors.New("check executable bytes changed")
+				}
+			}
+			if pin, ok := d.CheckInterpreters[check.ID]; err == nil && ok {
+				_, interpreter, code := qualification.AdviceCommand(executed)
+				if code != "" || interpreter != pin.Path {
+					err = errors.New("consented check interpreter path changed")
+				} else if digest, pinErr := qualification.ExecutableDigest(interpreter); pinErr != nil || digest != pin.SHA256 {
+					err = errors.New("consented check interpreter bytes changed")
+				}
+			}
+			add("check", err, "check executable and configured interpreter pins still match: "+strings.Join(check.Argv, " "), init)
+		}
+	}
+	alias := "bookmarks(exact:" + strconv.Quote(d.Lines().Primary) + ")"
+	values, err = (nativehelperport.ConfigSource{Environment: os.Environ()}).ObserveConfigStrings(d.Roots.Repository, []string{"revset-aliases", "trunk()"})
+	if err == nil && values[0] != alias {
+		err = errors.New("your everyday jj does not have trunk() set to " + alias)
+	}
+	add("trunk()", err, "your everyday jj sees trunk() = "+alias, "jj -R "+shellWord(d.Roots.Repository)+" config set --repo "+shellWord(`revset-aliases."trunk()"`)+" "+shellWord(alias))
+}
+
+func collectFinished(ctx context.Context, reader jj.Reader, d settings.DTO, operation, reference string, report *diagnosticReport) {
+	cwd, err := os.Getwd()
+	var workspace string
+	if err == nil {
+		_, workspace, err = kukulocal.CallerDirectory(cwd, d.Roots.Repository)
+	}
+	if workspace == "" {
+		workspace = d.Roots.Repository
+	}
+	rooms, roomErr := reader.RegisteredRoomsDiagnosed(ctx, d.Roots.Repository, operation)
+	registered := false
+	for _, room := range rooms {
+		registered = registered || room.Root != nil && *room.Root == workspace
+	}
+	if err == nil && roomErr == nil && !registered {
+		err = errors.New("invoke status from a workspace registered in the selected repository")
+	}
+	if err == nil {
+		err = roomErr
+	}
+	if err == nil && workspace != d.Roots.Repository {
+		var protected string
+		protected, err = nativehelperport.ProtectedProfile(d.Lines().Primary, d.Lines().BoughPrefix)
+		if err == nil {
+			_, err = (nativehelperport.ConfigSource{Environment: reader.Env}).Capture(workspace, protected)
+		}
+	}
+	var raw, diagnostic []byte
+	if err == nil {
+		raw, diagnostic, err = reader.QueryWithDiagnostics(ctx, workspace, operation, "log", "--no-graph", "-r", "@-", "-T", `commit_id ++ "\n"`)
+	}
+	finished := strings.TrimSuffix(string(raw), "\n")
+	if err == nil && (len(diagnostic) != 0 || !state.Hex(finished, 40)) {
+		err = errors.New("@- does not name exactly one finished commit")
+	}
+	if err != nil {
+		report.Lines = append(report.Lines, diagnosticLine{"finished", "PROBLEM", diagnosticError(err), "run jj describe -m 'what changed', then jj new; run kuku status --profile " + shellWord(reference)})
+		return
+	}
+	report.Finished = finished
+	if finished == report.Main {
+		report.Lines = append(report.Lines, diagnosticLine{"finished", "NOTICE", "nothing to land: @- is already main", "finish your change with jj describe -m 'what changed' and jj new, then run kuku status --profile " + shellWord(reference)})
+		return
+	}
+	report.LandCommand = "kuku land --profile " + shellWord(reference) + " --expected " + report.Main + " " + finished
+}
+
+func reinitializeCommand(d settings.DTO) string {
+	tool := d.JJ.Binary
+	if d.JJ.LocalReceipt != nil {
+		if raw, err := d.JJ.LocalReceipt.Read(64 << 10); err == nil {
+			var record settings.LocalJJReceipt
+			if state.Decode(raw, &record) == nil && record.SourcePath != "" {
+				tool = record.SourcePath
+			}
+		}
+	}
+	command := "kuku init --repo " + shellWord(d.Roots.Repository) + " --home " + shellWord(d.ConfigHome) + " --jj " + shellWord(tool)
+	for _, set := range d.Qualification.CheckSets {
+		if len(set.Checks) > 0 && len(set.Checks[0].Argv) > 0 {
+			argv := set.Checks[0].Argv
+			command += " --check-tool " + shellWord(argv[0])
+			for _, arg := range argv[1:] {
+				command += " --check-arg " + shellWord(arg)
+			}
+			break
+		}
+	}
+	if d.Qualification.Qualification != nil && d.Qualification.Qualification.GreenReuse != "" {
+		command += " --green-reuse"
+	}
+	if d.JJGuards != nil {
+		command += " --jj-guards"
+		if d.JJGuards.Git != nil {
+			command += " --git " + shellWord(d.JJGuards.Git.Path)
+		}
+	}
+	return command
+}
+
+func shellWord(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
+
+func diagnosticRecoveryFix(provenance, reference string) string {
+	rollback := "run kuku rollback --profile " + shellWord(reference) + " --expected FULL_TIP_ID --to FULL_GOOD_ID"
+	if provenance != settings.LocalBytePin {
+		return "this signed profile has no qualify adapter; " + rollback + "; use full commit IDs, then re-land the intended change normally"
+	}
+	return "run kuku qualify --profile " + shellWord(reference) + " or " + rollback
+}
+
+func diagnosticError(err error) string {
+	var diagnostic interface{ Diagnostic() []byte }
+	if errors.As(err, &diagnostic) {
+		return err.Error() + ": " + string(diagnostic.Diagnostic())
+	}
+	return err.Error()
+}
+
+func writeDiagnosticText(out io.Writer, report diagnosticReport) error {
+	for _, line := range report.Lines {
+		message := strings.ReplaceAll(line.Message, "BIFROST_", "")
+		if _, err := fmt.Fprintf(out, "%s %s: %s", line.Status, line.Name, strconv.QuoteToGraphic(message)); err != nil {
+			return err
+		}
+		if line.Fix != "" {
+			if _, err := fmt.Fprintf(out, "; fix: %s", line.Fix); err != nil {
+				return err
+			}
+		}
+		if _, err := fmt.Fprintln(out); err != nil {
+			return err
+		}
+	}
+	if report.Finished != "" {
+		if _, err := fmt.Fprintln(out, "finished @-:", report.Finished); err != nil {
+			return err
+		}
+	}
+	if report.LandCommand != "" {
+		_, err := fmt.Fprintln(out, report.LandCommand)
+		return err
+	}
+	return nil
+}
+
