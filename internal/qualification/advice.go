@@ -105,6 +105,20 @@ func RunFreshCommands(ctx context.Context, checks []AdviceCheck, limits AdviceLi
 		}
 		return results, nil
 	}
+	if policy, ok := CheckIsolationFromContext(ctx); ok && policy.Effective().Mode != "off" {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		results := make([]AdviceResult, 0, len(checks))
+		for _, check := range checks {
+			res, err := runIsolatedCheck(ctx, policy, check, limits)
+			if err != nil {
+				return results, err
+			}
+			results = append(results, res)
+		}
+		return results, nil
+	}
 	results := make([]AdviceResult, 0, len(checks))
 	for _, check := range checks {
 		results = append(results, runAdviceCheck(ctx, check, limits))

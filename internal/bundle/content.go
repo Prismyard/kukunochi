@@ -33,8 +33,36 @@ var providerTokenLiterals = [][]byte{[]byte("sk-"), []byte("gh"), []byte("github
 var credentialAssignment = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])(?:["']?)([a-z0-9_.-]*(?:api[_.-]?key|access[_.-]?token|refresh[_.-]?token|client[_.-]?secret|secret[_.-]?key|secret[_.-]?access[_.-]?key|private[_.-]?key|signing[_.-]?key|password|authorization))(?:["']?)[ \t]*[:=][ \t]*("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}\]"']+)`)
 var referenceName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
 
+func normalizeCredentialField(name string) string {
+	var stack [64]byte
+	var buf []byte
+	if len(name) <= len(stack) {
+		buf = stack[:len(name)]
+	} else {
+		buf = make([]byte, len(name))
+	}
+	changed := false
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+			changed = true
+		} else if c == '-' || c == '.' {
+			c = '_'
+			changed = true
+		} else if c >= 0x80 {
+			return strings.ToLower(strings.NewReplacer("-", "_", ".", "_").Replace(name))
+		}
+		buf[i] = c
+	}
+	if !changed {
+		return name
+	}
+	return string(buf)
+}
+
 func credentialField(name string) bool {
-	name = strings.ToLower(strings.NewReplacer("-", "_", ".", "_").Replace(name))
+	name = normalizeCredentialField(name)
 	for _, suffix := range []string{"api_key", "apikey", "access_token", "accesstoken", "refresh_token", "refreshtoken", "client_secret", "clientsecret", "secret_key", "secretkey", "secret_access_key", "private_key", "privatekey", "signing_key", "signingkey", "password", "authorization"} {
 		if name == suffix || strings.HasSuffix(name, "_"+suffix) {
 			return true
@@ -44,7 +72,7 @@ func credentialField(name string) bool {
 }
 
 func jsonCredentialField(name, value string, headers bool) bool {
-	normalized := strings.ToLower(strings.NewReplacer("-", "_", ".", "_").Replace(name))
+	normalized := normalizeCredentialField(name)
 	if normalized == "authorization" || strings.HasSuffix(normalized, "_authorization") {
 
 		if headers {
@@ -61,7 +89,7 @@ func jsonCredentialField(name, value string, headers bool) bool {
 		}
 		return false
 	}
-	return credentialField(name)
+	return credentialField(normalized)
 }
 
 func credentialReference(value string) bool {
@@ -181,7 +209,16 @@ func inspectDotenvCredentials(raw []byte) error {
 
 func inspectJSONCredentials(raw []byte) error {
 	raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
-	complete := json.NewDecoder(bytes.NewReader(raw))
+	trimmed := bytes.TrimLeft(raw, " \t\n\r")
+	if len(trimmed) == 0 {
+		return nil
+	}
+	switch trimmed[0] {
+	case '{', '[', '"', '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 't', 'f', 'n':
+	default:
+		return nil
+	}
+	complete := json.NewDecoder(bytes.NewReader(trimmed))
 	values := 0
 	for {
 		var value json.RawMessage
@@ -349,5 +386,45 @@ func validateContent(ctx context.Context, entry Entry, input io.Reader) (int64, 
 		}
 	}
 	return count, nil
+}
+
+func validateContentBytes(ctx context.Context, entry Entry, raw []byte) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	refuse := func(reason string) (int64, error) {
+		return 0, fmt.Errorf("%w: content %q: %s", ErrBundle, entry.Path, reason)
+	}
+	configuration := selectedConfiguration(entry.Path)
+	if configuration != "" && entry.Mode != "100644" {
+		return refuse("CONFIG_NOT_REGULAR_NONEXECUTABLE")
+	}
+	count := int64(len(raw))
+	if entry.Mode == "120000" && count > MaxPathBytes {
+		return refuse("SYMLINK_BYTE_LIMIT")
+	}
+	if configuration != "" && count > maxConfigurationBytes {
+		return refuse("CONFIG_BYTE_LIMIT")
+	}
+	if err := scanSecretBytes(raw, nil); err != nil {
+		return refuse(err.Error())
+	}
+	if entry.Mode == "120000" && !safeLink(entry.Path, string(raw)) {
+		return refuse("UNSAFE_SYMLINK")
+	}
+	if count <= maxConfigurationBytes && utf8.Valid(raw) {
+		if err := inspectJSONCredentials(raw); err != nil {
+			return refuse(err.Error())
+		}
+		if err := inspectDotenvCredentials(raw); err != nil {
+			return refuse(err.Error())
+		}
+	}
+	if configuration != "" {
+		if err := validateConfiguration(configuration, raw); err != nil {
+			return refuse(err.Error())
+		}
+	}
+	return count, ctx.Err()
 }
 

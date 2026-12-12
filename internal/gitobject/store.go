@@ -1,6 +1,7 @@
 package gitobject
 
 import (
+	"bufio"
 	"bytes"
 	"compress/zlib"
 	"container/list"
@@ -35,6 +36,7 @@ type Commit struct {
 type Entry struct{ Path, Mode, Kind, ID string }
 type packIndex struct {
 	name     string
+	fanout   [256]uint32
 	ids      []byte
 	offsets  []uint64
 	checksum []byte
@@ -72,12 +74,15 @@ var deltaBases = struct {
 	bytes   int
 	lru     list.List
 	entries map[baseKey]*list.Element
-}{entries: make(map[baseKey]*list.Element)}
+}{entries: map[baseKey]*list.Element{}}
 
 func copyObject(object Object) Object {
 	object.Data = append([]byte(nil), object.Data...)
 	return object
 }
+
+var zlibReaderPool sync.Pool
+var bufioReaderPool sync.Pool
 
 func cachedBase(key baseKey) (Object, bool) {
 	deltaBases.Lock()
@@ -88,6 +93,17 @@ func cachedBase(key baseKey) (Object, bool) {
 	}
 	deltaBases.lru.MoveToFront(e)
 	return copyObject(e.Value.(baseEntry).object), true
+}
+
+func cachedBaseReadOnly(key baseKey) (Object, bool) {
+	deltaBases.Lock()
+	defer deltaBases.Unlock()
+	e := deltaBases.entries[key]
+	if e == nil {
+		return Object{}, false
+	}
+	deltaBases.lru.MoveToFront(e)
+	return e.Value.(baseEntry).object, true
 }
 
 func rememberBase(key baseKey, object Object) {
@@ -141,7 +157,7 @@ var parsedIndexes = struct {
 	bytes   int
 	lru     list.List
 	entries map[indexIdentity]*list.Element
-}{entries: make(map[indexIdentity]*list.Element)}
+}{entries: map[indexIdentity]*list.Element{}}
 
 func physicalIndexIdentity(info os.FileInfo) (indexIdentity, error) {
 	stat, ok := info.Sys().(*syscall.Stat_t)
@@ -211,7 +227,39 @@ func (s *Store) loadIndex(name string) (packIndex, error) {
 }
 
 func validID(id string) bool {
-	return len(id) == 40 && strings.Trim(id, "0123456789abcdef") == ""
+	if len(id) != 40 {
+		return false
+	}
+	for i := 0; i < 40; i++ {
+		c := id[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+func decodeID(id string) ([20]byte, bool) {
+	var out [20]byte
+	if !validID(id) {
+		return out, false
+	}
+	for i := 0; i < 20; i++ {
+		hi := id[i*2]
+		lo := id[i*2+1]
+		if hi <= '9' {
+			hi -= '0'
+		} else {
+			hi -= 'a' - 10
+		}
+		if lo <= '9' {
+			lo -= '0'
+		} else {
+			lo -= 'a' - 10
+		}
+		out[i] = (hi << 4) | lo
+	}
+	return out, true
 }
 
 func Open(directory string) (*Store, error) {
@@ -300,18 +348,29 @@ func sameFile(a, b os.FileInfo) bool {
 
 func (s *Store) openFile(name string) (*os.File, os.FileInfo, error) {
 
-	parts := strings.Split(name, "/")
-	for i := range parts {
-		info, err := s.root.Lstat(strings.Join(parts[:i+1], "/"))
+	var before os.FileInfo
+	for i := 0; ; {
+		slash := strings.IndexByte(name[i:], '/')
+		var prefix string
+		if slash < 0 {
+			prefix = name
+		} else {
+			prefix = name[:i+slash]
+		}
+		info, err := s.root.Lstat(prefix)
 		if err != nil {
 			return nil, nil, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			return nil, nil, errors.New("object-store symlink refused")
 		}
+		if slash < 0 {
+			before = info
+			break
+		}
+		i += slash + 1
 	}
-	before, err := s.root.Lstat(name)
-	if err != nil || !before.Mode().IsRegular() {
+	if before == nil || !before.Mode().IsRegular() {
 		return nil, nil, errors.New("physical regular object source required")
 	}
 	f, err := s.root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -327,15 +386,27 @@ func (s *Store) openFile(name string) (*os.File, os.FileInfo, error) {
 }
 
 func (s *Store) stable(f *os.File, before os.FileInfo, name string) error {
-	for i, parts := 0, strings.Split(name, "/"); i < len(parts); i++ {
-		info, err := s.root.Lstat(strings.Join(parts[:i+1], "/"))
+	var named os.FileInfo
+	for i := 0; ; {
+		slash := strings.IndexByte(name[i:], '/')
+		var prefix string
+		if slash < 0 {
+			prefix = name
+		} else {
+			prefix = name[:i+slash]
+		}
+		info, err := s.root.Lstat(prefix)
 		if err != nil || info.Mode()&os.ModeSymlink != 0 {
 			return errors.New("object source changed while reading")
 		}
+		if slash < 0 {
+			named = info
+			break
+		}
+		i += slash + 1
 	}
 	after, err := f.Stat()
-	named, e := s.root.Lstat(name)
-	if err != nil || e != nil || !sameFile(before, after) || !sameFile(after, named) {
+	if err != nil || named == nil || !sameFile(before, after) || !sameFile(after, named) {
 		return errors.New("object source changed while reading")
 	}
 	return nil
@@ -369,12 +440,14 @@ func parseIndex(raw []byte) (packIndex, error) {
 	if !bytes.Equal(sum[:], raw[len(raw)-20:]) {
 		return packIndex{}, bad
 	}
+	var fanout [256]uint32
 	var previous uint32
 	for i := 0; i < 256; i++ {
 		n := binary.BigEndian.Uint32(raw[8+i*4:])
 		if n < previous {
 			return packIndex{}, bad
 		}
+		fanout[i] = n
 		previous = n
 	}
 	n := int(previous)
@@ -382,14 +455,17 @@ func parseIndex(raw []byte) (packIndex, error) {
 		return packIndex{}, bad
 	}
 	ids := raw[1032 : 1032+n*20]
+	var counts [256]uint32
 	for i := 0; i < n; i++ {
 		if i > 0 && bytes.Compare(ids[(i-1)*20:i*20], ids[i*20:(i+1)*20]) >= 0 {
 			return packIndex{}, bad
 		}
+		counts[ids[i*20]]++
 	}
+	var cumulative uint32
 	for i := 0; i < 256; i++ {
-		count := sort.Search(n, func(j int) bool { return int(ids[j*20]) > i })
-		if binary.BigEndian.Uint32(raw[8+i*4:]) != uint32(count) {
+		cumulative += counts[i]
+		if fanout[i] != cumulative {
 			return packIndex{}, bad
 		}
 	}
@@ -415,7 +491,7 @@ func parseIndex(raw []byte) (packIndex, error) {
 			return packIndex{}, bad
 		}
 	}
-	return packIndex{ids: append([]byte(nil), ids...), offsets: offsets, checksum: append([]byte(nil), raw[len(raw)-40:len(raw)-20]...)}, nil
+	return packIndex{fanout: fanout, ids: append([]byte(nil), ids...), offsets: offsets, checksum: append([]byte(nil), raw[len(raw)-40:len(raw)-20]...)}, nil
 }
 
 type contextReader struct {
@@ -430,13 +506,48 @@ func (r contextReader) Read(p []byte) (int, error) {
 	return r.r.Read(p)
 }
 
-func inflate(ctx context.Context, reader io.Reader, limit int64) ([]byte, error) {
-	z, err := zlib.NewReader(contextReader{ctx, reader})
+func inflate(ctx context.Context, reader io.Reader, limit, expectedSize int64) ([]byte, error) {
+	br, _ := bufioReaderPool.Get().(*bufio.Reader)
+	if br == nil {
+		br = bufio.NewReaderSize(contextReader{ctx, reader}, 16<<10)
+	} else {
+		br.Reset(contextReader{ctx, reader})
+	}
+	defer func() {
+		br.Reset(nil)
+		bufioReaderPool.Put(br)
+	}()
+	var z io.ReadCloser
+	var err error
+	if pooled := zlibReaderPool.Get(); pooled != nil {
+		z = pooled.(io.ReadCloser)
+		err = z.(zlib.Resetter).Reset(br, nil)
+	} else {
+		z, err = zlib.NewReader(br)
+	}
 	if err != nil {
 		return nil, err
 	}
-	raw, err := io.ReadAll(io.LimitReader(z, limit+1))
+	var raw []byte
+	if expectedSize >= 0 && expectedSize <= 256<<10 && expectedSize <= limit {
+		buf := make([]byte, int(expectedSize)+1)
+		n, readErr := io.ReadFull(z, buf)
+		if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
+			raw = buf[:n]
+			err = nil
+		} else if readErr == nil {
+			raw = buf
+			err = nil
+		} else {
+			err = readErr
+		}
+	} else {
+		raw, err = io.ReadAll(io.LimitReader(z, limit+1))
+	}
 	closeErr := z.Close()
+	if err == nil && closeErr == nil {
+		zlibReaderPool.Put(z)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +569,8 @@ func (s *Store) Read(ctx context.Context, id string) (Object, error) {
 	return s.read(ctx, id, 0)
 }
 func (s *Store) read(ctx context.Context, id string, depth int) (Object, error) {
-	if !validID(id) || depth > 64 {
+	wanted, ok := decodeID(id)
+	if !ok || depth > 64 {
 		return Object{}, errors.New("invalid object identity or delta depth")
 	}
 	if err := ctx.Err(); err != nil {
@@ -469,7 +581,7 @@ func (s *Store) read(ctx context.Context, id string, depth int) (Object, error) 
 	var result Object
 	if err == nil {
 		defer f.Close()
-		raw, e := inflate(ctx, f, maxObject+128)
+		raw, e := inflate(ctx, f, maxObject+128, -1)
 		if e != nil {
 			return Object{}, e
 		}
@@ -489,14 +601,25 @@ func (s *Store) read(ctx context.Context, id string, depth int) (Object, error) 
 		}
 
 		var cached bool
-		result, cached = cachedBase(baseKey{store: s, id: id})
+		if depth == 0 {
+			result, cached = cachedBase(baseKey{store: s, id: id})
+		} else {
+			result, cached = cachedBaseReadOnly(baseKey{store: s, id: id})
+		}
 		if !cached {
-			wanted, _ := hex.DecodeString(id)
 			found := false
+			first := wanted[0]
 			for _, index := range s.packs {
-				n := len(index.offsets)
-				i := sort.Search(n, func(i int) bool { return bytes.Compare(index.ids[i*20:(i+1)*20], wanted) >= 0 })
-				if i < n && bytes.Equal(index.ids[i*20:(i+1)*20], wanted) {
+				lo := 0
+				if first > 0 {
+					lo = int(index.fanout[first-1])
+				}
+				hi := int(index.fanout[first])
+				i := lo + sort.Search(hi-lo, func(k int) bool {
+					at := (lo + k) * 20
+					return bytes.Compare(index.ids[at:at+20], wanted[:]) >= 0
+				})
+				if i < hi && bytes.Equal(index.ids[i*20:(i+1)*20], wanted[:]) {
 					result, err = s.packed(ctx, index, index.offsets[i], depth)
 					found = true
 					break
@@ -516,19 +639,20 @@ func (s *Store) read(ctx context.Context, id string, depth int) (Object, error) 
 	if result.Kind != "blob" && result.Kind != "tree" && result.Kind != "commit" && result.Kind != "tag" {
 		return Object{}, errors.New("unknown object kind")
 	}
+	var hdrBuf [64]byte
+	hdr := append(hdrBuf[:0], result.Kind...)
+	hdr = append(hdr, ' ')
+	hdr = strconv.AppendInt(hdr, int64(len(result.Data)), 10)
+	hdr = append(hdr, 0)
 	h := sha1.New()
-	_, _ = fmt.Fprintf(h, "%s %d\x00", result.Kind, len(result.Data))
+	_, _ = h.Write(hdr)
 	_, _ = h.Write(result.Data)
-	if hex.EncodeToString(h.Sum(nil)) != id {
+	var sum [20]byte
+	h.Sum(sum[:0])
+	if sum != wanted {
 		return Object{}, errors.New("object identity mismatch")
 	}
 	return result, nil
-}
-
-func readByte(r io.Reader) (byte, error) {
-	var b [1]byte
-	_, err := io.ReadFull(r, b[:])
-	return b[0], err
 }
 
 func (s *Store) pack(index packIndex) (*heldPack, error) {
@@ -577,17 +701,40 @@ func (s *Store) packed(ctx context.Context, index packIndex, offset uint64, dept
 		return Object{}, errors.New("pack offset outside source")
 	}
 	key := baseKey{store: s, pack: index.name, offset: offset}
-	if object, ok := cachedBase(key); ok {
-		if depth+object.deltaDepth > 64 {
+	var cached Object
+	var ok bool
+	if depth == 0 {
+		cached, ok = cachedBase(key)
+	} else {
+		cached, ok = cachedBaseReadOnly(key)
+	}
+	if ok {
+		if depth+cached.deltaDepth > 64 {
 			return Object{}, errors.New("delta depth exceeded")
 		}
-		return object, nil
+		return cached, nil
 	}
-	r := io.NewSectionReader(f, int64(offset), info.Size()-20-int64(offset))
-	b, err := readByte(r)
-	if err != nil {
+	packEnd := info.Size() - 20
+	remaining := packEnd - int64(offset)
+	var head [4096]byte
+	want := len(head)
+	if remaining < int64(want) {
+		want = int(remaining)
+	}
+	n, err := f.ReadAt(head[:want], int64(offset))
+	if n != want || (err != nil && !errors.Is(err, io.EOF)) {
+		if err == nil {
+			err = io.ErrUnexpectedEOF
+		}
 		return Object{}, err
 	}
+	buf := head[:want]
+	pos := 0
+	if pos >= len(buf) {
+		return Object{}, io.ErrUnexpectedEOF
+	}
+	b := buf[pos]
+	pos++
 	kind := (b >> 4) & 7
 	size := uint64(b & 15)
 	shift := uint(4)
@@ -595,10 +742,11 @@ func (s *Store) packed(ctx context.Context, index packIndex, offset uint64, dept
 		if shift > 60 {
 			return Object{}, errors.New("pack size overflow")
 		}
-		b, err = readByte(r)
-		if err != nil {
-			return Object{}, err
+		if pos >= len(buf) {
+			return Object{}, io.ErrUnexpectedEOF
 		}
+		b = buf[pos]
+		pos++
 		size |= uint64(b&127) << shift
 		shift += 7
 	}
@@ -607,19 +755,21 @@ func (s *Store) packed(ctx context.Context, index packIndex, offset uint64, dept
 	}
 	var base Object
 	if kind == 6 {
-		b, err = readByte(r)
-		if err != nil {
-			return Object{}, err
+		if pos >= len(buf) {
+			return Object{}, io.ErrUnexpectedEOF
 		}
+		b = buf[pos]
+		pos++
 		distance := uint64(b & 127)
 		for b&128 != 0 {
 			if distance > (uint64(1)<<56)-2 {
 				return Object{}, errors.New("delta offset overflow")
 			}
-			b, err = readByte(r)
-			if err != nil {
-				return Object{}, err
+			if pos >= len(buf) {
+				return Object{}, io.ErrUnexpectedEOF
 			}
+			b = buf[pos]
+			pos++
 			distance = ((distance + 1) << 7) | uint64(b&127)
 		}
 		if distance == 0 || distance > offset-12 {
@@ -632,18 +782,24 @@ func (s *Store) packed(ctx context.Context, index packIndex, offset uint64, dept
 		}
 		rememberBase(baseKey{store: s, pack: index.name, offset: baseOffset}, base)
 	} else if kind == 7 {
-		var id [20]byte
-		if _, err = io.ReadFull(r, id[:]); err != nil {
-			return Object{}, err
+		if pos+20 > len(buf) {
+			return Object{}, io.ErrUnexpectedEOF
 		}
-		baseID := hex.EncodeToString(id[:])
+		baseID := hex.EncodeToString(buf[pos : pos+20])
+		pos += 20
 		base, err = s.read(ctx, baseID, depth+1)
 		if err != nil {
 			return Object{}, err
 		}
 		rememberBase(baseKey{store: s, id: baseID}, base)
 	}
-	raw, err := inflate(ctx, r, int64(size))
+	var r io.Reader
+	if int64(want) == remaining {
+		r = bytes.NewReader(buf[pos:])
+	} else {
+		r = io.MultiReader(bytes.NewReader(buf[pos:]), io.NewSectionReader(f, int64(offset)+int64(want), remaining-int64(want)))
+	}
+	raw, err := inflate(ctx, r, int64(size), int64(size))
 	if err != nil || uint64(len(raw)) != size {
 		return Object{}, errors.New("packed object size or inflation mismatch")
 	}
@@ -651,9 +807,17 @@ func (s *Store) packed(ctx context.Context, index packIndex, offset uint64, dept
 		data, err := applyDelta(base.Data, raw)
 		return Object{Kind: base.Kind, Data: data, deltaDepth: base.deltaDepth + 1}, err
 	}
-	names := map[byte]string{1: "commit", 2: "tree", 3: "blob", 4: "tag"}
-	name := names[kind]
-	if name == "" {
+	var name string
+	switch kind {
+	case 1:
+		name = "commit"
+	case 2:
+		name = "tree"
+	case 3:
+		name = "blob"
+	case 4:
+		name = "tag"
+	default:
 		return Object{}, errors.New("unsupported packed object type")
 	}
 	return Object{Kind: name, Data: raw}, nil

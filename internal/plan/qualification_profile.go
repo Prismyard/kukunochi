@@ -5,6 +5,8 @@ import (
 	"math"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/prismyard/kukunochi/internal/kukupolicy"
 )
 
 type QualificationNode struct {
@@ -41,10 +43,15 @@ type QualificationPolicy struct {
 	CargoTargetMode string `json:"cargo_target_mode,omitempty"`
 
 	GreenReuse string `json:"green_reuse,omitempty"`
+
+	TreeSeedMode string `json:"tree_seed_mode,omitempty"`
+
+	Isolation *kukupolicy.CheckIsolationPolicy `json:"isolation,omitempty"`
 }
 
 const CargoTargetOwnedWallDiskV1 = "owned_wall_disk_v1"
 const GreenReuseExactContentV1 = "exact-content-v1"
+const TreeSeedVerifiedReflinkV1 = "verified_reflink_v1"
 
 type NodeLanePolicy struct {
 	LockPath string `json:"lock_path"`
@@ -197,11 +204,22 @@ func canonicalQualificationPolicy(input *QualificationPolicy) (*QualificationPol
 	if policy.GreenReuse != "" && policy.GreenReuse != GreenReuseExactContentV1 {
 		return nil, invalid("Profile green reuse mode is unsupported")
 	}
+	if input.Isolation != nil {
+		if err := input.Isolation.Validate(false); err != nil {
+			return nil, invalid("Profile check isolation policy: " + err.Error())
+		}
+		policy.Isolation = input.Isolation.Clone()
+	}
 	if policy.LaneUnits && policy.GreenReuse != "" {
 		return nil, invalid("lane units and green reuse are not yet combinable; disable one")
 	}
 	if policy.LaneUnits && (policy.Local || policy.NodeLanes == nil || policy.CheckConcurrency != 1) {
 		return nil, invalid("Profile lane units require a runner, node lanes and check_concurrency=1")
+	}
+	if policy.TreeSeedMode != "" {
+		if policy.Local || policy.TreeSeedMode != TreeSeedVerifiedReflinkV1 || policy.NodeLanes == nil || len(policy.RunnerArgv) != 3 || policy.RunnerArgv[1] != "send" || policy.RunnerArgv[2] == "" {
+			return nil, invalid("Profile tree seed mode requires non-local verified_reflink_v1, node lanes, and exact send runner")
+		}
 	}
 	if policy.Local {
 		if len(policy.Nodes) != 0 || len(policy.Toolchains) != 0 || len(policy.JJ) != 0 || len(policy.RunnerArgv) != 0 || policy.RequiresEnvironment || policy.NodeLanes != nil || policy.CargoTargetMode != "" || policy.OutputCapBytes < 1 || policy.OutputCapBytes > 262144 || policy.CheckConcurrency < 0 || policy.CheckConcurrency > 4 {

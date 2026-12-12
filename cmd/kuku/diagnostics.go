@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -158,6 +159,7 @@ func collectDiagnostics(ctx context.Context, command string, configuration setti
 	} else {
 		add("main origin", nil, "a validated Kuku receipt and protected-line operation history name this tip", "")
 	}
+	collectBoughDiagnostics(ctx, configuration, reference, report)
 	if command == "status" {
 		collectFinished(ctx, reader, d, tip.Operation, reference, report)
 		if !originOK {
@@ -244,6 +246,67 @@ func collectFinished(ctx context.Context, reader jj.Reader, d settings.DTO, oper
 		return
 	}
 	report.LandCommand = "kuku land --profile " + shellWord(reference) + " --expected " + report.Main + " " + finished
+}
+
+func collectBoughDiagnostics(ctx context.Context, configuration settings.Configuration, reference string, report *diagnosticReport) {
+	legacy, err := kukulocal.LegacyPrimary(configuration)
+	if err != nil {
+		report.Lines = append(report.Lines, diagnosticLine{
+			Name:    "boughs",
+			Status:  "PROBLEM",
+			Message: diagnosticError(err),
+			Fix:     "inspect public Bough custody before running Bough or primary-line commands",
+		})
+		return
+	}
+	if legacy {
+		return
+	}
+	roots, snapshot, snapErr := kukulocal.PublicBoughSnapshot(ctx, configuration)
+	if snapErr != nil {
+		report.Lines = append(report.Lines, diagnosticLine{
+			Name:    "boughs",
+			Status:  "PROBLEM",
+			Message: diagnosticError(snapErr),
+			Fix:     "inspect public Bough custody or run kuku bough list --profile " + shellWord(reference),
+		})
+		return
+	}
+	gens := snapshot.Generations()
+	if len(gens) == 0 {
+		report.Lines = append(report.Lines, diagnosticLine{
+			Name:    "boughs",
+			Status:  "OK",
+			Message: "public Bough store initialized; 0 live Boughs",
+		})
+		return
+	}
+	var names []string
+	var incomplete []publicBoughRow
+	for _, g := range gens {
+		row := publicBoughInspection(g, roots)
+		names = append(names, row.Name)
+		if row.Phase != "complete" {
+			incomplete = append(incomplete, row)
+		}
+	}
+	sort.Strings(names)
+	if len(incomplete) > 0 {
+		for _, row := range incomplete {
+			report.Lines = append(report.Lines, diagnosticLine{
+				Name:    "boughs",
+				Status:  "PROBLEM",
+				Message: fmt.Sprintf("Bough %s is in incomplete phase %s (%s)", row.Name, row.Phase, row.Operation),
+				Fix:     row.Recovery,
+			})
+		}
+		return
+	}
+	report.Lines = append(report.Lines, diagnosticLine{
+		Name:    "boughs",
+		Status:  "OK",
+		Message: fmt.Sprintf("%d live Bough(s): %s", len(names), strings.Join(names, ", ")),
+	})
 }
 
 func reinitializeCommand(d settings.DTO) string {

@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/prismyard/kukunochi/internal/bundle"
 	"github.com/prismyard/kukunochi/internal/gitobject"
@@ -421,6 +423,71 @@ func verifyCallerWorkspace(ctx context.Context, reader jj.Reader, repository, ca
 	return nil
 }
 
+type executableDigestKey struct {
+	path      string
+	dev, ino  uint64
+	mode      os.FileMode
+	size      int64
+	mtimeSec  int64
+	mtimeNsec int64
+	uid       uint32
+	nlink     uint64
+	ctime     int64
+}
+
+var executableDigestCache struct {
+	mu      sync.Mutex
+	entries map[executableDigestKey]string
+}
+
+func executableCTime(info os.FileInfo) int64 {
+	value := reflect.ValueOf(info.Sys())
+	if !value.IsValid() || value.Kind() != reflect.Ptr || value.IsNil() {
+		return -1
+	}
+	value = value.Elem()
+	for _, name := range []string{"Ctim", "Ctimespec"} {
+		field := value.FieldByName(name)
+		if field.IsValid() && field.Kind() == reflect.Struct {
+			sec, nsec := field.FieldByName("Sec"), field.FieldByName("Nsec")
+			if sec.IsValid() && nsec.IsValid() && sec.CanInt() && nsec.CanInt() {
+				return sec.Int()*1e9 + nsec.Int()
+			}
+		}
+	}
+	return -1
+}
+
+func executableCacheKey(path string, info os.FileInfo) (executableDigestKey, bool) {
+	if info.Size() < 1<<20 {
+		return executableDigestKey{}, false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return executableDigestKey{}, false
+	}
+	ctime := executableCTime(info)
+	if ctime < 0 {
+		return executableDigestKey{}, false
+	}
+	writableBySelf := info.Mode().Perm()&0222 != 0 && st.Uid == uint32(os.Geteuid())
+	if writableBySelf && time.Since(time.Unix(0, ctime)) < 2*time.Second {
+		return executableDigestKey{}, false
+	}
+	return executableDigestKey{
+		path:      path,
+		dev:       uint64(st.Dev),
+		ino:       st.Ino,
+		mode:      info.Mode(),
+		size:      info.Size(),
+		mtimeSec:  info.ModTime().Unix(),
+		mtimeNsec: int64(info.ModTime().Nanosecond()),
+		uid:       st.Uid,
+		nlink:     uint64(st.Nlink),
+		ctime:     ctime,
+	}, true
+}
+
 func ExecutableDigest(path string) (string, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return "", ErrRecord
@@ -434,6 +501,20 @@ func ExecutableDigest(path string) (string, error) {
 	if err != nil || !before.Mode().IsRegular() || before.Size() < 1 || before.Size() > 256<<20 {
 		return "", ErrRecord
 	}
+	key, cacheable := executableCacheKey(path, before)
+	if cacheable {
+		named, namedErr := os.Lstat(path)
+		if namedErr == nil && os.SameFile(before, named) {
+			if namedKey, ok := executableCacheKey(path, named); ok && namedKey == key {
+				executableDigestCache.mu.Lock()
+				cached, hit := executableDigestCache.entries[key]
+				executableDigestCache.mu.Unlock()
+				if hit {
+					return cached, nil
+				}
+			}
+		}
+	}
 	h := sha256.New()
 	n, err := io.Copy(h, io.LimitReader(f, (256<<20)+1))
 	if err != nil || n != before.Size() {
@@ -444,6 +525,17 @@ func ExecutableDigest(path string) (string, error) {
 	if err != nil || namedErr != nil || !os.SameFile(before, named) || after.Size() != before.Size() || after.Mode() != before.Mode() || !after.ModTime().Equal(before.ModTime()) {
 		return "", ErrRecord
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	digest := hex.EncodeToString(h.Sum(nil))
+	if cacheable {
+		executableDigestCache.mu.Lock()
+		if executableDigestCache.entries == nil {
+			executableDigestCache.entries = make(map[executableDigestKey]string)
+		} else if len(executableDigestCache.entries) >= 64 {
+			clear(executableDigestCache.entries)
+		}
+		executableDigestCache.entries[key] = digest
+		executableDigestCache.mu.Unlock()
+	}
+	return digest, nil
 }
 

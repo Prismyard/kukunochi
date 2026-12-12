@@ -25,7 +25,7 @@ func requestedHelp(args []string) (string, bool) {
 	if len(args) == 2 && knownCommand(args[0]) && helpFlag(args[1]) {
 		return commandHelp(args[0]), true
 	}
-	if len(args) == 3 && (args[0] == "branch" || args[0] == "leaf" || args[0] == "bough" || args[0] == "stones") && helpFlag(args[2]) ||
+	if len(args) == 3 && (args[0] == "branch" || args[0] == "leaf" || args[0] == "bough" || args[0] == "stones" || args[0] == "shim") && helpFlag(args[2]) ||
 		len(args) == 4 && args[0] == "bough" && args[1] == "wall" && args[2] == "new" && helpFlag(args[3]) {
 		prefix := "  kuku " + args[0] + " " + args[1] + " "
 		for _, line := range strings.Split(usage, "\n") {
@@ -39,7 +39,7 @@ func requestedHelp(args []string) (string, bool) {
 
 func knownCommand(command string) bool {
 	switch command {
-	case "init", "check", "land", "rollback", "qualify", "config", "doctor", "status", "version", "jj", "git", "branch", "leaf", "bough", "stones":
+	case "init", "check", "land", "rollback", "qualify", "config", "doctor", "status", "version", "verify-release", "scan", "jj", "git", "shim", "branch", "leaf", "bough", "stones":
 		return true
 	}
 	return false
@@ -73,8 +73,14 @@ func commandHelp(command string) string {
 		}
 	case "config":
 		result.WriteString("\nExport/import carries portable project kuku.toml, never machine tool pins,\nexecution-home paths, trust or guard history. check_args_private marks a command\nwhose arguments must be supplied and confirmed on each new machine. Review\nfree-form arguments for application secrets before sharing. Each machine\nresolves its tools and asks for terminal confirmation before use.\n")
+	case "shim":
+		result.WriteString("\nOpt-in multi-call PATH shim for jj and git. When invoked as jj or git inside a\nconfigured Kukunochi project, routes through kuku's command guards; outside\nconfigured projects, passes through to the next real executable on PATH.\nNever modifies ~/.zshrc, ~/.bashrc, or other shell startup files.\n")
 	case "doctor", "status":
 		result.WriteString("\nRead-only. --profile is required; no current profile is selected implicitly.\n--json writes the observations as JSON. status prints a complete land command\nusing the protected tip and your finished commit at @-.\n")
+	case "verify-release":
+		result.WriteString("\nOffline verification of a packaged Kukunochi release directory.\nVerifies SHA256SUMS.sig.json with the trusted Ed25519 public key (64 lowercase\nhex characters or file path), checks every file listed in SHA256SUMS, and\ncross-checks BUILDINFO.json source_commit when present. Exit 0 if verified.\n")
+	case "scan":
+		result.WriteString("\nPre-publication secret and leak scanner gate using external adapters\n(kingfisher, betterleaks, titus, gitleaks, trufflehog) plus an optional\nopt-in built-in scanner (off by default). Run --detect to see installed\nscanners and install hints, or --init-config FILE to write a starter policy.\nHuman review defaults ON (exit 2 with --review-ack digest) and can be toggled\noff with --human-review=false. Live API verification is opt-in (--api-verify).\n")
 	}
 	return result.String()
 }

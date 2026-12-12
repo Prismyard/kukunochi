@@ -34,6 +34,7 @@ import (
 var ErrProfile = errors.New("immutable local profile refused")
 var ErrCommittedInput = errors.New("committed local input unavailable")
 var ErrStonesCapability = errors.New("STONES_CAPABILITY_UNAVAILABLE")
+var ErrBoughScopeUnverified = errors.New("BOUGH_SCOPE_UNVERIFIED")
 var errExternalMain = errors.New("EXTERNAL_MAIN_UNRESOLVED")
 var errSignedQualify = errors.New("SIGNED_QUALIFY_UNAVAILABLE")
 
@@ -164,6 +165,49 @@ func (s *publicPrimaryScopeState) check(ctx context.Context, cfg settings.Config
 	default:
 		return errors.New("public Bough disposition does not permit primary admission")
 	}
+}
+
+func CheckPrimaryScope(ctx context.Context, cfg settings.Configuration, ref state.Reference, held *receipt.GenerationLease, expected, candidate string) error {
+	if held == nil {
+		return receipt.ErrLockMissing
+	}
+	d := cfg.View()
+	if d.Mode() != settings.LandingLocal || d.StonesMode() != settings.StonesOff {
+		if d.Policy == "house" {
+			legacy, err := LegacyPrimary(cfg)
+			if err != nil {
+				return fmt.Errorf("%w: %w", ErrBoughScopeUnverified, err)
+			}
+			if !legacy {
+				return fmt.Errorf("%w: public Bough custody requires local OFF primary admission", ErrBoughScopeUnverified)
+			}
+			return nil
+		}
+		return fmt.Errorf("%w: branch promotion requires a local OFF or legacy House primary profile", ErrBoughScopeUnverified)
+	}
+	if d.Policy != "wild" || d.RepositoryIdentity == nil {
+		return fmt.Errorf("%w: local OFF promotion requires a verified wild repository identity", ErrBoughScopeUnverified)
+	}
+	if err := settings.VerifyRepositoryIdentity(d.Roots.Repository, *d.RepositoryIdentity); err != nil {
+		return fmt.Errorf("%w: %w", ErrBoughScopeUnverified, err)
+	}
+	gitDir := filepath.Join(d.Roots.Repository, ".git")
+	var gate publicPrimaryScopeState
+	err := gate.check(ctx, cfg, ref, held, func() ([]boughpublic.Change, error) {
+		baseTree, err := buildLocalPortable(ctx, gitDir, expected, 0)
+		if err != nil {
+			return nil, errors.Join(ErrCommittedInput, err)
+		}
+		checkTree, err := buildLocalPortable(ctx, gitDir, candidate, 0)
+		if err != nil {
+			return nil, errors.Join(ErrCommittedInput, err)
+		}
+		return primaryStructuralDelta(baseTree, checkTree)
+	})
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBoughScopeUnverified, err)
+	}
+	return nil
 }
 
 func signedRecoveryRemedy(reference string) string {
@@ -881,12 +925,16 @@ func runLocalCommittedChecks(ctx context.Context, d settings.DTO, candidate *bun
 	if err != nil {
 		return nil, err
 	}
+	runCtx := ctx
+	if d.Qualification.Qualification != nil && d.Qualification.Qualification.Isolation != nil {
+		runCtx = qualification.WithCheckIsolation(ctx, *d.Qualification.Qualification.Isolation)
+	}
 	results := make([]land.LocalCheckResult, 0, len(specs))
 	for _, spec := range specs {
 		if err := verifyCheckInterpreters(ctx, d, []land.LocalCheckSpec{spec}, nil); err != nil {
 			return results, err
 		}
-		result, err := RunCommittedCheck(ctx, candidate, spec, executionPath, int64(d.Qualification.Qualification.OutputCapBytes), streams)
+		result, err := RunCommittedCheck(runCtx, candidate, spec, executionPath, int64(d.Qualification.Qualification.OutputCapBytes), streams)
 		if err != nil {
 			return results, err
 		}

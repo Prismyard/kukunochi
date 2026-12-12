@@ -46,12 +46,13 @@ type Error struct {
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
 type Policy struct {
-	Schema        string              `json:"schema"`
-	Kuku          string              `json:"kuku"`
-	Line          Line                `json:"line"`
-	CheckProfiles map[string][]string `json:"check_profiles"`
-	Checks        map[string]Check    `json:"checks"`
-	Limits        Limits              `json:"limits,omitempty"`
+	Schema        string                `json:"schema"`
+	Kuku          string                `json:"kuku"`
+	Line          Line                  `json:"line"`
+	CheckProfiles map[string][]string   `json:"check_profiles"`
+	Checks        map[string]Check      `json:"checks"`
+	Limits        Limits                `json:"limits,omitempty"`
+	Isolation     *CheckIsolationPolicy `json:"isolation,omitempty"`
 	raw           []byte
 	digest        string
 }
@@ -96,12 +97,13 @@ type Limits struct {
 }
 
 type wirePolicy struct {
-	Schema        string               `json:"schema"`
-	Kuku          string               `json:"kuku"`
-	Line          Line                 `json:"line"`
-	CheckProfiles map[string][]string  `json:"check_profiles"`
-	Checks        map[string]wireCheck `json:"checks"`
-	Limits        wireLimits           `json:"limits,omitempty"`
+	Schema        string                `json:"schema"`
+	Kuku          string                `json:"kuku"`
+	Line          Line                  `json:"line"`
+	CheckProfiles map[string][]string   `json:"check_profiles"`
+	Checks        map[string]wireCheck  `json:"checks"`
+	Limits        wireLimits            `json:"limits,omitempty"`
+	Isolation     *CheckIsolationPolicy `json:"isolation,omitempty"`
 }
 
 type wireCheck struct {
@@ -177,7 +179,12 @@ func Decode(raw []byte) (Policy, error) {
 	if err != nil {
 		return p, err
 	}
-	p = Policy{Schema: wire.Schema, Kuku: wire.Kuku, Line: wire.Line, CheckProfiles: wire.CheckProfiles, Checks: make(map[string]Check, len(wire.Checks)), Limits: limits}
+	if wire.Isolation != nil {
+		if err := wire.Isolation.Validate(true); err != nil {
+			return p, invalid(err.Error())
+		}
+	}
+	p = Policy{Schema: wire.Schema, Kuku: wire.Kuku, Line: wire.Line, CheckProfiles: wire.CheckProfiles, Checks: make(map[string]Check, len(wire.Checks)), Limits: limits, Isolation: wire.Isolation.Clone()}
 	for _, id := range sortedKeys(wire.Checks) {
 		w := wire.Checks[id]
 		if len(w.Args) > MaxArgs {

@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/kukusetup"
 	"github.com/prismyard/kukunochi/internal/kukustate"
 	"github.com/prismyard/kukunochi/internal/nativehelperport"
@@ -25,13 +26,16 @@ import (
 const Name = "kuku.toml"
 
 type Config struct {
-	Schema           string   `json:"schema"`
-	Line             string   `json:"line"`
-	CheckTool        string   `json:"check_tool"`
-	CheckArgs        []string `json:"check_args"`
-	CheckArgsPrivate bool     `json:"check_args_private,omitempty"`
-	GreenReuse       bool     `json:"green_reuse"`
-	JJGuards         bool     `json:"jj_guards"`
+	Schema           string                           `json:"schema"`
+	Line             string                           `json:"line"`
+	CheckTool        string                           `json:"check_tool"`
+	CheckArgs        []string                         `json:"check_args"`
+	CheckArgsPrivate bool                             `json:"check_args_private,omitempty"`
+	GreenReuse       bool                             `json:"green_reuse"`
+	JJGuards         bool                             `json:"jj_guards"`
+	JJGuardProfile   *settings.JJGuards               `json:"jj_guard_profile,omitempty"`
+	DirectMode       string                           `json:"direct_mode,omitempty"`
+	Isolation        *kukupolicy.CheckIsolationPolicy `json:"isolation,omitempty"`
 }
 
 func FromRequest(r kukusetup.Request) Config {
@@ -57,14 +61,38 @@ func FromRequest(r kukusetup.Request) Config {
 	if private {
 		args = nil
 	}
-	return Config{Schema: "kuku.project.v1", Line: "main", CheckTool: selector, CheckArgs: args, CheckArgsPrivate: private, GreenReuse: r.GreenReuse, JJGuards: r.JJGuards}
+	jjGuards := r.JJGuards
+	directMode := r.DirectMode
+	var guardProfile *settings.JJGuards
+	if r.JJGuardProfile != nil {
+		guardProfile = r.JJGuardProfile.Clone()
+		guardProfile.Git = nil
+		if directMode == "" && guardProfile.DirectMode != "" {
+			directMode = guardProfile.DirectMode
+		}
+		guardProfile.DirectMode = ""
+		jjGuards = guardProfile.Enabled()
+	}
+	var isolation *kukupolicy.CheckIsolationPolicy
+	if r.Isolation != nil {
+		isolation = r.Isolation.Clone()
+		isolation.LauncherPath = ""
+		isolation.LauncherSHA256 = ""
+	}
+	return Config{Schema: "kuku.project.v1", Line: "main", CheckTool: selector, CheckArgs: args, CheckArgsPrivate: private, GreenReuse: r.GreenReuse, JJGuards: jjGuards, JJGuardProfile: guardProfile, DirectMode: directMode, Isolation: isolation}
 }
 func (c Config) Request(repo string) kukusetup.Request {
 	args := c.CheckArgs
 	if c.CheckArgsPrivate {
 		args = nil
 	}
-	return kukusetup.Request{Repository: repo, JJ: "jj", Git: "git", CheckTool: c.CheckTool, CheckName: c.CheckTool, CheckArgs: args, GreenReuse: c.GreenReuse, JJGuards: c.JJGuards}
+	var guardProfile *settings.JJGuards
+	if c.JJGuardProfile != nil {
+		guardProfile = c.JJGuardProfile.Clone()
+		guardProfile.Git = nil
+		guardProfile.DirectMode = ""
+	}
+	return kukusetup.Request{Repository: repo, JJ: "jj", Git: "git", CheckTool: c.CheckTool, CheckName: c.CheckTool, CheckArgs: args, GreenReuse: c.GreenReuse, JJGuards: c.JJGuards, JJGuardProfile: guardProfile, DirectMode: c.DirectMode, Isolation: c.Isolation.Clone()}
 }
 func (c Config) Command() string {
 	parts := []string{strconv.QuoteToGraphic(c.CheckTool)}
@@ -99,7 +127,50 @@ func Encode(c Config) []byte {
 	if c.CheckArgsPrivate {
 		b.WriteString("# Exact arguments stay private. Bind with kuku init --check-tool and --check-arg.\ncheck_args_private = true\n")
 	}
-	fmt.Fprintf(&b, "# Reuse exact green content only when explicitly enabled.\ngreen_reuse = %t\n# Everyday jj guide rails; raw tools remain a bypass.\njj_guards = %t\n", c.GreenReuse, c.JJGuards)
+	if c.DirectMode != "" {
+		fmt.Fprintf(&b, "# Direct command routing posture: routed or shim.\ndirect_mode = %s\n", tomlString(c.DirectMode))
+	}
+	if c.JJGuardProfile == nil {
+		fmt.Fprintf(&b, "# Reuse exact green content only when explicitly enabled.\ngreen_reuse = %t\n# Everyday jj guide rails; raw tools remain a bypass.\njj_guards = %t\n", c.GreenReuse, c.JJGuards)
+	} else {
+		fmt.Fprintf(&b, "# Reuse exact green content only when explicitly enabled.\ngreen_reuse = %t\n# Granular everyday jj/git guide rails; each guard is an explicit setting.\n[jj_guards]\n", c.GreenReuse)
+		for _, sw := range c.JJGuardProfile.Switches() {
+			fmt.Fprintf(&b, "%s = %t\n", sw.Name, sw.On)
+		}
+		if len(c.JJGuardProfile.AllowedRemotes) > 0 {
+			b.WriteString("allowed_remotes = [")
+			for i, remote := range c.JJGuardProfile.AllowedRemotes {
+				if i > 0 {
+					b.WriteString(", ")
+				}
+				b.WriteString(tomlString(remote))
+			}
+			b.WriteString("]\n")
+		}
+	}
+	if c.Isolation != nil {
+		b.WriteString("# Check isolation boundary: off, env, unshare, or bwrap.\n[isolation]\n")
+		fmt.Fprintf(&b, "mode = %s\n", tomlString(c.Isolation.Mode))
+		if c.Isolation.Network != "" {
+			fmt.Fprintf(&b, "network = %s\n", tomlString(c.Isolation.Network))
+		}
+		if c.Isolation.ROTree {
+			b.WriteString("ro_tree = true\n")
+		}
+		if c.Isolation.LauncherVerification != "" {
+			fmt.Fprintf(&b, "launcher_verification = %s\n", tomlString(c.Isolation.LauncherVerification))
+		}
+		if len(c.Isolation.ExtraROPaths) > 0 {
+			b.WriteString("extra_ro_paths = [")
+			for i, ro := range c.Isolation.ExtraROPaths {
+				if i > 0 {
+					b.WriteString(", ")
+				}
+				b.WriteString(tomlString(ro))
+			}
+			b.WriteString("]\n")
+		}
+	}
 	return []byte(b.String())
 }
 
@@ -120,9 +191,11 @@ func Decode(raw []byte) (Config, error) {
 		return c, errors.New("invalid, duplicate, or oversized project TOML")
 	}
 
+	var guardProfile *settings.JJGuards
+	var isolation *kukupolicy.CheckIsolationPolicy
 	for key, value := range object {
 		switch key {
-		case "schema", "line", "check_tool":
+		case "schema", "line", "check_tool", "direct_mode":
 			if _, ok := value.(string); !ok {
 				return c, errors.New("project string setting has a non-string TOML value")
 			}
@@ -136,9 +209,35 @@ func Decode(raw []byte) (Config, error) {
 					return c, errors.New("check_args must contain only TOML strings")
 				}
 			}
-		case "green_reuse", "jj_guards", "check_args_private":
+		case "green_reuse", "check_args_private":
 			if _, ok := value.(bool); !ok {
 				return c, errors.New("project flag must be a TOML boolean")
+			}
+		case "jj_guard_profile":
+			return c, errors.New("use jj_guards boolean or [jj_guards] table rather than jj_guard_profile")
+		case "isolation":
+			table, ok := value.(map[string]any)
+			if !ok {
+				return c, errors.New("isolation must be a TOML table")
+			}
+			parsed, err := decodeIsolationTable(table)
+			if err != nil {
+				return c, err
+			}
+			isolation = parsed
+			delete(object, "isolation")
+		case "jj_guards":
+			switch rawGuards := value.(type) {
+			case bool:
+			case map[string]any:
+				parsed, err := decodeJJGuardsTable(rawGuards)
+				if err != nil {
+					return c, err
+				}
+				guardProfile = parsed
+				object["jj_guards"] = parsed.Enabled()
+			default:
+				return c, errors.New("jj_guards must be a TOML boolean or table")
 			}
 		}
 	}
@@ -149,10 +248,143 @@ func Decode(raw []byte) (Config, error) {
 	if err = state.Decode(encoded, &c); err != nil {
 		return c, err
 	}
+	if guardProfile != nil {
+		if guardProfile.DirectMode != "" {
+			if c.DirectMode != "" && c.DirectMode != guardProfile.DirectMode {
+				return c, errors.New("conflicting direct_mode values in project TOML")
+			}
+			c.DirectMode = guardProfile.DirectMode
+			guardProfile.DirectMode = ""
+		}
+		c.JJGuardProfile = guardProfile
+		c.JJGuards = guardProfile.Enabled()
+	}
+	if isolation != nil {
+		c.Isolation = isolation
+	}
 	if c.Line == "" {
 		c.Line = "main"
 	}
 	return c, c.validate()
+}
+
+func decodeIsolationTable(table map[string]any) (*kukupolicy.CheckIsolationPolicy, error) {
+	iso := &kukupolicy.CheckIsolationPolicy{}
+	for key, value := range table {
+		switch key {
+		case "mode":
+			s, ok := value.(string)
+			if !ok {
+				return nil, errors.New("isolation.mode must be a TOML string")
+			}
+			iso.Mode = s
+		case "network":
+			s, ok := value.(string)
+			if !ok {
+				return nil, errors.New("isolation.network must be a TOML string")
+			}
+			iso.Network = s
+		case "ro_tree":
+			b, ok := value.(bool)
+			if !ok {
+				return nil, errors.New("isolation.ro_tree must be a TOML boolean")
+			}
+			iso.ROTree = b
+		case "launcher_verification":
+			s, ok := value.(string)
+			if !ok {
+				return nil, errors.New("isolation.launcher_verification must be a TOML string")
+			}
+			iso.LauncherVerification = s
+		case "extra_ro_paths":
+			items, ok := value.([]any)
+			if !ok {
+				return nil, errors.New("isolation.extra_ro_paths must be a TOML string array")
+			}
+			paths := make([]string, 0, len(items))
+			for _, item := range items {
+				s, ok := item.(string)
+				if !ok {
+					return nil, errors.New("isolation.extra_ro_paths must contain only TOML strings")
+				}
+				paths = append(paths, s)
+			}
+			iso.ExtraROPaths = paths
+		default:
+			return nil, fmt.Errorf("unknown or non-portable isolation setting: %s", key)
+		}
+	}
+	if err := iso.Validate(true); err != nil {
+		return nil, err
+	}
+	return iso, nil
+}
+
+func decodeJJGuardsTable(table map[string]any) (*settings.JJGuards, error) {
+	g := &settings.JJGuards{}
+	for key, value := range table {
+		switch key {
+		case "allowed_remotes":
+			items, ok := value.([]any)
+			if !ok {
+				return nil, errors.New("jj_guards.allowed_remotes must be a TOML string array")
+			}
+			remotes := make([]string, 0, len(items))
+			for _, item := range items {
+				s, ok := item.(string)
+				if !ok {
+					return nil, errors.New("jj_guards.allowed_remotes must contain only TOML strings")
+				}
+				remotes = append(remotes, s)
+			}
+			g.AllowedRemotes = remotes
+		case "direct_mode":
+			s, ok := value.(string)
+			if !ok {
+				return nil, errors.New("jj_guards.direct_mode must be a TOML string")
+			}
+			g.DirectMode = s
+		default:
+			flag, ok := value.(bool)
+			if !ok {
+				return nil, fmt.Errorf("jj_guards.%s must be a TOML boolean", key)
+			}
+			switch key {
+			case "oplog_rewrite":
+				g.OplogRewrite = flag
+			case "protected_bookmarks":
+				g.ProtectedBookmarks = flag
+			case "push":
+				g.Push = flag
+			case "default_room_snapshot":
+				g.DefaultRoomSnapshot = flag
+			case "alias_and_ambient_config":
+				g.AliasAndAmbientConfig = flag
+			case "foreign_workspace_cwd":
+				g.ForeignWorkspaceCWD = flag
+			case "own_op_revert":
+				g.OwnOpRevert = flag
+			case "rewrite_with_descendants":
+				g.RewriteWithDescendants = flag
+			case "abandon_unlanded_evidence":
+				g.AbandonUnlandedEvidence = flag
+			case "git_direct_refs":
+				g.GitDirectRefs = flag
+			case "git_history_rewrite":
+				g.GitHistoryRewrite = flag
+			case "push_remote_allowlist":
+				g.PushRemoteAllowlist = flag
+			case "commit_message_neutral":
+				g.CommitMessageNeutral = flag
+			default:
+				return nil, fmt.Errorf("unknown jj_guards setting: %s", key)
+			}
+		}
+	}
+	if err := g.Validate(); err != nil {
+		return nil, err
+	}
+	return g, nil
 }
 
 func (c Config) validate() error {
@@ -161,6 +393,22 @@ func (c Config) validate() error {
 	}
 	if c.Line != "" && c.Line != "main" {
 		return errors.New("this release supports only protected line main; no history was reset")
+	}
+	if c.DirectMode != "" && c.DirectMode != "routed" && c.DirectMode != "shim" {
+		return errors.New("direct_mode must be empty, routed, or shim")
+	}
+	if c.JJGuardProfile != nil {
+		if c.JJGuardProfile.Git != nil {
+			return errors.New("machine Git executable pin must not appear in portable project TOML")
+		}
+		if err := c.JJGuardProfile.Validate(); err != nil {
+			return err
+		}
+	}
+	if c.Isolation != nil {
+		if err := c.Isolation.Validate(true); err != nil {
+			return err
+		}
 	}
 	selector := strings.TrimPrefix(c.CheckTool, "./")
 	if c.Schema != "kuku.project.v1" || selector == "" || selector == "." || filepath.IsAbs(c.CheckTool) || filepath.Clean(selector) != selector || selector == ".." || strings.HasPrefix(selector, "../") || strings.ContainsAny(selector, "\x00\r\n") || !utf8.ValidString(selector) || len(c.CheckArgs) > 255 {

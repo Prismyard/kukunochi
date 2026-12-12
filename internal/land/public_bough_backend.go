@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/prismyard/kukunochi/internal/boughpublic"
 	"github.com/prismyard/kukunochi/internal/boughscratch"
@@ -284,6 +285,54 @@ func NewPublicBoughBackend(ctx context.Context, observer Observer, store *receip
 	return &PublicBoughBackend{observer: observer, reader: reader, read: observer.Reader, process: process, store: store, policy: policy, attachments: attachments, history: history, executable: pin}, nil
 }
 
+type publicBoughExecutableKey struct {
+	path      string
+	dev, ino  uint64
+	mode      os.FileMode
+	size      int64
+	mtimeSec  int64
+	mtimeNsec int64
+	uid       uint32
+	nlink     uint64
+	ctime     int64
+}
+
+var publicBoughExecutableCache struct {
+	mu      sync.Mutex
+	entries map[publicBoughExecutableKey]string
+}
+
+func publicBoughExecutableCacheKey(path string, info os.FileInfo) (publicBoughExecutableKey, bool) {
+	if info.Size() < 1<<20 {
+		return publicBoughExecutableKey{}, false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return publicBoughExecutableKey{}, false
+	}
+	ctime := publicBoughCTime(info)
+	if ctime < 0 {
+		return publicBoughExecutableKey{}, false
+	}
+
+	writableBySelf := info.Mode().Perm()&0222 != 0 && stat.Uid == uint32(os.Geteuid())
+	if writableBySelf && time.Since(time.Unix(0, ctime)) < 2*time.Second {
+		return publicBoughExecutableKey{}, false
+	}
+	return publicBoughExecutableKey{
+		path:      path,
+		dev:       uint64(stat.Dev),
+		ino:       stat.Ino,
+		mode:      info.Mode(),
+		size:      info.Size(),
+		mtimeSec:  info.ModTime().Unix(),
+		mtimeNsec: int64(info.ModTime().Nanosecond()),
+		uid:       stat.Uid,
+		nlink:     uint64(stat.Nlink),
+		ctime:     ctime,
+	}, true
+}
+
 func publicBoughExecutableDigest(path string) (result string, err error) {
 	if !publicBoughPath(path) {
 		return "", ErrPublicBoughNative
@@ -297,6 +346,18 @@ func publicBoughExecutableDigest(path string) (result string, err error) {
 	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0111 == 0 || before.Size() > 128<<20 {
 		return "", errors.Join(ErrPublicBoughNative, err)
 	}
+	key, cacheable := publicBoughExecutableCacheKey(path, before)
+	if cacheable {
+		named, namedErr := os.Lstat(path)
+		if namedErr == nil && os.SameFile(before, named) && publicBoughStableInfo(before, named) {
+			publicBoughExecutableCache.mu.Lock()
+			cached, ok := publicBoughExecutableCache.entries[key]
+			publicBoughExecutableCache.mu.Unlock()
+			if ok {
+				return cached, nil
+			}
+		}
+	}
 	hash := sha256.New()
 	if _, err := io.Copy(hash, io.LimitReader(file, (128<<20)+1)); err != nil {
 		return "", err
@@ -306,7 +367,18 @@ func publicBoughExecutableDigest(path string) (result string, err error) {
 	if err != nil || namedErr != nil || !os.SameFile(before, named) || !publicBoughStableInfo(before, after) {
 		return "", errors.Join(ErrPublicBoughNative, err, namedErr)
 	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	digest := hex.EncodeToString(hash.Sum(nil))
+	if cacheable {
+		publicBoughExecutableCache.mu.Lock()
+		if publicBoughExecutableCache.entries == nil {
+			publicBoughExecutableCache.entries = make(map[publicBoughExecutableKey]string)
+		} else if len(publicBoughExecutableCache.entries) >= 64 {
+			clear(publicBoughExecutableCache.entries)
+		}
+		publicBoughExecutableCache.entries[key] = digest
+		publicBoughExecutableCache.mu.Unlock()
+	}
+	return digest, nil
 }
 
 func (b *PublicBoughBackend) verify(ctx context.Context) error {

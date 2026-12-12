@@ -896,29 +896,50 @@ func parallelCheckAdmissions(p plan.Profile, selected []plan.RequiredCheck) map[
 	return safe
 }
 
+type ReceivedTreeCustody struct {
+	ReqRoot   *os.Root
+	CloneRoot *os.Root
+	CloneDir  string
+	Rebind    func() error
+}
+
 func RunReceived(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations) (RunnerResult, error) {
-	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", "", "")
+	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", "", "", nil)
 }
 
 func RunReceivedWithLaneTmp(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations, scratch string) (RunnerResult, error) {
 	if !filepath.IsAbs(scratch) || filepath.Clean(scratch) != scratch || scratch == "/tmp" {
 		return RunnerResult{}, fmt.Errorf("%w: invalid lane temporary directory", ErrTransport)
 	}
-	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", scratch, "")
+	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", scratch, "", nil)
+}
+
+func RunReceivedWithLaneTmpCustody(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations, scratch string, custody ReceivedTreeCustody) (RunnerResult, error) {
+	if !filepath.IsAbs(scratch) || filepath.Clean(scratch) != scratch || scratch == "/tmp" {
+		return RunnerResult{}, fmt.Errorf("%w: invalid lane temporary directory", ErrTransport)
+	}
+	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", scratch, "", &custody)
 }
 
 func RunReceivedWithLaneResources(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations, scratch, cargoTarget string) (RunnerResult, error) {
 	if !filepath.IsAbs(scratch) || filepath.Clean(scratch) != scratch || scratch == "/tmp" {
 		return RunnerResult{}, fmt.Errorf("%w: invalid lane temporary directory", ErrTransport)
 	}
-	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", scratch, cargoTarget)
+	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", scratch, cargoTarget, nil)
+}
+
+func RunReceivedWithLaneResourcesCustody(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations, scratch, cargoTarget string, custody ReceivedTreeCustody) (RunnerResult, error) {
+	if !filepath.IsAbs(scratch) || filepath.Clean(scratch) != scratch || scratch == "/tmp" {
+		return RunnerResult{}, fmt.Errorf("%w: invalid lane temporary directory", ErrTransport)
+	}
+	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", scratch, cargoTarget, &custody)
 }
 
 func RunLocalStatic(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations) (RunnerResult, error) {
-	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "local-static", "", "")
+	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "local-static", "", "", nil)
 }
 
-func runReceived(ctx context.Context, p plan.Profile, request RunnerRequest, root string, manifest []byte, observed RunnerObservations, execution, laneTmp, cargoTarget string) (RunnerResult, error) {
+func runReceived(ctx context.Context, p plan.Profile, request RunnerRequest, root string, manifest []byte, observed RunnerObservations, execution, laneTmp, cargoTarget string, custody *ReceivedTreeCustody) (RunnerResult, error) {
 	var result RunnerResult
 	m, err := bundle.DecodeManifest(manifest)
 	if err != nil {
@@ -971,7 +992,20 @@ func runReceived(ctx context.Context, p plan.Profile, request RunnerRequest, roo
 	if err := validateRunnerObservations(p, observed, request.Checks); err != nil {
 		return result, err
 	}
-	if err := bundle.VerifyTree(ctx, root, manifest); err != nil {
+	if custody != nil {
+		if custody.ReqRoot == nil || custody.CloneRoot == nil || custody.Rebind == nil || !filepath.IsAbs(custody.CloneDir) || filepath.Clean(custody.CloneDir) != custody.CloneDir {
+			return result, fmt.Errorf("%w: retained tree custody incomplete", ErrTransport)
+		}
+		if err := custody.Rebind(); err != nil {
+			return result, fmt.Errorf("%w: retained tree custody rebind before verify: %v", ErrTransport, err)
+		}
+		if err := bundle.VerifyTreeRoot(ctx, custody.CloneRoot, manifest); err != nil {
+			return result, err
+		}
+		if err := custody.Rebind(); err != nil {
+			return result, fmt.Errorf("%w: retained tree custody rebind after verify: %v", ErrTransport, err)
+		}
+	} else if err := bundle.VerifyTree(ctx, root, manifest); err != nil {
 		return result, err
 	}
 	raw, err := request.CanonicalJSON()
@@ -1005,7 +1039,33 @@ func runReceived(ctx context.Context, p plan.Profile, request RunnerRequest, roo
 		concurrency = 1
 	}
 	safe := parallelCheckAdmissions(p, request.Checks)
+	var custodyMu sync.Mutex
+	var custodyErr error
+	recordCustodyErr := func(err error) {
+		if err == nil {
+			return
+		}
+		custodyMu.Lock()
+		if custodyErr == nil {
+			custodyErr = err
+		}
+		custodyMu.Unlock()
+	}
+	hasCustodyErr := func() bool {
+		custodyMu.Lock()
+		defer custodyMu.Unlock()
+		return custodyErr != nil
+	}
 	runCheck := func(i int) {
+		if custody != nil {
+			if hasCustodyErr() {
+				return
+			}
+			if err := custody.Rebind(); err != nil {
+				recordCustodyErr(fmt.Errorf("%w: retained tree custody rebind before check: %v", ErrTransport, err))
+				return
+			}
+		}
 		check := request.Checks[i]
 		r := RunnerCheckResult{ID: check.ID, SHA256: check.SHA256, Argv: append([]string{}, check.Argv...), Output: []byte{}, StartedAt: time.Now().UTC().Format("2006-01-02T15:04:05Z")}
 		argv := check.Argv
@@ -1021,12 +1081,28 @@ func runReceived(ctx context.Context, p plan.Profile, request RunnerRequest, roo
 			}
 		}
 		c.Dir = root
+		if custody != nil {
+			c.Dir = custody.CloneDir
+		}
 		c.WaitDelay = 5 * time.Second
 		var output []byte
 		var truncated bool
 		var rc int
 		var runErr error
-		if concurrency > 1 {
+		if custody != nil {
+			if concurrency > 1 {
+				scratchName, mkErr := createRootTempDir(custody.ReqRoot, ".kuku-check-tmp-")
+				if mkErr == nil {
+					defer func() { _ = custody.ReqRoot.RemoveAll(scratchName) }()
+					c.Env = append(c.Env, "TMPDIR="+filepath.Join(custody.ReqRoot.Name(), scratchName))
+					output, truncated, rc, runErr = captureCheckRoot(c, request.OutputCapBytes, custody.ReqRoot)
+				} else {
+					output, rc, runErr = []byte{}, 255, mkErr
+				}
+			} else {
+				output, truncated, rc, runErr = captureCheckRoot(c, request.OutputCapBytes, custody.ReqRoot)
+			}
+		} else if concurrency > 1 {
 			var scratch string
 
 			scratch, runErr = os.MkdirTemp(filepath.Dir(root), ".kuku-check-tmp-")
@@ -1078,6 +1154,9 @@ func runReceived(ctx context.Context, p plan.Profile, request RunnerRequest, roo
 		close(jobs)
 		workers.Wait()
 		first = end
+	}
+	if hasCustodyErr() {
+		return RunnerResult{}, custodyErr
 	}
 	result.FinishedAt = time.Now().UTC().Format("2006-01-02T15:04:05Z")
 	if err := validateRunnerResult(p, request, raw, result); err != nil {
@@ -1185,6 +1264,69 @@ func captureCheck(c *exec.Cmd, cap int, directory string) ([]byte, bool, int, er
 	}
 	defer f.Close()
 	_ = os.Remove(f.Name())
+	return runCapturedCheck(c, f, cap)
+}
+
+var (
+	custodyTempMu  sync.Mutex
+	custodyTempSeq uint64
+)
+
+func nextCustodyTempName(prefix string) string {
+	custodyTempMu.Lock()
+	custodyTempSeq++
+	seq := custodyTempSeq
+	custodyTempMu.Unlock()
+	return prefix + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatUint(seq, 10) + "-" + strconv.FormatInt(time.Now().UnixNano(), 16)
+}
+
+func createRootTempFile(root *os.Root, prefix string) (*os.File, string, error) {
+	if root == nil {
+		return nil, "", errors.New("retained request root unavailable")
+	}
+	for range 64 {
+		name := nextCustodyTempName(prefix)
+		f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+		if err == nil {
+			return f, name, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, "", err
+		}
+	}
+	return nil, "", errors.New("retained spool file allocation exhausted")
+}
+
+func createRootTempDir(root *os.Root, prefix string) (string, error) {
+	if root == nil {
+		return "", errors.New("retained request root unavailable")
+	}
+	for range 64 {
+		name := nextCustodyTempName(prefix)
+		err := root.Mkdir(name, 0700)
+		if err == nil {
+			return name, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return "", err
+		}
+	}
+	return "", errors.New("retained scratch directory allocation exhausted")
+}
+
+func captureCheckRoot(c *exec.Cmd, cap int, reqRoot *os.Root) ([]byte, bool, int, error) {
+	f, name, err := createRootTempFile(reqRoot, ".kuku-qualification-check-")
+	if err != nil {
+		return []byte{}, false, 255, err
+	}
+	defer f.Close()
+	if err := reqRoot.Remove(name); err != nil {
+		return []byte{}, false, 255, err
+	}
+	return runCapturedCheck(c, f, cap)
+}
+
+func runCapturedCheck(c *exec.Cmd, f *os.File, cap int) ([]byte, bool, int, error) {
 	c.Stdout = f
 	c.Stderr = f
 	runErr := c.Run()

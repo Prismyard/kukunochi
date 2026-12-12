@@ -514,11 +514,11 @@ func (o *PublicBoughObservation) physicalClean(ctx context.Context, operation st
 	if err != nil {
 		return err
 	}
-	portable, err := bundle.BuildPortable(ctx, filepath.Join(d.Roots.Repository, ".git"), room.Target, 0)
+	treeID, err := rawtree.ResolveTree(ctx, filepath.Join(d.Roots.Repository, ".git"), room.Target)
 	if err != nil {
 		return err
 	}
-	if facts.Tree != portable.Tree() {
+	if facts.Tree != treeID {
 		return errors.Join(errors.New("recorded workspace tree does not match its operation-pinned target"), err)
 	}
 	if _, err = rawtree.Check(ctx, rawtree.Options{GitDir: filepath.Join(d.Roots.Repository, ".git"), Commit: room.Target, Workspace: *room.Root, ExcludeRoots: []string{".jj", ".git"}, Environment: o.binding.Reader.Env, SparsePaths: facts.Patterns}); err != nil {

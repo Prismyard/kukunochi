@@ -27,12 +27,13 @@ import (
 const PolicyPath = ".kuku/policy.json"
 
 type Request struct {
-	GitDir   string
-	Commit   string
-	Base     string
-	Policy   string
-	PATH     string
-	WorkRoot string
+	GitDir    string
+	Commit    string
+	Base      string
+	Policy    string
+	PATH      string
+	WorkRoot  string
+	Isolation *kukupolicy.CheckIsolationPolicy
 }
 
 type Issue struct {
@@ -221,6 +222,16 @@ func Run(ctx context.Context, req Request) (report Report) {
 	if err != nil {
 		return unavailable(report, "TOOL_PATH_INVALID", err.Error(), "use PATH containing only absolute existing tool directories")
 	}
+	if req.Isolation != nil {
+		if err := req.Isolation.Validate(false); err != nil {
+			return unavailable(report, "CHECK_ISOLATION_INVALID", err.Error(), "pass a supported check isolation policy (off, env, unshare, or bwrap)")
+		}
+	}
+	effectiveIsolation, isoErr := resolveCheckIsolation(p.Isolation, req.Isolation)
+	if isoErr != nil {
+		return unavailable(report, "CHECK_ISOLATION_REFUSED", isoErr.Error(), "keep or strengthen the base policy's isolation boundary; weakening via CLI is not permitted")
+	}
+	report.Isolation = effectiveIsolation.Describe()
 	for _, policy := range policies {
 		if ctx.Err() != nil {
 			return unavailable(report, "CHECK_CANCELLED", ctx.Err().Error(), "rerun the same check when ready")
@@ -228,8 +239,13 @@ func Run(ctx context.Context, req Request) (report Report) {
 		if candidate.ByteCount() > policy.Limits.WorkBytes {
 			return unavailable(report, "WORK_ROOT_FULL", "candidate tree exceeds policy limits.work_bytes", "raise the reviewed input-tree limit or reduce the candidate tree")
 		}
+		policyIso, err := resolveCheckIsolation(policy.Isolation, req.Isolation)
+		if err != nil {
+			return unavailable(report, "CHECK_ISOLATION_REFUSED", err.Error(), "keep or strengthen the policy's isolation boundary")
+		}
+		report.Isolation = policyIso.Describe()
 		for _, id := range policy.SelectedIDs() {
-			result, cleanupErr := runCheck(ctx, candidate, policy, id, work, pathValue)
+			result, cleanupErr := runCheck(ctx, candidate, policy, id, work, pathValue, policyIso)
 			report.Checks = append(report.Checks, result)
 			if cleanupErr != nil {
 				leftovers = append(leftovers, Issue{"WORK_CLEANUP_FAILED", "check " + id + " finished, but its private copy could not be removed: " + cleanupErr.Error(), "remove the named private check directory once none of its processes is still running; the check result itself is unaffected"})
@@ -269,7 +285,44 @@ func Run(ctx context.Context, req Request) (report Report) {
 	return report
 }
 
-func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupolicy.Policy, id, work, pathValue string) (result CheckResult, cleanupErr error) {
+func isolationRank(mode string) int {
+	switch mode {
+	case kukupolicy.IsolationEnv:
+		return 1
+	case kukupolicy.IsolationUnshare:
+		return 2
+	case kukupolicy.IsolationBwrap:
+		return 3
+	default:
+		return 0
+	}
+}
+
+func resolveCheckIsolation(policyIso, reqIso *kukupolicy.CheckIsolationPolicy) (kukupolicy.CheckIsolationPolicy, error) {
+	if policyIso == nil && reqIso == nil {
+		return (&kukupolicy.CheckIsolationPolicy{}).Effective(), nil
+	}
+	if policyIso == nil {
+		return reqIso.Effective(), nil
+	}
+	base := policyIso.Effective()
+	if reqIso == nil {
+		return base, nil
+	}
+	over := reqIso.Effective()
+	if isolationRank(over.Mode) < isolationRank(base.Mode) {
+		return kukupolicy.CheckIsolationPolicy{}, errors.New("requested isolation mode weakens base policy isolation")
+	}
+	if base.ROTree && !over.ROTree {
+		over.ROTree = true
+	}
+	if base.Network != kukupolicy.NetworkInherit && over.Network == kukupolicy.NetworkInherit {
+		return kukupolicy.CheckIsolationPolicy{}, errors.New("requested network=inherit weakens base policy network isolation")
+	}
+	return over, nil
+}
+
+func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupolicy.Policy, id, work, pathValue string, isolation kukupolicy.CheckIsolationPolicy) (result CheckResult, cleanupErr error) {
 	check := policy.Checks[id]
 	toolName := check.Tool.Host
 	if toolName == "" {
@@ -319,8 +372,15 @@ func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupo
 		return fail("CHECK_PROFILE_INVALID", err)
 	}
 	checks := []qualification.AdviceCheck{{ID: id, Argv: result.Argv, Env: envList, Dir: dir, SHA256: pin}}
-	results, err := qualification.RunAdvice(ctx, checks, qualification.AdviceLimits{OutputBytes: policy.Limits.OutputBytes, Timeout: time.Duration(policy.Limits.TimeoutSeconds) * time.Second})
+	runCtx := ctx
+	if isolation.Mode != kukupolicy.IsolationOff {
+		runCtx = qualification.WithCheckIsolation(ctx, isolation)
+	}
+	results, err := qualification.RunAdvice(runCtx, checks, qualification.AdviceLimits{OutputBytes: policy.Limits.OutputBytes, Timeout: time.Duration(policy.Limits.TimeoutSeconds) * time.Second})
 	if err != nil {
+		if errors.Is(err, qualification.ErrCheckIsolationUnavailable) {
+			return fail("CHECK_ISOLATION_UNAVAILABLE", err)
+		}
 		return fail("CHECK_RUNNER_FAILED", err)
 	}
 	if len(results) != 1 {

@@ -77,19 +77,18 @@ func (o LocalObserver) Observe(ctx context.Context, request LocalRequest) (resul
 		return result, err
 	}
 	op := result.Operation
-	resolve := func(rev string) (string, error) { return o.resolve(ctx, op, rev) }
-	exact, err := resolve("commit_id(" + request.Candidate + ")")
-	if err != nil || exact != request.Candidate {
-		return result, errors.Join(err, errors.New("local candidate identity differs"))
-	}
-	raw, diagnostic, err := o.Reader.QueryWithDiagnostics(ctx, o.Repository, op, "log", "--no-graph", "-r", "commit_id("+request.Candidate+")", "-T", `parents.map(|p| p.commit_id()).join("\n") ++ "\x1f" ++ if(conflict, "conflict", "clean")`)
+	raw, diagnostic, err := o.Reader.QueryWithDiagnostics(ctx, o.Repository, op, "log", "--no-graph", "-r", "commit_id("+request.Candidate+")", "-T", `commit_id ++ "\x1f" ++ parents.map(|p| p.commit_id()).join("\n") ++ "\x1f" ++ if(conflict, "conflict", "clean")`)
 	if err != nil {
-		return result, err
+		return result, errors.Join(err, errors.New("local candidate identity differs"))
 	}
 	if len(diagnostic) != 0 {
 		return result, &jj.ReadDiagnostics{Message: "local candidate read emitted diagnostics", Stderr: diagnostic}
 	}
-	parents, clean, ok := strings.Cut(string(raw), "\x1f")
+	exact, rest, ok := strings.Cut(string(raw), "\x1f")
+	if !ok || exact != request.Candidate {
+		return result, errors.New("local candidate identity differs")
+	}
+	parents, clean, ok := strings.Cut(rest, "\x1f")
 	if !ok || clean != "clean" {
 		return result, errors.New("local candidate is conflicted or unreadable")
 	}

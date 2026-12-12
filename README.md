@@ -7,7 +7,7 @@
 A fail-closed local CI/CD gate for colocated Jujutsu/Git repositories.<br>
 Like a protected branch, with the required checks running on your own machine.
 
-![release 0.1.0](https://img.shields.io/badge/release-0.1.0-c23a2c?labelColor=1c2220)
+![release 0.2.0](https://img.shields.io/badge/release-0.2.0-c23a2c?labelColor=1c2220)
 ![license Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2e5c4f?labelColor=1c2220)
 ![linux amd64 and arm64](https://img.shields.io/badge/linux-amd64_%C2%B7_arm64-2e5c4f?labelColor=1c2220)
 ![jj 0.45.1 qualified](https://img.shields.io/badge/jj-0.45.1_qualified-2e5c4f?labelColor=1c2220)
@@ -21,7 +21,25 @@ Like a protected branch, with the required checks running on your own machine.
 `kuku` checks committed trees in clean private copies and advances protected `main` (plus its colocated Git projection) only when every pinned check is green. Original workspaces and uncommitted files stay untouched, and `kuku rollback` restores an earlier green tree via a checked forward descendant rather than rewriting history. It also includes local content-scoped sub-lines (`kuku bough`) and explicit 1:1 submission to a designated bare-Git SSH host (`kuku stones`).
 
 > [!NOTE]
-> **0.1.0:** Local protected-line landing, local Boughs (`stones = off`), and explicit 1:1 SSH submission to a designated bare-Git host (`kuku stones submit`/`receive`). Nothing here configures a remote implicitly, pushes automatically, installs a background service, or grants authority to another installation. Multi-machine Stones providers (`nats`, `loom`, `auto`), multi-machine Boughs, and projected multi-line bookmark creation are not shipped in this release. They are coming in 0.1.x; [RELEASE_NOTES](RELEASE_NOTES.md#changed) names the slices. The trust root and custody model they will rest on ships now, as a document: [TRUST_ROOT](TRUST_ROOT.md).
+> **0.2.0:** Local protected-line landing, local Boughs (`stones = off`), explicit 1:1 SSH submission to a designated bare-Git host (`kuku stones submit`/`receive`), opt-in Linux check isolation (`--isolation env|unshare|bwrap`), opt-in `PATH` shims (`kuku shim`), pre-publish secret/leak checks (`kuku scan`), and offline Ed25519 release verification (`kuku verify-release`). Nothing here configures a remote implicitly, pushes automatically, installs a background service, or grants authority to another installation. Multi-machine Stones providers (`nats`, `loom`, `auto`), multi-machine Boughs, and projected multi-line bookmark creation are not shipped in 0.2.0; [RELEASE_NOTES](RELEASE_NOTES.md#changed) names the deferred slices. The trust root and custody model they will rest on ships as a document: [TRUST_ROOT](TRUST_ROOT.md).
+
+## The Idea
+
+The names come from a tree.
+
+- **Trunk** is the one line of history that everyone builds on. In your
+  repository it is the protected `main`. `kuku` moves it only to a commit that
+  was checked first, exactly as it was checked.
+- **A Bough** is a smaller protected line for one part of the project, such as
+  one directory. Work lands on the Bough under the same rule, and the Bough is
+  then folded back into `main`.
+- **Leaves** are where you work: your working copy and your unfinished
+  commits. `kuku` does not touch them. It reads only the finished commit you
+  ask it to land.
+
+So the first line of this page is meant literally. What lands on trunk was
+checked as exactly those bytes, and `kuku rollback` undoes it by landing
+another checked commit on top, never by rewriting history.
 
 ## Three Lines To Land
 
@@ -78,7 +96,11 @@ working copy (@) ──▶ jj describe + jj new ──▶ @- (committed candidat
 | `kuku bough` | Manage local content-scoped Boughs (`wall new`, `create`, `list`, `show`, `fold`, `retire`, `recover`) |
 | `kuku stones` | Submit to, query, reconcile, or receive on a designated 1:1 bare-Git SSH host (`submit`, `query`, `reconcile`, `receive`) |
 | `kuku rollback --to REV` | Check and land a new descendant restoring an earlier green tree |
+| `kuku shim` | Install or inspect the opt-in `PATH` shim for `jj` and `git` (`install`, `print-dir`, `status`, `exec`); on public installs, allows everyday `jj describe`/`jj new`/reads while refusing protected-line moves, oplog rewrites, pushes, Git ref moves, chained `-C`, and ambient `GIT_DIR`/`GIT_WORK_TREE` |
+| `kuku scan` | Run pre-publish secret and leak checks across up to five switchable external scanner adapters (`--detect`, `--init-config`, presets, default-on human review) |
+| `kuku verify-release` | Offline verification of `SHA256SUMS.sig.json` (`Ed25519-signed; post-quantum (ML-DSA) hybrid planned`) and every file listed in `SHA256SUMS` |
 | `kuku doctor` / `kuku status` | Read-only profile, custody, and tip inspection (`--profile` required) |
+| `kuku help` | Print general or per-command usage (`kuku help [COMMAND]`) |
 
 For deterministic landing checks with committed or explicitly pinned inputs,
 `kuku init --green-reuse` enables exact content-key green reuse. A reused result
@@ -99,12 +121,18 @@ export PATH="$HOME/.local/bin:$PATH"
 kuku version
 ```
 
-Use `kuku-linux-arm64` instead on arm64. The checksums establish consistency
-with this payload, not publisher authentication. Add
+Use `kuku-linux-arm64` instead on arm64. Plain `SHA256SUMS` checksums establish
+consistency with the downloaded payload, not publisher authentication.
+Releases are **Ed25519-signed; post-quantum (ML-DSA) hybrid planned**: when a
+release ships with a detached `SHA256SUMS.sig.json` signature, fetch the
+publisher's trusted public key from the separate out-of-band location named in
+the release announcement (confirming its `key_id` against the release notes)
+and verify both the signature and every file digest offline with
+`kuku verify-release --dir . --pubkey <HEX_OR_FILE>`. Add
 `export PATH="$HOME/.local/bin:$PATH"` to your shell startup file if
 `$HOME/.local/bin` is not already on your `PATH`.
 
-> **Command name note:** Unrelated packages on PyPI and npm also provide a `kuku` command; keep `"$HOME/.local/bin"` ahead of package-manager bin directories on `PATH` and confirm `kuku version` begins with `kuku 0.1.0`. For a packaged release binary built with `-X main.buildChannel=release` and `-X main.publicSourceCommit=<tag-commit>`, `kuku version` prints `kuku 0.1.0`, `public-source <commit>`, `binary-sha256 <digest>` (matching `SHA256SUMS`), and three `not present` lines (`buildinfo not present (optional; pass --buildinfo FILE@SHA256 to verify companion metadata)`, `source-manifest-sha256 not present (optional; requires BUILDINFO)`, and `landing-receipt not present (optional; requires BUILDINFO)`) when no companion `kuku.BUILDINFO.json` sits beside the installed `kuku`; if the folder holding `kuku` is writable by group or others, the first of them reads `buildinfo unavailable (...)` instead. It exits `0`.
+> **Command name note:** Unrelated packages on PyPI and npm also provide a `kuku` command; keep `"$HOME/.local/bin"` ahead of package-manager bin directories on `PATH` and confirm `kuku version` begins with `kuku 0.2.0` for a packaged `0.2.0` release (local source builds without `-X main.version=0.2.0` report `kuku 0.1.0` / `development build`). For a packaged release binary built with `-X main.version=0.2.0 -X main.buildChannel=release` and `-X main.publicSourceCommit=<tag-commit>`, `kuku version` prints `kuku 0.2.0`, `public-source <commit>`, `binary-sha256 <digest>` (matching `SHA256SUMS`), and companion `BUILDINFO` verification status (`not present` when no companion `kuku.BUILDINFO.json` sits beside the installed `kuku`, or `buildinfo unavailable (...)` if the folder holding `kuku` is writable by group or others). It exits `0`.
 
 If you are building from the source export (Go 1.27.1 or newer), build and
 install the binary into the same directory:
@@ -132,7 +160,7 @@ for arch in amd64 arm64; do
     CGO_ENABLED=0 GOAMD64=v1 GOARM64=v8.0 GOOS=linux GOARCH="$arch" \
     GOCACHE="$work/cache" GOMODCACHE="$work/modcache" GOPATH="$work/gopath" \
     /absolute/path/to/go/bin/go build -trimpath -buildvcs=false -mod=readonly \
-    -ldflags "-s -w -X main.version=0.1.0 -X main.buildChannel=release -X main.publicSourceCommit=$public_source_commit" \
+    -ldflags "-s -w -X main.version=0.2.0 -X main.buildChannel=release -X main.publicSourceCommit=$public_source_commit" \
     -o "$work/dist/kuku-linux-$arch" ./cmd/kuku
 done
 sha256sum "$work/dist/kuku-linux-amd64" "$work/dist/kuku-linux-arm64"
@@ -281,8 +309,19 @@ kuku help land
 `doctor` and `status` are read-only and require the explicit profile. `status`
 also prints a full-ID land command. `qualify` checks the current protected tip
 without moving it, for example after an external bookmark move; it does not
-silently repair a held history. `jj_guards` applies to explicit `kuku jj` and
-`kuku git` commands only, not shell wrappers or the normal executables.
+silently repair a held history. Explicit `kuku jj` and `kuku git` commands on
+public profiles admit only verified read-only forms (`BOUGH_SCOPE_UNVERIFIED`
+otherwise). When you opt in to the `PATH` shim (`kuku shim install` and
+prepending `kuku shim print-dir` to `PATH`), everyday `jj` commands in a public
+project — including `jj describe`, `jj new`, `jj status`, `jj diff`, and
+`jj log` from [Three Lines To Land](#three-lines-to-land) — run through
+Kukunochi's command guard while protected-bookmark moves (`main`, `bough/*`),
+operation-log rewrites (`jj undo`, `jj op restore`), direct pushes, Git
+direct-ref mutations, chained `-C` targets, and ambient `GIT_DIR`/`GIT_WORK_TREE`
+overrides targeting a configured project are refused. Set `direct_mode = "routed"`
+in `kuku.toml` (or `kuku init --direct-mode routed`) to restrict the shim to the
+same read-only forms as `kuku jj`/`kuku git`. Raw direct-path invocations remain
+outside an unprivileged `PATH` shim.
 
 Export/import carries the portable TOML only:
 
@@ -377,7 +416,7 @@ recover that exact record explicitly rather than re-creating or resetting refs:
 kuku bough recover docs --record /absolute/path/to/record.json@SHA256 --profile "$profile" --json
 ```
 
-Current Bough ceilings and limits in v0.1:
+Current Bough ceilings and limits in 0.2.0:
 
 - **Qualified OFF ceiling (local-only):** Public Boughs run only on local
   profiles with `stones = off`. They are not synchronized across machines in
@@ -396,10 +435,11 @@ Current Bough ceilings and limits in v0.1:
   allowlist is claimed.
 - **Consumer limits:** Bough names must match `^[a-z][a-z0-9_-]{0,63}$` and
   describe content, not people. `--bough` supports `check` and `land` (not
-  `qualify` or `rollback`). `kuku branch promote` is refused in this release
-  (`BOUGH_SCOPE_UNVERIFIED`), although `kuku help` lists it; land a group's
-  commits with `kuku land`. `kuku branch reconcile` reconciles recorded
-  promotion outcomes.
+  `qualify` or `rollback`). `kuku branch promote` verifies primary-line Bough
+  scope while holding the repository lock before recording promotion intent,
+  refusing with `BOUGH_SCOPE_UNVERIFIED` if a live Bough owns any touched path
+  or custody is held. `kuku branch reconcile` reconciles recorded promotion
+  outcomes.
 
 ## Stones A (Designated Bare-Git SSH Host)
 
@@ -424,7 +464,7 @@ Git host and queries or reconciles host-side outcomes. It defaults to `off`
 - Serving two simultaneous lines requires two independently provisioned OS
   accounts, each with its own forced-command SSH key entry and its own
   `~/.config/kuku/stones-host.json`. A multi-destination host map is not
-  included in v0.1.
+  included in 0.2.0.
 - The client reads `.config/kuku/stones-client.json` under the invoking
   account's home directory as the system account database gives it, not under
   `$HOME` (or `--config FILE`), to select the pinned SSH host, key,
@@ -449,7 +489,7 @@ Git host and queries or reconciles host-side outcomes. It defaults to `off`
 **Provider naming (`off`, `auto`, `nats`, `loom`; `git` legacy):**
 
 In guard settings profiles, the canonical distributed provider name is `nats`
-(with `off`, `auto`, `loom`, and `nats`; `git` is a legacy value). In this 0.1.0
+(with `off`, `auto`, `loom`, and `nats`; `git` is a legacy value). In this 0.2.0
 public export, multi-machine Stones providers are not shipped: settings profiles
 must omit `stones` or set it to `off`, and any other value is rejected rather
 than silently ignored. Use `kuku stones submit`/`receive` above for a
@@ -754,7 +794,7 @@ You are welcome to land here. The same rules hold for you as for anyone.
 - **Say what happened.** Report a refusal, its remedy and the exact IDs to your person as `kuku` printed them. Do not summarize a red into a green.
 - **Trust is the person's to give.** When settings or tool pins need confirming, `kuku` asks in a terminal, and piped input is not consent. Do not answer for them.
 - **Nothing leaves without their word.** `kuku` configures no remote implicitly and pushes nothing automatically. Do not push, publish, add a remote or submit to a host on your person's behalf unless they asked.
-- **Checks run real code.** They execute the project's selected code as the invoking user, without a sandbox. Run them only on code your person has chosen to trust.
+- **Checks run real code.** By default they execute the project's selected code as the invoking user (`isolation: none (same uid)`). On Linux, you can opt in to `--isolation env|unshare|bwrap` (or `[isolation]` in `kuku.toml` / `.kuku/policy.json`); see the per-mode table under [Boundaries](#boundaries) for what each mode isolates, and run checks only on code your person has chosen to trust.
 - **Use the contract.** Add `--json` for machine output. `kuku check` exits `0` when green, `1` when red, `4` when unable to check and `64` on invalid usage.
 
 A complete run you can execute in a disposable directory is in
@@ -768,23 +808,49 @@ A complete run you can execute in a disposable directory is in
   the source tree, so `go test` has nothing to run here. See
   [How to Verify](RELEASE_NOTES.md#how-to-verify) for what was tested and how
   to verify this release.
-- Checks execute arbitrary selected project code as your user, without a
-  sandbox. Only run code you trust, or run the entire tool inside an isolation
-  boundary you provision. Output and time limits are not a security boundary.
+- By default, checks execute selected project code as your user without a
+  sandbox (`isolation: none (same uid)`). On Linux, you can opt in to
+  `--isolation env|unshare|bwrap` (or `[isolation]` in `kuku.toml` /
+  `.kuku/policy.json`). What each mode enforces:
+
+  | Mode | Namespaces & Seccomp | Network | `ro_tree` (config-only, off by default) | Sealed `memfd` exec |
+  | --- | --- | --- | --- | --- |
+  | `off` (default) | None (`same uid`) | Host network | Not applied | Not applied |
+  | `env` | None (`same uid`, clean env) | Always host network | Clears write bits on staged files (recoverable by same-UID check) | Check executable & direct `#!` interpreter only |
+  | `unshare` | `user`, `ipc`, `uts` (no `pid`/`mnt`, no seccomp) | Isolated (`net` namespace) unless `network=inherit` (`off` and `strict` behave identically) | Clears write bits on staged files (recoverable by same-UID check) | Check executable & direct `#!` interpreter only |
+  | `bwrap` | `user`, `pid`, `ipc`, `uts`, `mnt` + seccomp | Isolated (`net` namespace + seccomp) unless `network=inherit` (`off` and `strict` behave identically) | Kernel read-only bind mount | Check executable & direct `#!` interpreter only |
+
+  Additional isolation limits:
+  - Sealed `memfd` execution closes the same-UID swap window only for the
+    check's own executable and its direct `#!` interpreter in `env`, `unshare`,
+    and `bwrap`. It remains open in `off`, and for shared libraries, script
+    arguments (such as `sh check.sh`), sourced files, and child processes.
+    Scripts starting with `#!/usr/bin/env ...` are refused with
+    `INTERPRETER_UNPINNED`.
+  - In `bwrap` mode, public installs verify that `/usr/bin/bwrap` and its
+    ancestor directories up to `/` are root-owned and not group- or
+    world-writable (`launcher=root-owned-nonwritable`), while pinned mode
+    verifies an exact SHA-256 (`launcher=pinned-sha256`).
+  - If a requested boundary cannot be set up, `kuku check` refuses rather than
+    falling back. Its `isolation:` line names the selected boundary (`kuku land`
+    does not print an `isolation:` line).
+  - The `arm64` seccomp filter bytecode is built and unit-checked on the build
+    host; it has not yet been executed on `arm64` hardware. Output and time
+    limits alone are not a security boundary.
 - Protected-line landing and public Boughs are local (`stones = off`),
   non-projecting operations. Explicit 1:1 submission to a designated bare-Git
   SSH host is included via `kuku stones submit`/`receive` (one OS account per
   `(repository, line)`). Multi-machine Stones providers (`nats`, `loom`, `auto`;
   legacy `git`), multi-machine Boughs, remote check execution, signed
   installation adapters, projected multi-bookmark sub-line creation, and
-  service activation are not shipped in v0.1.
-- In guard settings profiles, `stones` may be omitted or set to `off` in v0.1;
+  service activation are not shipped in 0.2.0.
+- In guard settings profiles, `stones` may be omitted or set to `off` in 0.2.0;
   multi-machine provider settings are rejected rather than silently ignored.
   Joining another machine's group through multi-machine `stones` is not yet
   available.
 - The next Guard generation (parallel landing through a new install, adaptive
   room capacity, guarded room closing) is built in the maintainers' source and
-  not enabled in v0.1; see the Release Notes.
+  not enabled in 0.2.0; see the Release Notes.
 - A different invoking JJ project, changed repository identity, drifted tool
   bytes, conflicting selected refs, or an uncertain earlier mutation refuses.
 - Do not automatically retry an unknown mutation outcome. Inspect its named

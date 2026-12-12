@@ -5,7 +5,7 @@ import (
 	"sync"
 )
 
-const MaxWorkers = 4
+const MaxWorkers = 16
 
 type serialKey struct{}
 

@@ -4,14 +4,16 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
+
+	"github.com/prismyard/kukunochi/internal/gitobject"
 )
 
 const maxWorkers = 16
@@ -54,6 +56,7 @@ type treeEntry struct {
 type fileJob struct {
 	path  string
 	entry treeEntry
+	info  os.FileInfo
 }
 
 type jobResult struct {
@@ -75,7 +78,20 @@ func Check(ctx context.Context, options Options) (Result, error) {
 		excluded[name] = true
 	}
 	reader := gitReader{options: options}
-	entries, directories, err := reader.tree(ctx, excluded)
+	if !fullCommit(options.Commit) {
+		return Result{}, refuse("expected commit is not a full lowercase hexadecimal Git ID")
+	}
+	store, err := gitobject.Open(options.GitDir)
+	if err != nil {
+		return Result{}, refuse("could not read the expected raw Git object tree")
+	}
+	storeClosed := false
+	defer func() {
+		if !storeClosed {
+			_ = store.Close()
+		}
+	}()
+	entries, directories, err := reader.treeWithStore(ctx, store, excluded)
 	if err != nil {
 		return Result{}, err
 	}
@@ -89,47 +105,47 @@ func Check(ctx context.Context, options Options) (Result, error) {
 	jobs, extras, seen, scanErr := inventory(options.Workspace, entries, directories, excluded, options.AllowTrackedIgnoreExtras)
 	workers := options.Workers
 	if workers <= 0 {
-		workers = min(runtime.GOMAXPROCS(0), 8)
+		workers = min(runtime.GOMAXPROCS(0), maxWorkers)
 	}
 	workers = min(max(workers, 1), maxWorkers, max(len(jobs), 1))
 	results := make([]jobResult, len(jobs))
+	var nextIndex atomic.Int64
+	var failedIndex atomic.Int64
+	failedIndex.Store(int64(len(jobs)))
+	activeWorkers := min(workers, len(jobs))
 	var wait sync.WaitGroup
-	for worker := 0; worker < min(workers, len(jobs)); worker++ {
+	for worker := 0; worker < activeWorkers; worker++ {
 		wait.Add(1)
-		go func(first int) {
+		go func() {
 			defer wait.Done()
-			blobs, openErr := reader.blobs(ctx)
-			if openErr != nil {
-				results[first].err = openErr
-				return
-			}
-			abort := true
-			defer func() { _ = blobs.close(abort) }()
-			last := first
-			for index := first; index < len(jobs); index += workers {
-				last = index
+			blobs := newBlobReader(ctx, store)
+			for {
+				index := int(nextIndex.Add(1) - 1)
+				if index >= len(jobs) || int64(index) >= failedIndex.Load() {
+					return
+				}
 				job := jobs[index]
 				if ctx.Err() != nil {
 					results[index].err = refuse("raw Git object reader failed")
+					for prev := failedIndex.Load(); int64(index) < prev && !failedIndex.CompareAndSwap(prev, int64(index)); prev = failedIndex.Load() {
+					}
 					return
 				}
 				if job.entry.mode == "120000" {
-					results[index].bytes, results[index].err = compareSymlink(filepath.Join(options.Workspace, job.path), job.path, job.entry, blobs)
+					results[index].bytes, results[index].err = compareSymlink(filepath.Join(options.Workspace, job.path), job.path, job.entry, job.info, blobs)
 				} else {
-					results[index].bytes, results[index].err = compareRegular(filepath.Join(options.Workspace, job.path), job.path, job.entry, blobs)
+					results[index].bytes, results[index].err = compareRegular(filepath.Join(options.Workspace, job.path), job.path, job.entry, job.info, blobs)
 				}
 				if results[index].err != nil {
+					for prev := failedIndex.Load(); int64(index) < prev && !failedIndex.CompareAndSwap(prev, int64(index)); prev = failedIndex.Load() {
+					}
 					return
 				}
 			}
-			abort = false
-			if closeErr := blobs.close(false); closeErr != nil {
-				results[last].err = closeErr
-			}
-		}(worker)
+		}()
 	}
 	wait.Wait()
-	result := Result{Entries: len(entries), Directories: len(directories), Workers: min(workers, len(jobs))}
+	result := Result{Entries: len(entries), Directories: len(directories), Workers: activeWorkers}
 	for _, compared := range results {
 		if compared.err != nil {
 			return Result{}, compared.err
@@ -150,9 +166,13 @@ func Check(ctx context.Context, options Options) (Result, error) {
 		return Result{}, refuse("expected workspace entry is missing: %s", bytesRepr(missing[0]))
 	}
 	if len(extras) != 0 {
-		if err := reader.assertExtras(ctx, entries, extras); err != nil {
+		if err := reader.assertExtrasWithStore(ctx, store, entries, extras); err != nil {
 			return Result{}, err
 		}
+	}
+	storeClosed = true
+	if closeErr := store.Close(); closeErr != nil || ctx.Err() != nil {
+		return Result{}, refuse("raw Git object reader failed")
 	}
 	return result, nil
 }
@@ -208,7 +228,7 @@ func inventory(root string, entries map[string]treeEntry, directories, excluded 
 				}
 				return refuse("extra workspace entry: %s", bytesRepr(relative))
 			}
-			jobs = append(jobs, fileJob{path: relative, entry: entry})
+			jobs = append(jobs, fileJob{path: relative, entry: entry, info: info})
 			seen[relative] = true
 		}
 		return nil
@@ -242,10 +262,13 @@ func fileFacts(info os.FileInfo) (regularFacts, bool) {
 	return regularFacts{dev: uint64(value.Dev), ino: value.Ino, mode: value.Mode & (syscall.S_IFMT | 0o7111), size: value.Size, mtime: value.Mtim}, true
 }
 
-func compareRegular(path, relative string, entry treeEntry, blobs *blobReader) (uint64, error) {
-	before, err := os.Lstat(path)
-	if err != nil {
-		return 0, refuse("workspace entry vanished while scanning: %s", bytesRepr(relative))
+func compareRegular(path, relative string, entry treeEntry, before os.FileInfo, blobs *blobReader) (uint64, error) {
+	if before == nil {
+		var err error
+		before, err = os.Lstat(path)
+		if err != nil {
+			return 0, refuse("workspace entry vanished while scanning: %s", bytesRepr(relative))
+		}
 	}
 	if !before.Mode().IsRegular() {
 		return 0, refuse("expected regular file has another type: %s", bytesRepr(relative))
@@ -302,36 +325,32 @@ func compareOpenedRegular(path, relative string, entry treeEntry, blobs *blobRea
 	return count, nil
 }
 
-func compareSymlink(path, relative string, entry treeEntry, blobs *blobReader) (uint64, error) {
-	info, err := os.Lstat(path)
-	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+func compareSymlink(path, relative string, entry treeEntry, info os.FileInfo, blobs *blobReader) (uint64, error) {
+	if info == nil {
+		var err error
+		info, err = os.Lstat(path)
+		if err != nil {
+			return 0, refuse("expected symlink has another type: %s", bytesRepr(relative))
+		}
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
 		return 0, refuse("expected symlink has another type: %s", bytesRepr(relative))
 	}
 	target, err := os.Readlink(path)
 	if err != nil {
 		return 0, refuse("expected symlink has another type: %s", bytesRepr(relative))
 	}
-	size, err := blobs.begin(entry.id)
+	expected, err := blobs.readBlob(entry.id)
 	if err != nil {
 		return 0, err
 	}
-	if size != int64(len(target)) {
+	if len(expected) != len(target) || !bytes.Equal(expected, []byte(target)) {
 		return 0, refuse("symlink target differs: %s", bytesRepr(relative))
 	}
-	for offset := 0; offset < len(target); {
-		length := min(len(blobs.expected), len(target)-offset)
-		if _, err := io.ReadFull(blobs.stdout, blobs.expected[:length]); err != nil {
-			return 0, refuse("raw Git object stream ended unexpectedly")
-		}
-		if !bytes.Equal(blobs.expected[:length], []byte(target[offset:offset+length])) {
-			return 0, refuse("symlink target differs: %s", bytesRepr(relative))
-		}
-		offset += length
-	}
-	if err := blobs.finish(); err != nil {
+	if err := blobs.ctx.Err(); err != nil {
 		return 0, err
 	}
-	return uint64(size), nil
+	return uint64(len(expected)), nil
 }
 
 func bytesRepr(value string) string {

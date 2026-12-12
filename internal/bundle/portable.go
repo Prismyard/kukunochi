@@ -13,12 +13,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
 	"unicode/utf8"
 
 	"github.com/prismyard/kukunochi/internal/gitobject"
+	"github.com/prismyard/kukunochi/internal/readwork"
 )
 
 const PortableSchema = "kukucheck.portable-tree.v1"
@@ -139,35 +141,45 @@ func BuildPortable(ctx context.Context, gitDir, commit string, maxBytes int64) (
 	}
 	manifestBytes := len(headerJSON) + 1
 	links := make(map[string]string)
-	for i := range rows {
+	type portableMeta struct {
+		bytes  int64
+		sha256 string
+		link   string
+	}
+	workers := min(runtime.GOMAXPROCS(0), readwork.MaxWorkers)
+	err = readwork.Each(ctx, workers, len(rows), func(ctx context.Context, i int) (portableMeta, error) {
 		object, err := store.Read(ctx, rows[i].object)
 		if err != nil || object.Kind != "blob" {
-			return nil, fmt.Errorf("%w: tracked blob unavailable %q: %v", ErrPortable, rows[i].Path, err)
+			return portableMeta{}, fmt.Errorf("%w: tracked blob unavailable %q: %v", ErrPortable, rows[i].Path, err)
 		}
-		n := int64(len(object.Data))
-		if n > maxBytes-m.Bytes {
-			return nil, &sourceBoundError{bound: maxBytes}
-		}
-		rows[i].Bytes = n
 		sum := sha256.Sum256(object.Data)
-		rows[i].SHA256 = hex.EncodeToString(sum[:])
+		meta := portableMeta{bytes: int64(len(object.Data)), sha256: hex.EncodeToString(sum[:])}
 		if rows[i].Mode == "120000" {
-			target := string(object.Data)
-			if !portableSafeLink(rows[i].Path, target) {
-				return nil, fmt.Errorf("%w: unsafe symlink %q", ErrPortable, rows[i].Path)
+			meta.link = string(object.Data)
+		}
+		return meta, nil
+	}, func(i int, meta portableMeta) error {
+		if meta.bytes > maxBytes-m.Bytes {
+			return &sourceBoundError{bound: maxBytes}
+		}
+		rows[i].Bytes = meta.bytes
+		rows[i].SHA256 = meta.sha256
+		if rows[i].Mode == "120000" {
+			if !portableSafeLink(rows[i].Path, meta.link) {
+				return fmt.Errorf("%w: unsafe symlink %q", ErrPortable, rows[i].Path)
 			}
-			links[rows[i].Path] = target
+			links[rows[i].Path] = meta.link
 		}
-		m.Bytes += n
-		entryJSON, err := json.Marshal(rows[i].Entry)
-		if err != nil {
-			return nil, err
-		}
-		manifestBytes += len(entryJSON) + 1
+		m.Bytes += meta.bytes
+		manifestBytes += 108 + len(rows[i].Path)
 		if manifestBytes > MaxManifestBytes {
-			return nil, fmt.Errorf("%w: manifest byte bound", ErrPortable)
+			return fmt.Errorf("%w: manifest byte bound", ErrPortable)
 		}
 		m.Entries = append(m.Entries, rows[i].Entry)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	for name := range links {
 		if err := portableResolveLink(name, links); err != nil {
@@ -413,31 +425,83 @@ func (t *PortableTree) StageTracked(ctx context.Context, directory string, creat
 	}
 	type link struct{ name, target string }
 	links := make([]link, 0)
-	for _, row := range t.entries {
-		data, err := portableBlob(ctx, store, row)
+	workers := min(runtime.GOMAXPROCS(0), 8)
+	if created == nil {
+		err = readwork.Each(ctx, workers, len(t.entries), func(ctx context.Context, i int) (string, error) {
+			row := t.entries[i]
+			data, err := portableBlob(ctx, store, row)
+			if err != nil {
+				return "", err
+			}
+			if row.Mode == "120000" {
+				return string(data), nil
+			}
+			mode := os.FileMode(0644)
+			if row.Mode == "100755" {
+				mode = 0755
+			}
+			file, err := r.OpenFile(row.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, mode)
+			if err != nil {
+				return "", err
+			}
+			n, writeErr := writeAllContext(ctx, file, data)
+			chmodErr := file.Chmod(mode)
+			closeErr := file.Close()
+			if writeErr != nil || n != row.Bytes || chmodErr != nil || closeErr != nil {
+				return "", fmt.Errorf("%w: writing %q: %v", ErrPortable, row.Path, errors.Join(writeErr, chmodErr, closeErr))
+			}
+			return "", nil
+		}, func(i int, target string) error {
+			if t.entries[i].Mode == "120000" {
+				links = append(links, link{t.entries[i].Path, target})
+			}
+			return nil
+		})
 		if err != nil {
 			return err
 		}
-		if row.Mode == "120000" {
-			links = append(links, link{row.Path, string(data)})
-			continue
-		}
-		mode := os.FileMode(0644)
-		if row.Mode == "100755" {
-			mode = 0755
-		}
-		file, err := r.OpenFile(row.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, mode)
+	} else {
+		const maxPrefetchBlob = 8 << 20
+		err = readwork.Each(ctx, workers, len(t.entries), func(ctx context.Context, i int) ([]byte, error) {
+			row := t.entries[i]
+			if row.Bytes > maxPrefetchBlob {
+				return nil, nil
+			}
+			return portableBlob(ctx, store, row)
+		}, func(i int, data []byte) error {
+			row := t.entries[i]
+			if data == nil {
+				var readErr error
+				data, readErr = portableBlob(ctx, store, row)
+				if readErr != nil {
+					return readErr
+				}
+			}
+			if row.Mode == "120000" {
+				links = append(links, link{row.Path, string(data)})
+				return nil
+			}
+			mode := os.FileMode(0644)
+			if row.Mode == "100755" {
+				mode = 0755
+			}
+			file, err := r.OpenFile(row.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, mode)
+			if err != nil {
+				return err
+			}
+			if err := record(row.Path, file); err != nil {
+				return errors.Join(err, file.Close())
+			}
+			n, writeErr := writeAllContext(ctx, file, data)
+			chmodErr := file.Chmod(mode)
+			closeErr := file.Close()
+			if writeErr != nil || n != row.Bytes || chmodErr != nil || closeErr != nil {
+				return fmt.Errorf("%w: writing %q: %v", ErrPortable, row.Path, errors.Join(writeErr, chmodErr, closeErr))
+			}
+			return nil
+		})
 		if err != nil {
 			return err
-		}
-		if err := record(row.Path, file); err != nil {
-			return errors.Join(err, file.Close())
-		}
-		n, writeErr := io.Copy(file, contextBlobReader{ctx, bytes.NewReader(data)})
-		chmodErr := file.Chmod(mode)
-		closeErr := file.Close()
-		if writeErr != nil || n != row.Bytes || chmodErr != nil || closeErr != nil {
-			return fmt.Errorf("%w: writing %q: %v", ErrPortable, row.Path, errors.Join(writeErr, chmodErr, closeErr))
 		}
 	}
 	for _, link := range links {
@@ -452,6 +516,17 @@ func (t *PortableTree) StageTracked(ctx context.Context, directory string, creat
 		}
 	}
 	return t.Verify(ctx, directory)
+}
+
+func writeAllContext(ctx context.Context, file *os.File, data []byte) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if len(data) <= 256<<10 {
+		n, err := file.Write(data)
+		return int64(n), err
+	}
+	return io.Copy(file, contextBlobReader{ctx, bytes.NewReader(data)})
 }
 
 func portableDirectoryMode(r *os.Root, name string, mode os.FileMode) error {
@@ -565,83 +640,88 @@ func (t *PortableTree) verify(ctx context.Context, directory string, trackedOnly
 			return fmt.Errorf("%w: tree path count differs", ErrPortable)
 		}
 	}
-	for i, row := range t.entries {
+	workers := min(runtime.GOMAXPROCS(0), readwork.MaxWorkers)
+	err = readwork.Each(ctx, workers, len(t.entries), func(ctx context.Context, i int) (struct{}, error) {
+		row := t.entries[i]
 		if err := ctx.Err(); err != nil {
-			return err
+			return struct{}{}, err
 		}
 		if !trackedOnly && actual[i] != row.Path {
-			return fmt.Errorf("%w: tree path set differs", ErrPortable)
+			return struct{}{}, fmt.Errorf("%w: tree path set differs", ErrPortable)
 		}
 		info, err := r.Lstat(row.Path)
 		if err != nil {
-			return trackedPathError(row.Path, err)
+			return struct{}{}, trackedPathError(row.Path, err)
 		}
 		if info.Size() != row.Bytes {
-			return fmt.Errorf("%w: tree entry size differs %q", ErrTrackedSourceChanged, row.Path)
+			return struct{}{}, fmt.Errorf("%w: tree entry size differs %q", ErrTrackedSourceChanged, row.Path)
 		}
 		sum := sha256.New()
 		var n int64
 		if row.Mode == "120000" {
 			if info.Mode() != os.ModeSymlink|0777 {
-				return fmt.Errorf("%w: symlink type differs %q", ErrTrackedSourceChanged, row.Path)
+				return struct{}{}, fmt.Errorf("%w: symlink type differs %q", ErrTrackedSourceChanged, row.Path)
 			}
 			target, err := r.Readlink(row.Path)
 			if err != nil {
-				return trackedPathError(row.Path, err)
+				return struct{}{}, trackedPathError(row.Path, err)
 			}
 			if !portableSafeLink(row.Path, target) {
-				return fmt.Errorf("%w: unsafe symlink %q", ErrTrackedSourceChanged, row.Path)
+				return struct{}{}, fmt.Errorf("%w: unsafe symlink %q", ErrTrackedSourceChanged, row.Path)
 			}
 			resolved, resolveErr := r.OpenFile(row.Path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 			if resolved != nil {
 				if err := resolved.Close(); err != nil {
-					return err
+					return struct{}{}, err
 				}
 			}
 			if resolveErr != nil && !errors.Is(resolveErr, os.ErrNotExist) && !errors.Is(resolveErr, syscall.ENOTDIR) {
-				return fmt.Errorf("%w: symlink chain refused %q: %v", ErrPortable, row.Path, resolveErr)
+				return struct{}{}, fmt.Errorf("%w: symlink chain refused %q: %v", ErrPortable, row.Path, resolveErr)
 			}
-			n, err = io.Copy(sum, strings.NewReader(target))
-			if err != nil {
-				return err
-			}
+			_, _ = sum.Write([]byte(target))
+			n = int64(len(target))
 		} else {
 			mode := os.FileMode(0644)
 			if row.Mode == "100755" {
 				mode = 0755
 			}
 			if info.Mode() != mode {
-				return fmt.Errorf("%w: file mode differs %q", ErrTrackedSourceChanged, row.Path)
+				return struct{}{}, fmt.Errorf("%w: file mode differs %q", ErrTrackedSourceChanged, row.Path)
 			}
 			file, err := r.OpenFile(row.Path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 			if err != nil {
-				return err
+				return struct{}{}, err
 			}
 			opened, statErr := file.Stat()
 			if statErr != nil {
-				return errors.Join(statErr, file.Close())
+				return struct{}{}, errors.Join(statErr, file.Close())
 			}
 			if !portableSameFile(info, opened) {
 				_ = file.Close()
-				return fmt.Errorf("%w: file changed while opening %q", ErrTrackedSourceChanged, row.Path)
+				return struct{}{}, fmt.Errorf("%w: file changed while opening %q", ErrTrackedSourceChanged, row.Path)
 			}
-			n, err = io.Copy(sum, contextBlobReader{ctx, io.LimitReader(file, row.Bytes+1)})
+			var copyBuf [32 << 10]byte
+			n, err = io.CopyBuffer(sum, contextBlobReader{ctx, io.LimitReader(file, row.Bytes+1)}, copyBuf[:])
 			after, statErr := file.Stat()
 			closeErr := file.Close()
 			if err := errors.Join(err, statErr, closeErr); err != nil {
-				return err
+				return struct{}{}, err
 			}
 			if !portableSameFile(info, after) {
-				return fmt.Errorf("%w: file changed while reading %q", ErrTrackedSourceChanged, row.Path)
+				return struct{}{}, fmt.Errorf("%w: file changed while reading %q", ErrTrackedSourceChanged, row.Path)
 			}
 		}
 		after, err := r.Lstat(row.Path)
 		if err != nil {
-			return trackedPathError(row.Path, err)
+			return struct{}{}, trackedPathError(row.Path, err)
 		}
 		if !portableSameFile(info, after) || n != row.Bytes || hex.EncodeToString(sum.Sum(nil)) != row.SHA256 {
-			return fmt.Errorf("%w: tree content differs %q", ErrTrackedSourceChanged, row.Path)
+			return struct{}{}, fmt.Errorf("%w: tree content differs %q", ErrTrackedSourceChanged, row.Path)
 		}
+		return struct{}{}, nil
+	}, func(_ int, _ struct{}) error { return nil })
+	if err != nil {
+		return err
 	}
 	for name, info := range observedDirs {
 		after, err := r.Lstat(name)

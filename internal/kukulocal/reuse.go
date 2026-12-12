@@ -13,6 +13,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/bundle"
 	"github.com/prismyard/kukunochi/internal/checkreuse"
+	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/land"
 	"github.com/prismyard/kukunochi/internal/plan"
 	"github.com/prismyard/kukunochi/internal/qualification"
@@ -165,12 +166,18 @@ func localReuseInputs(d settings.DTO, policySHA string, candidate *bundle.Portab
 		commands = append(commands, localReuseCommand{Spec: spec, Env: env})
 		tools = append(tools, tool)
 	}
+	var isolation *kukupolicy.CheckIsolationPolicy
+	if d.Qualification.Qualification.Isolation != nil {
+		iso := d.Qualification.Qualification.Isolation.Effective()
+		isolation = &iso
+	}
 	inputs, err := state.Encode(struct {
-		Schema         string              `json:"schema"`
-		Commands       []localReuseCommand `json:"commands"`
-		OutputCapBytes int                 `json:"output_cap_bytes"`
-		TimeoutSeconds int                 `json:"timeout_seconds"`
-	}{"kuku.local-check-inputs.v1", commands, d.Qualification.Qualification.OutputCapBytes, 24 * 60 * 60})
+		Schema         string                           `json:"schema"`
+		Commands       []localReuseCommand              `json:"commands"`
+		OutputCapBytes int                              `json:"output_cap_bytes"`
+		TimeoutSeconds int                              `json:"timeout_seconds"`
+		Isolation      *kukupolicy.CheckIsolationPolicy `json:"isolation,omitempty"`
+	}{"kuku.local-check-inputs.v1", commands, d.Qualification.Qualification.OutputCapBytes, 24 * 60 * 60, isolation})
 	if err != nil {
 		return key, nil, nil, err
 	}

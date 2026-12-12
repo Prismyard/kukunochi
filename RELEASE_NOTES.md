@@ -1,4 +1,4 @@
-# Kukunochi 0.1.0 Release Notes
+# Kukunochi 0.2.0 Release Notes
 
 This payload is exported from the exact source commit recorded in
 `SOURCE_MANIFEST.json`. It is a release-only projection of the portable
@@ -12,11 +12,125 @@ Source-owned installation adapters are excluded, and `*_test.go` test files
 are omitted from the exported source tree.
 
 Included commands: `init`, `check`, `land`, `bough`, `stones`, `qualify`,
-`rollback`, `branch`, `leaf`, `config`, `doctor`, `status`, `jj`, `git`, and
-`version`.
+`rollback`, `branch`, `leaf`, `config`, `shim`, `scan`, `verify-release`,
+`doctor`, `status`, `jj`, `git`, `version`, and `help`.
 
 No background services, implicit remote configuration, or automatic publication
 are included.
+
+## 0.2.0 Highlights
+
+Items planned after `0.1.0` arrive here under `0.2.0` or remain deferred
+(the published `0.1.0` tag is never re-cut). Summary of what ships in `kuku`
+for `0.2.0`:
+
+- **Pre-publish secret and leak checks (`kuku scan`):** A fixed set of five
+  switchable external scanner adapters (`kingfisher`, `betterleaks`, `titus`
+  with custom word templates, `gitleaks`, and external user-installed
+  `trufflehog` — never vendored) plus an opt-in built-in pattern scanner
+  (`builtin`, off by default), non-expert presets (`recommended`, `strict`,
+  `offline`), and `kuku scan --detect` / `--init-config`.
+  - **Secret-safe reports:** Zero characters of any detected secret are kept in
+    reports, stdout, or stderr (type, length class, and file/line location
+    only). Finding fingerprints use a per-report ephemeral random-key
+    HMAC-SHA256 (key never written to disk; not plain SHA-256), and failing
+    scanner stderr is reduced to exit code plus line and byte counts rather
+    than copied raw.
+  - **Defaults and limits:** `"human_review": true` is on by default and
+    toggleable off (`"human_review": false` or `--human-review=false`).
+    `"api_verify": false` is off by default; when off, `kuku` passes disable
+    flags to `kingfisher` (`--no-validate`) and `trufflehog`
+    (`--no-verification`), while `titus`, `gitleaks`, and `betterleaks` run
+    with their own defaults and operator-supplied `extra_args` pass through
+    unchanged. The `offline` preset refuses `"api_verify": true` in policy
+    config (it does not add a network sandbox). The five external adapters are
+    unit-tested against stub scripts in the source repository, not live
+    upstream scanner binaries.
+- **Opt-in Linux check isolation (`--isolation`, `[isolation]`):**
+  - `off` (default): runs as the invoking user (`isolation: none (same uid)`).
+  - `env`: clean environment plus kernel-sealed `memfd` execution for the
+    check's own executable and its direct `#!` interpreter; always uses the
+    host network; no namespaces or seccomp.
+  - `unshare`: `user`, `ipc`, and `uts` namespaces (plus `net` unless
+    `network=inherit`; `off` and `strict` take the same code path) plus sealed
+    `memfd` execution; no `pid`/`mnt` namespace and no seccomp.
+  - `bwrap`: `user`, `pid`, `ipc`, `uts`, and `mnt` namespaces, optional `net`
+    isolation, seccomp filtering, kernel read-only bind mounts when `ro_tree`
+    is set in config, and sealed `memfd` execution. Public installs verify
+    that `/usr/bin/bwrap` and its parent directories up to `/` are root-owned
+    and not group- or world-writable (`launcher=root-owned-nonwritable`), while
+    pinned mode verifies an exact SHA-256 (`launcher=pinned-sha256`).
+  - Sealed `memfd` execution closes the same-UID swap window only for the
+    check's own executable and direct `#!` interpreter in `env`, `unshare`, and
+    `bwrap` (not in `off`, and not for shared libraries, script arguments like
+    `sh check.sh`, sourced files, or child processes; `#!/usr/bin/env ...` is
+    refused with `INTERPRETER_UNPINNED`). `ro_tree` is off by default, is set
+    in config (not by CLI flag), and in `env`/`unshare` clears write bits
+    (which a same-UID check can restore). Exact green-reuse keys include the
+    chosen isolation settings, and a `kuku check` flag cannot weaken the committed
+    policy's isolation. If a requested boundary cannot be set up, `kuku check` refuses
+    rather than falling back; its `isolation:` line names the selected boundary
+    (`kuku land` prints no `isolation:` line). The `arm64` seccomp filter
+    bytecode is built and unit-checked on the build host and has not yet been
+    run on `arm64` hardware.
+- **Opt-in `PATH` shim (`kuku shim`) and direct-command guards:**
+  `kuku shim install`, `print-dir`, `status`, and `exec` intercept `jj` and
+  `git` inside configured projects while passing through cleanly outside them
+  (never editing shell startup files). On public profiles, the shim
+  allows everyday leaf commands (`jj describe`, `jj new`, `jj status`,
+  `jj diff`, `jj log`) so the README landing lines work literally, while
+  refusing protected-bookmark moves (`main`, `bough/*`), operation-log
+  rewrites, direct pushes, Git direct-ref mutations, chained relative `-C`
+  targets, and ambient `GIT_DIR`/`GIT_WORK_TREE` targeting a configured
+  project. Setting `direct_mode = "routed"` restricts the shim to the same
+  read-only forms enforced by explicit `kuku jj` and `kuku git`.
+- **Verified `kuku branch promote` scope admission:** `kuku branch promote`
+  checks primary-line Bough scope while holding the repository lock before
+  recording promotion intent, refusing with `BOUGH_SCOPE_UNVERIFIED` when a
+  live Bough owns touched paths or custody is held.
+- **Offline Ed25519 release verification (`kuku verify-release`):** Verifies
+  detached `SHA256SUMS.sig.json` (`kuku.release-signature.v1`, carrying
+  `format_version`, `suite_id`, and reserved `secondary_signatures` for a
+  future second signature verified together with Ed25519) and every file digest
+  listed in `SHA256SUMS`. Releases are **Ed25519-signed; post-quantum (ML-DSA)
+  hybrid planned**.
+  - **0.2.0 publisher signing key (`kuku.sig-suite.ed25519.v1`):**
+    - `key_id`: `fe0b369d651dd064`
+    - `public_key_hex`: `f5f464ce893ab1ea54fbb709104a97dce2eda770eeec41bb331eb13d6120da40`
+    - Cross-check this fingerprint against the separate out-of-band announcement
+      before trusting downloaded release artifacts.
+- **Provenance and scope honesty:** The `0.1.0` binaries were reproduced
+  byte-identical on two of the publisher's own hosts (cross-built for `arm64`);
+  no provenance level under any named standard is claimed until independent
+  repeated-build verification completes. Multi-machine Stones (`nats`),
+  multi-machine Boughs, and projected multi-line bookmark creation remain
+  outside the public export.
+
+## The Publisher's Own Tools (Not In The Export)
+
+`kuku-release` is the publisher's own release tool in the originating
+repository and is **not** shipped in the public export. Readers receive
+`kuku scan` (a pre-publish check) and `kuku verify-release`; the publisher's
+signing gate and packaging checks run inside `kuku-release`:
+
+- **`kuku-release scan` & fail-closed `kuku-release sign`:** Before signing
+  `SHA256SUMS`, `kuku-release sign` requires a verified `SCAN_REPORT.json` (or
+  `--scan-config`) and, when `"human_review": true`, an exact
+  `--review-ack <report_sha256>`. Opting out requires explicit
+  `--no-scan --reason "<text>"`, which records the reason inside the signed
+  `SHA256SUMS.sig.json` metadata.
+- **`kuku-release package`:** Checks compiled binaries via `debug/buildinfo`
+  for `-trimpath`, `CGO_ENABLED=0`, absence of embedded VCS stamps, and
+  baseline ISA (`GOAMD64=v1` / `GOARM64=v8.0` when present), and writes
+  `BUILDINFO.json` and `SHA256SUMS`.
+- **`kuku-release` export gate:** Checks `func init` and top-level package
+  variable initializers in exported Go files (outside three hash-pinned Linux
+  isolation/bootstrap files audited directly by SHA-256) and refuses
+  package-level shadowing of seven Go builtins (`byte`, `error`, `false`,
+  `make`, `new`, `nil`, `true`).
+- **`kuku-release notes`:** Builds neutral landing ledgers from durable
+  `*.terminal.json` receipts and fails loudly if any terminal receipt is
+  unreadable or malformed rather than silently omitting it.
 
 ## The Road
 
@@ -39,17 +153,20 @@ The guard's Go source has more than 500 commits, and it holds more than 3,700
 test functions in about 600 test files. The tests stay in the originating
 repository; [How to Verify](#how-to-verify) says what they establish for you.
 
-**Now.** 0.1.0 ships local protected-line landing with checked forward
-rollback, local Boughs, and explicit 1:1 submission to a designated bare-Git
-host (Stones A). [Known Limits](#known-limits) names the edges.
+**Now.** 0.2.0 ships local protected-line landing with checked forward
+rollback, local Boughs, explicit 1:1 submission to a designated bare-Git
+host (Stones A), opt-in Linux check isolation, opt-in `PATH` shims, pre-publish
+secret/leak checks (`kuku scan`), and offline Ed25519 release verification
+(`kuku verify-release`). [Known Limits](#known-limits) names the edges.
 
-**Next.** Planned for 0.1.x: multi-machine Stones in the four slices named
+**Next.** Planned beyond 0.2.0: multi-machine Stones in the four slices named
 under [Changed](#changed), multi-machine Boughs, projected multi-line bookmark
-creation, and an independent repeated-build provenance check.
+creation, post-quantum (ML-DSA) hybrid release signing, and an independent
+repeated-build provenance check.
 
 **Built, not enabled.** The next Guard generation, adaptive room capacity and
 guarded room closing exist in the maintainers' source and are switched off in
-0.1.0; [Changed](#changed) puts them in plain words.
+0.2.0; [Changed](#changed) puts them in plain words.
 
 ## Added
 
@@ -88,10 +205,9 @@ guarded room closing exist in the maintainers' source and are switched off in
 - **Stones trust root and custody document ([TRUST_ROOT.md](TRUST_ROOT.md)):**
   who may enroll a node, the key and identity roles, where keys and state live
   on disk, replacement and revocation, and the stated non-proofs. It ships as
-  a document: no `kuku` command in 0.1.0 enrolls a node or contacts a peer.
+  a document: no `kuku` command in 0.2.0 enrolls a node or contacts a peer.
   The peer-discovery code that landed beside it in the originating repository
-  is not part of this export; the multi-machine slices coming in 0.1.x use it
-  first.
+  is not part of this export; the deferred multi-machine slices use it first.
 - **Advice-only pre-check (`kuku check`):** evaluates committed trees against
   committed `.kuku/policy.json` (or bootstrap `--policy FILE@SHA256`) using the
   caller's `PATH`, defaulting to `@-` against `main` in initialized projects.
@@ -107,10 +223,14 @@ guarded room closing exist in the maintainers' source and are switched off in
   manages explicit neutral purpose groups promoted onto the primary line through
   `kuku land` (with `kuku branch reconcile` for recorded promotion outcomes),
   `kuku leaf` manages profile-bound workspace retirement (qualified on Linux),
-  and optional direct-command rails (`kuku jj`, `kuku git`, `--override REASON`)
-  default on with `init --jj-guards` and can be omitted via `--no-jj-guards`.
+  and direct-command rails (`kuku jj`, `kuku git`, `--override REASON`) plus
+  the opt-in `PATH` shim (`kuku shim`) default `jj_guards` on with `init` (and
+  can disable guard switches via `--no-jj-guards`; on public profiles, explicit
+  `kuku jj` and `kuku git` remain restricted to verified read-only forms
+  regardless of `--no-jj-guards`).
 - **Binary and payload metadata inspection:** `kuku version` reports the
-  version (`0.1.0`), optional link-time release channel (`buildChannel=release`)
+  version (`0.2.0` for packaged `0.2.0` builds; `0.1.0` default in unlinked
+  source builds), optional link-time release channel (`buildChannel=release`)
   and `publicSourceCommit` (decoupled from private originating commits), running
   binary SHA-256, and optional companion `<binary>.BUILDINFO.json` /
   `--buildinfo FILE@SHA256` verification status.
@@ -127,21 +247,21 @@ guarded room closing exist in the maintainers' source and are switched off in
   remain readable with their original hashes, and internal hash-bound
   `bifrost.*` receipt/contract identifiers stay stable rather than being
   silently rewritten or normalized.
-- **Scope boundaries for 0.1.0:** Local Boughs (`stones = off`) and explicit
+- **Scope boundaries for 0.2.0:** Local Boughs (`stones = off`) and explicit
   1:1 designated-host Stones A (`kuku stones submit`/`receive`) are included.
   Multi-machine Stones providers (`nats` canonical, `loom`, `auto`; `git`
   legacy), multi-machine Boughs, projected multi-line bookmark creation, remote
   check execution, signed installation adapters, and service activation are
   excluded or deferred outside this export.
-- **Coming in 0.1.x, not in 0.1.0:** multi-machine Stones arrives in four
+- **Deferred beyond 0.2.0:** multi-machine Stones arrives in four
   slices, named here so that nothing above is read as implying them: (1) the
   offline core (record codec, authority custody ledger and state machines);
   (2) transport over a tailnet, with device enrollment; (3) multi-line
   submission, two-parent Bough fold bundles and peer object fetch; (4) the
   composition of these with the guard, portable Bough formation adoption, and
-  an acceptance proof on two physical hosts. Until a slice ships, 0.1.0 does
+  an acceptance proof on two physical hosts. Until a slice ships, 0.2.0 does
   none of what it names.
-- **Built, not enabled in 0.1.0:** 0.1.0 ships the verified current Guard;
+- **Built, not enabled in 0.2.0:** 0.2.0 ships the verified current Guard;
   Guard3, dynamic capacity, and RoomClose are not enabled. In plain words: the
   next Guard generation (an install that lets independent landings proceed in
   parallel), a room capacity that adapts to the machine instead of a fixed
@@ -167,10 +287,15 @@ guarded room closing exist in the maintainers' source and are switched off in
 
 ## Security
 
-- **Execution trust boundary:** Checks run selected project code as the current
-  OS user without a sandbox. Use an external container or VM boundary for
-  untrusted inputs, read the [README](README.md) before initialization or
-  mutation, and inspect uncertain outcomes instead of retrying them.
+- **Execution trust boundary:** By default, checks run selected project code as
+  the current OS user without a sandbox (`isolation: none (same uid)`). On Linux,
+  opt-in `[isolation]` / `--isolation env|unshare|bwrap` adds per-mode
+  containment as detailed in [README](README.md#boundaries) (with `bwrap`
+  verifying a root-owned, non-writable `/usr/bin/bwrap` in public installs and
+  an exact SHA-256 in pinned mode; `arm64` seccomp bytecode is unit-checked on
+  the build host and not yet run on `arm64` hardware). Read [README](README.md)
+  before initialization or mutation, and inspect uncertain outcomes instead of
+  retrying them.
 - **Portable TOML privacy:** Arguments containing `=` stay local (`check_args_private = true`)
   and are omitted from `kuku.toml`, but free-form shell strings or paths are
   not exhaustively scanned—inspect exported `kuku.toml` files before sharing.
@@ -193,14 +318,16 @@ guarded room closing exist in the maintainers' source and are switched off in
   waits for it for up to two minutes before it refuses; the refusal reports
   that nothing was published, and the fold can be run again once the other
   process finishes.
-- `kuku branch promote` is refused in this release (`BOUGH_SCOPE_UNVERIFIED`,
-  exit `1`), although `kuku help` lists it. Land a group's commits with
-  `kuku land`.
+- `kuku branch promote` verifies primary-line Bough scope while holding the
+  repository lock before recording promotion intent; candidates that
+  touch a live Bough's owned scope or encounter held public Bough custody are
+  refused with `BOUGH_SCOPE_UNVERIFIED` (exit `1`) before any promotion intent
+  is written.
 - Stones A (`kuku stones`) requires one independently provisioned host OS
   account per `(repository, line)`, accepts linear fast-forward SHA-1
   candidates only, is supported only on a bare Git repository, and cannot
   carry 2-parent Bough fold commits. Multi-machine Stones joining and
-  synchronization (`nats`) are not shipped in v0.1.
+  synchronization (`nats`) are not shipped in 0.2.0.
 - Physical repository replacement or re-creation selects a fresh identity
   namespace. It does not migrate or resolve the old namespace's receipts or
   HOLDs. Inspect and retain the old custody before deliberately initializing a
@@ -246,10 +373,11 @@ guarded room closing exist in the maintainers' source and are switched off in
   per-user trust store.
 - Initialization requires a usable Git executable even when Jujutsu is already
   installed.
-- The publisher's export gate refuses an unreviewed `func init` in an exported
-  file. It does not refuse package-level variable initializers, which also
-  run before `main`. When you audit this source, read those initializers
-  yourself.
+- The publisher's export gate inspects `func init` and top-level package
+  variable initializers in exported Go files (outside three hash-pinned Linux
+  isolation/bootstrap files audited directly by SHA-256), refusing unreviewed
+  init-time calls and package-level shadowing of seven Go builtins (`byte`,
+  `error`, `false`, `make`, `new`, `nil`, `true`) before producing output.
 
 ## How to Verify
 
@@ -264,19 +392,19 @@ optional packaging checks and release-time acceptance runs:
    binding the originating source commit and file hashes to the exported source
    tree hashes. Every exported file matches its recorded digest in
    `SOURCE_MANIFEST.json`.
-3. **Binary checksums (`SHA256SUMS`):** Packaged releases include `SHA256SUMS`.
-   The 0.1.0 packages ship no `BUILDINFO.json` and no `<binary>.BUILDINFO.json`
-   companion, so `kuku version` prints the three `not present` lines named
-   below. Run `sha256sum -c SHA256SUMS`
+3. **Binary checksums (`SHA256SUMS`) and `BUILDINFO.json`:** Packaged releases
+   include `SHA256SUMS` (and `BUILDINFO.json` when packaged via
+   `kuku-release package`; the earlier `0.1.0` packages shipped no
+   `BUILDINFO.json` companion). Run `sha256sum -c SHA256SUMS`
    inside the extracted payload to verify the listed binaries (an enclosing
    archive itself requires its own separately supplied digest). After
-   installing, `kuku version` prints `kuku 0.1.0`, `public-source <commit>`
-   (for release binaries built with `-X main.buildChannel=release` and
-   `-X main.publicSourceCommit=<tag-commit>`), `binary-sha256` (matching
-   `SHA256SUMS`), and `BUILDINFO` consistency (or three expected `not present`
-   lines when no companion `<binary>.BUILDINFO.json` sits beside it; in a
-   folder writable by group or others the first reads
-   `buildinfo unavailable (...)` instead); it exits `0`.
+   installing, `kuku version` prints `kuku 0.2.0` (for packaged `0.2.0`
+   release binaries built with `-X main.version=0.2.0 -X main.buildChannel=release`
+   and `-X main.publicSourceCommit=<tag-commit>`), `public-source <commit>`,
+   `binary-sha256` (matching `SHA256SUMS`), and companion `BUILDINFO`
+   verification status (`not present` when no companion
+   `<binary>.BUILDINFO.json` sits beside it, or `buildinfo unavailable (...)`
+   in a folder writable by group or others); it exits `0`.
 4. **Reproducible double-build comparison (optional `--compare`):**
    `kuku-release package`, the publisher's packaging tool, is not part of this
    export and does not compile binaries itself; when a caller
@@ -285,9 +413,9 @@ optional packaging checks and release-time acceptance runs:
    [Install](README.md#install) for the exact offline build recipe.
    Cross-compilation and byte comparison establish build reproducibility, not
    publisher identity or target hardware runtime acceptance.
-   The 0.1.0 binaries rest on the pre-export test qualification above and on
-   this reproducible-build recipe. An independent repeated-build provenance
-   check has not been completed for 0.1.0; it is planned for 0.1.x.
+   The `0.1.0` binaries were reproduced byte-identical on two of the publisher's
+   own hosts (cross-built for `arm64`). An independent repeated-build provenance
+   check has not yet been completed and remains planned beyond 0.2.0.
 5. **Runtime acceptance walkthroughs (`amd64` and `arm64`):** The
    [Explicit Setup And Acceptance](README.md#explicit-setup-and-acceptance)
    procedure exercises `kuku init`, `kuku check`, `kuku land`, stale
@@ -295,7 +423,14 @@ optional packaging checks and release-time acceptance runs:
    environment without mutating dirty working-copy files. Do not infer
    completed `amd64` or `arm64` fresh-hand walks from a source export alone;
    confirm the current release's runtime walk records separately.
-6. **Publisher signature and disclosure:** A SHA-256 checksum verifies byte
-   consistency with the payload, not publisher identity (`checksum != signature`),
-   unless a separate publisher signature accompanies the release tag. See
-   [SECURITY.md](SECURITY.md) before evaluating untrusted repositories.
+6. **Publisher release signature and disclosure:** A plain SHA-256 checksum
+   verifies byte consistency with the payload, not publisher identity
+   (`checksum != release signature`). Releases are **Ed25519-signed;
+   post-quantum (ML-DSA) hybrid planned**. The `0.2.0` publisher signing key is
+   `key_id` `fe0b369d651dd064` (`suite_id` `kuku.sig-suite.ed25519.v1`,
+   `public_key_hex` `f5f464ce893ab1ea54fbb709104a97dce2eda770eeec41bb331eb13d6120da40`).
+   Cross-check this public key against the separate out-of-band location named
+   in the release announcement and verify both the detached
+   `SHA256SUMS.sig.json` signature and every file checksum offline with
+   `kuku verify-release --dir . --pubkey f5f464ce893ab1ea54fbb709104a97dce2eda770eeec41bb331eb13d6120da40 --tag v0.2.0`.
+   See [SECURITY.md](SECURITY.md) before evaluating untrusted repositories.

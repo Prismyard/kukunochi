@@ -77,6 +77,8 @@ func extractRunnerArchive(ctx context.Context, input io.Reader, r *os.Root, m Ma
 	t := tar.NewReader(input)
 	type link struct{ name, target string }
 	links := []link{}
+	madeDirs := map[string]bool{".": true}
+	var copyBuf [32 << 10]byte
 	for _, row := range m.Entries {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -100,8 +102,14 @@ func extractRunnerArchive(ctx context.Context, input io.Reader, r *os.Root, m Ma
 				return fmt.Errorf("%w: unsupported archive extension", ErrBundle)
 			}
 		}
-		if err := r.MkdirAll(path.Dir(row.Path), 0755); err != nil {
-			return err
+		dir := path.Dir(row.Path)
+		if !madeDirs[dir] {
+			if err := r.MkdirAll(dir, 0755); err != nil {
+				return err
+			}
+			for d := dir; d != "." && !madeDirs[d]; d = path.Dir(d) {
+				madeDirs[d] = true
+			}
 		}
 		sum := sha256.New()
 		if row.Mode == "120000" {
@@ -109,7 +117,7 @@ func extractRunnerArchive(ctx context.Context, input io.Reader, r *os.Root, m Ma
 				return fmt.Errorf("%w: oversized symlink", ErrBundle)
 			}
 			var payload bytes.Buffer
-			if _, err := io.Copy(io.MultiWriter(sum, &payload), t); err != nil {
+			if _, err := io.CopyBuffer(io.MultiWriter(sum, &payload), t, copyBuf[:]); err != nil {
 				return err
 			}
 			if !safeLink(row.Path, payload.String()) {
@@ -121,7 +129,7 @@ func extractRunnerArchive(ctx context.Context, input io.Reader, r *os.Root, m Ma
 			if err != nil {
 				return err
 			}
-			n, copyErr := io.Copy(io.MultiWriter(sum, file), t)
+			n, copyErr := io.CopyBuffer(io.MultiWriter(sum, file), t, copyBuf[:])
 			chmodErr := file.Chmod(os.FileMode(mode))
 			closeErr := file.Close()
 			if copyErr != nil || n != row.Bytes || chmodErr != nil || closeErr != nil {

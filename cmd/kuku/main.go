@@ -14,11 +14,12 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/helpers"
 	"github.com/prismyard/kukunochi/internal/kukucheck"
+	"github.com/prismyard/kukunochi/internal/kukupolicy"
 )
 
 const usage = `Usage:
-  kuku init [--repo DIR] [--home DIR] [--jj FILE] [--check COMMAND | --check-tool FILE [--check-arg ARG ...]] [--green-reuse | --no-green-reuse] [--jj-guards | --no-jj-guards] [--git FILE] [--json]
-  kuku check [--git-dir DIR] [--commit COMMIT] [--base BASE] [--policy FILE@SHA256] [--json]
+  kuku init [--repo DIR] [--home DIR] [--jj FILE] [--check COMMAND | --check-tool FILE [--check-arg ARG ...]] [--green-reuse | --no-green-reuse] [--jj-guards | --no-jj-guards] [--direct-mode routed|shim] [--isolation off|env|unshare|bwrap] [--git FILE] [--json]
+  kuku check [--git-dir DIR] [--commit COMMIT] [--base BASE] [--policy FILE@SHA256] [--isolation off|env|unshare|bwrap] [--json]
   kuku check --bough NAME [--commit COMMIT] [--base TIP] [--profile PROFILE] [--json]
   kuku land [COMMIT_OR_JJ_NAME] --bough NAME --expected FULL_BOUGH_HEAD [--profile PROFILE] [--json]
   kuku bough wall new NAME --scope PATH [--scope PATH ...] --check CHECK_SET [--check CHECK_SET ...] --output FILE [--profile PROFILE] [--json]
@@ -41,11 +42,17 @@ const usage = `Usage:
   kuku doctor --profile FILE@SHA256 [--json]
   kuku status --profile FILE@SHA256 [--json]
   kuku version [--json] [--buildinfo FILE@SHA256]
+  kuku verify-release --dir DIR --pubkey HEX_OR_FILE [--tag TAG] [--json]
+  kuku scan [--dir DIR] [--config FILE] [--preset recommended|strict|offline] [--scanners LIST] [--detect] [--init-config FILE] [--human-review=true|false] [--api-verify] [--out FILE] [--json]
   kuku help [COMMAND]
 
 Advanced:
   kuku jj [--profile FILE@SHA256] [--override REASON] -- ARGV
   kuku git [--profile FILE@SHA256] [--override REASON] -- ARGV
+  kuku shim install [--dir DIR] [--json]
+  kuku shim print-dir [--dir DIR]
+  kuku shim status [--dir DIR] [--json]
+  kuku shim exec (jj|git) -- ARGV
   kuku branch create NAME --profile FILE@SHA256 --purpose TEXT [--json]
   kuku branch collect NAME --profile FILE@SHA256 [--json] COMMIT [COMMIT ...]
   kuku branch show NAME --profile FILE@SHA256 [--json]
@@ -83,7 +90,7 @@ func helpText() string {
 func main() {
 	ctx, stop := commandContext()
 	defer stop()
-	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(runInvocation(ctx, os.Args[0], os.Args[1:], os.Stdout, os.Stderr))
 }
 
 func commandContext() (context.Context, context.CancelFunc) {
@@ -110,6 +117,9 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if len(args) > 0 && (args[0] == "jj" || args[0] == "git") {
 		return runDirectCommand(ctx, args, out, stderr)
 	}
+	if len(args) > 0 && args[0] == "shim" {
+		return runShim(ctx, args[1:], out, stderr)
+	}
 	if len(args) > 0 && (args[0] == "branch" || args[0] == "leaf") {
 		return runWorkCommand(ctx, args, out, stderr)
 	}
@@ -131,6 +141,12 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "version" {
 		return runVersion(args[1:], out, stderr)
 	}
+	if len(args) > 0 && args[0] == "verify-release" {
+		return runVerifyRelease(args[1:], out, stderr)
+	}
+	if len(args) > 0 && args[0] == "scan" {
+		return runScan(ctx, args[1:], out, stderr)
+	}
 	if args[0] != "check" {
 		return usageRefusal(stderr, "unknown command: "+args[0], "run kuku help and use a documented command")
 	}
@@ -141,6 +157,7 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	commit := fs.String("commit", "", "full candidate commit ID")
 	base := fs.String("base", "", "full base commit ID")
 	policy := fs.String("policy", "", "bootstrap policy FILE@SHA256")
+	isolationFlag := fs.String("isolation", "", "check isolation boundary: off, env, unshare, or bwrap")
 	asJSON := fs.Bool("json", false, "JSON advice report")
 	if err := fs.Parse(args[1:]); err != nil {
 		if err == flag.ErrHelp {
@@ -175,7 +192,14 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 		*gitDir, *commit, *base = inferredDir, inferredCommit, inferredBase
 		usedProjectInference = true
 	}
-	report := kukucheck.Run(ctx, kukucheck.Request{GitDir: *gitDir, Commit: *commit, Base: *base, Policy: *policy, PATH: os.Getenv("PATH")})
+	var checkIso *kukupolicy.CheckIsolationPolicy
+	if *isolationFlag != "" {
+		checkIso = &kukupolicy.CheckIsolationPolicy{Mode: *isolationFlag}
+		if err := checkIso.Validate(true); err != nil {
+			return usageRefusal(stderr, err.Error(), "pass --isolation off, env, unshare, or bwrap")
+		}
+	}
+	report := kukucheck.Run(ctx, kukucheck.Request{GitDir: *gitDir, Commit: *commit, Base: *base, Policy: *policy, PATH: os.Getenv("PATH"), Isolation: checkIso})
 	if usedProjectInference && report.Code == "POLICY_ON_LINE" && report.Message == "the base has no committed policy" {
 		report.Fix = "kuku land uses your kuku.toml checks; for kuku check, commit .kuku/policy.json on the base (see README), or pass --policy FILE@SHA256 for bootstrap"
 		for i := range report.Issues {

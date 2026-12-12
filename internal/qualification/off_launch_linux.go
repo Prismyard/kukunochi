@@ -22,6 +22,7 @@ import (
 	"unsafe"
 
 	"github.com/prismyard/kukunochi/internal/helpers"
+	"github.com/prismyard/kukunochi/internal/kukupolicy"
 )
 
 const offLauncherPath = "/usr/bin/bwrap"
@@ -29,7 +30,54 @@ const offLauncherSHA256 = "33516b9cd1fa6432307ad71f23765fa30604b0a8d769dac0d2ba0
 const offBootstrapMarker = "kuku-internal-off-fd-bootstrap-v1"
 
 func offSupportedPlatform(goos, goarch string) bool {
-	return goos == "linux" && goarch == "amd64"
+	return goos == "linux" && (goarch == "amd64" || goarch == "arm64")
+}
+
+type isoArchSpec struct {
+	auditArch  uint32
+	memfdNr    uintptr
+	ppollNr    uintptr
+	cloneNr    uint32
+	checkX32   bool
+	netBlocked []uint32
+	sysBlocked []uint32
+}
+
+func isoArchABI(goarch string) (isoArchSpec, bool) {
+	switch goarch {
+	case "amd64":
+		return isoArchSpec{
+			auditArch:  0xc000003e,
+			memfdNr:    319,
+			ppollNr:    271,
+			cloneNr:    56,
+			checkX32:   true,
+			netBlocked: []uint32{41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 288, 299, 307},
+			sysBlocked: []uint32{
+				425, 426, 427,
+				101, 310, 311, 438,
+				155, 165, 166, 272, 308, 428, 429, 430, 431, 432, 433, 442,
+				248, 249, 250, 298, 303, 304, 321, 323,
+			},
+		}, true
+	case "arm64":
+		return isoArchSpec{
+			auditArch:  0xc00000b7,
+			memfdNr:    279,
+			ppollNr:    73,
+			cloneNr:    220,
+			checkX32:   false,
+			netBlocked: []uint32{198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 242, 243, 269},
+			sysBlocked: []uint32{
+				425, 426, 427,
+				117, 270, 271, 438,
+				41, 40, 39, 97, 268, 428, 429, 430, 431, 432, 433, 442,
+				217, 218, 219, 241, 264, 265, 280, 282,
+			},
+		}, true
+	default:
+		return isoArchSpec{}, false
+	}
 }
 
 func init() {
@@ -654,13 +702,18 @@ func offWaitPidfd(fd int, timeout time.Duration) error {
 		events  int16
 		revents int16
 	}{fd: int32(fd), events: 1}
+	abi, _ := isoArchABI(runtime.GOARCH)
 	until := time.Now().Add(timeout)
 	for {
 		remaining := time.Until(until)
 		if remaining <= 0 {
 			return errors.New("OFF namespace init did not terminate")
 		}
-		n, _, errno := syscall.Syscall(7, uintptr(unsafe.Pointer(&poll)), 1, uintptr(max(1, remaining.Milliseconds())))
+		if remaining < time.Millisecond {
+			remaining = time.Millisecond
+		}
+		ts := syscall.NsecToTimespec(remaining.Nanoseconds())
+		n, _, errno := syscall.Syscall6(abi.ppollNr, uintptr(unsafe.Pointer(&poll)), 1, uintptr(unsafe.Pointer(&ts)), 0, 0, 0)
 		if errno == syscall.EINTR {
 			continue
 		}
@@ -678,13 +731,21 @@ func offFilterFile() (*os.File, error) {
 	if !offSupportedPlatform(runtime.GOOS, runtime.GOARCH) {
 		return nil, errors.New("unsupported OFF filter ABI")
 	}
+	return isoFilterMemfd(offFilter())
+}
+
+func isoFilterMemfd(bytecode []byte) (*os.File, error) {
+	if !offSupportedPlatform(runtime.GOOS, runtime.GOARCH) {
+		return nil, errors.New("unsupported OFF filter ABI")
+	}
+	abi, _ := isoArchABI(runtime.GOARCH)
 	name, _ := syscall.BytePtrFromString("kuku-off-seccomp")
-	fd, _, errno := syscall.Syscall(319, uintptr(unsafe.Pointer(name)), 3, 0)
+	fd, _, errno := syscall.Syscall(abi.memfdNr, uintptr(unsafe.Pointer(name)), 3, 0)
 	if errno != 0 {
 		return nil, errno
 	}
 	f := os.NewFile(fd, "kuku-off-seccomp")
-	if _, err := f.Write(offFilter()); err != nil {
+	if _, err := f.Write(bytecode); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
@@ -797,8 +858,9 @@ func offSealedExecutable(path, wantSHA string) (*offSealedTool, error) {
 	if head[0] == '#' && head[1] == '!' {
 		return nil, nil
 	}
+	abi, _ := isoArchABI(runtime.GOARCH)
 	name, _ := syscall.BytePtrFromString("kuku-off-tool")
-	fd, _, errno := syscall.Syscall(319, uintptr(unsafe.Pointer(name)), 3, 0)
+	fd, _, errno := syscall.Syscall(abi.memfdNr, uintptr(unsafe.Pointer(name)), 3, 0)
 	if errno != 0 {
 		return nil, errno
 	}
@@ -855,32 +917,467 @@ func offSealedExecutable(path, wantSHA string) (*offSealedTool, error) {
 }
 
 func offFilter() []byte {
+	raw, err := isoFilterForArch(runtime.GOARCH, true)
+	if err != nil {
+		panic(fmt.Sprintf("fixed OFF filter: %v", err))
+	}
+	return raw
+}
+
+func isoFilterForArch(goarch string, blockNetwork bool) ([]byte, error) {
+	abi, ok := isoArchABI(goarch)
+	if !ok {
+		return nil, fmt.Errorf("unsupported seccomp architecture: %s", goarch)
+	}
 
 	program := []syscall.SockFilter{
-		{Code: 0x20, K: 4}, {Code: 0x15, Jt: 1, K: 0xc000003e}, {Code: 0x06, K: 0x80000000},
-		{Code: 0x20}, {Code: 0x45, Jf: 1, K: 0x40000000}, {Code: 0x06, K: 0x80000000},
+		{Code: 0x20, K: 4}, {Code: 0x15, Jt: 1, K: abi.auditArch}, {Code: 0x06, K: 0x80000000},
+		{Code: 0x20},
 	}
-	for _, nr := range []uint32{
-		41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 288, 299, 307,
-		425, 426, 427,
-		101, 310, 311, 438,
-		155, 165, 166, 272, 308, 428, 429, 430, 431, 432, 433, 442,
-		248, 249, 250, 298, 303, 304, 321, 323,
-	} {
+	if abi.checkX32 {
+		program = append(program,
+			syscall.SockFilter{Code: 0x45, Jf: 1, K: 0x40000000},
+			syscall.SockFilter{Code: 0x06, K: 0x80000000},
+		)
+	}
+	if blockNetwork {
+		for _, nr := range abi.netBlocked {
+			program = append(program, syscall.SockFilter{Code: 0x15, Jf: 1, K: nr}, syscall.SockFilter{Code: 0x06, K: 0x50000 | uint32(syscall.EPERM)})
+		}
+	}
+	for _, nr := range abi.sysBlocked {
 		program = append(program, syscall.SockFilter{Code: 0x15, Jf: 1, K: nr}, syscall.SockFilter{Code: 0x06, K: 0x50000 | uint32(syscall.EPERM)})
 	}
 
 	program = append(program,
 		syscall.SockFilter{Code: 0x15, Jf: 1, K: 435}, syscall.SockFilter{Code: 0x06, K: 0x50000 | uint32(syscall.ENOSYS)},
-		syscall.SockFilter{Code: 0x15, Jf: 3, K: 56}, syscall.SockFilter{Code: 0x20, K: 16},
+		syscall.SockFilter{Code: 0x15, Jf: 3, K: abi.cloneNr}, syscall.SockFilter{Code: 0x20, K: 16},
 		syscall.SockFilter{Code: 0x45, Jf: 1, K: 0x7e020000}, syscall.SockFilter{Code: 0x06, K: 0x50000 | uint32(syscall.EPERM)},
 		syscall.SockFilter{Code: 0x06, K: 0x7fff0000},
 	)
 	var raw bytes.Buffer
 	if err := binary.Write(&raw, binary.LittleEndian, program); err != nil {
-		panic(fmt.Sprintf("fixed OFF filter: %v", err))
+		return nil, err
 	}
-	return raw.Bytes()
+	return raw.Bytes(), nil
+}
+
+func isoSealFile(path, wantSHA string) (*offSealedTool, []byte, string, error) {
+	if !offSupportedPlatform(runtime.GOOS, runtime.GOARCH) {
+		return nil, nil, "", errors.Join(ErrCheckIsolationUnavailable, errors.New("unsupported Linux sealed-exec ABI"))
+	}
+	if !advicePath(path) || (wantSHA != "" && !runnerHex(wantSHA, 64)) {
+		return nil, nil, "TOOL_UNAVAILABLE", errors.New("invalid sealed tool identity")
+	}
+	src, err := os.OpenFile(path, os.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, "TOOL_UNAVAILABLE", err
+	}
+	defer src.Close()
+	before, err := src.Stat()
+	if err != nil || !before.Mode().IsRegular() || before.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 || before.Mode().Perm()&0111 == 0 || before.Size() < 2 || before.Size() > 256<<20 {
+		return nil, nil, "TOOL_UNAVAILABLE", errors.New("unsafe sealed tool source")
+	}
+	abi, _ := isoArchABI(runtime.GOARCH)
+	name, _ := syscall.BytePtrFromString("kuku-iso-tool")
+	fd, _, errno := syscall.Syscall(abi.memfdNr, uintptr(unsafe.Pointer(name)), 3, 0)
+	if errno != 0 {
+		return nil, nil, "", errors.Join(ErrCheckIsolationUnavailable, errno)
+	}
+	mem := os.NewFile(fd, "kuku-iso-tool")
+	defer func() {
+		if mem != nil {
+			_ = mem.Close()
+		}
+	}()
+	h := sha256.New()
+	var head bytes.Buffer
+	buf := make([]byte, 128<<10)
+	var total int64
+	for {
+		n, readErr := src.Read(buf)
+		if n > 0 {
+			chunk := buf[:n]
+			total += int64(n)
+			if total > 256<<20 {
+				return nil, nil, "TOOL_UNAVAILABLE", errors.New("tool exceeds size bound")
+			}
+			if head.Len() < 4097 {
+				need := 4097 - head.Len()
+				if len(chunk) < need {
+					need = len(chunk)
+				}
+				_, _ = head.Write(chunk[:need])
+			}
+			_, _ = h.Write(chunk)
+			if _, werr := mem.Write(chunk); werr != nil {
+				return nil, nil, "TOOL_UNAVAILABLE", werr
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return nil, nil, "TOOL_UNAVAILABLE", readErr
+		}
+	}
+	after, statErr := src.Stat()
+	named, namedErr := os.Lstat(path)
+	if statErr != nil || namedErr != nil || total != before.Size() || !os.SameFile(before, named) || after.Size() != before.Size() || after.Mode() != before.Mode() || !after.ModTime().Equal(before.ModTime()) {
+		return nil, nil, "TOOL_CHANGED", errors.New("tool source changed while sealing")
+	}
+	gotSHA := hex.EncodeToString(h.Sum(nil))
+	if wantSHA != "" && gotSHA != wantSHA {
+		return nil, nil, "TOOL_PIN_MISMATCH", errors.New("tool SHA-256 differs from pin")
+	}
+	if err := mem.Chmod(0555); err != nil {
+		return nil, nil, "", errors.Join(ErrCheckIsolationUnavailable, err)
+	}
+	if _, err := mem.Seek(0, 0); err != nil {
+		return nil, nil, "", errors.Join(ErrCheckIsolationUnavailable, err)
+	}
+	_, _, errno = syscall.Syscall(syscall.SYS_FCNTL, fd, 1033, 15)
+	if errno != 0 {
+		return nil, nil, "", errors.Join(ErrCheckIsolationUnavailable, errno)
+	}
+	ro, err := os.OpenFile("/proc/self/fd/"+strconv.Itoa(int(fd)), os.O_RDONLY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, "", errors.Join(ErrCheckIsolationUnavailable, err)
+	}
+	if err := mem.Close(); err != nil {
+		_ = ro.Close()
+		return nil, nil, "", errors.Join(ErrCheckIsolationUnavailable, err)
+	}
+	mem = nil
+	if err := offVerifySealedToolFD(ro.Fd()); err != nil {
+		_ = ro.Close()
+		return nil, nil, "", errors.Join(ErrCheckIsolationUnavailable, err)
+	}
+	return &offSealedTool{path: path, sha256: gotSHA, file: ro}, head.Bytes(), "", nil
+}
+
+func isoSealCommand(argv []string, wantSHA string, baseFD int) (*sealedExec, string, error) {
+	primary, head, code, err := isoSealFile(argv[0], wantSHA)
+	if err != nil {
+		return nil, code, err
+	}
+	if len(head) >= 2 && head[0] == '#' && head[1] == '!' {
+		interpPath, interpFields, shebangCode := parseShebangFromBytes(head)
+		if shebangCode != "" {
+			primary.close()
+			return nil, shebangCode, errors.New("invalid script shebang")
+		}
+		resolvedInterp, evalErr := filepath.EvalSymlinks(interpPath)
+		if evalErr != nil || !advicePath(resolvedInterp) {
+			primary.close()
+			return nil, "INTERPRETER_UNAVAILABLE", errors.New("script interpreter path unavailable")
+		}
+		interp, interpHead, interpCode, interpErr := isoSealFile(resolvedInterp, "")
+		if interpErr != nil {
+			primary.close()
+			if interpCode == "TOOL_UNAVAILABLE" {
+				interpCode = "INTERPRETER_UNAVAILABLE"
+			}
+			return nil, interpCode, interpErr
+		}
+		if len(interpHead) >= 2 && interpHead[0] == '#' && interpHead[1] == '!' {
+			interp.close()
+			primary.close()
+			return nil, "INTERPRETER_INVALID", errors.New("nested shebang interpreter refused")
+		}
+		execArgv := append([]string{resolvedInterp}, interpFields[1:]...)
+		execArgv = append(execArgv, "/proc/self/fd/"+strconv.Itoa(baseFD+1))
+		execArgv = append(execArgv, argv[1:]...)
+		return &sealedExec{
+			execPath:   "/proc/self/fd/" + strconv.Itoa(baseFD),
+			execArgv:   execArgv,
+			extraFiles: []*os.File{interp.file, primary.file},
+			toolSHA:    primary.sha256,
+			interpPath: resolvedInterp,
+			interpSHA:  interp.sha256,
+			owned:      []*offSealedTool{interp, primary},
+		}, "", nil
+	}
+	return &sealedExec{
+		execPath:   "/proc/self/fd/" + strconv.Itoa(baseFD),
+		execArgv:   append([]string{}, argv...),
+		extraFiles: []*os.File{primary.file},
+		toolSHA:    primary.sha256,
+		owned:      []*offSealedTool{primary},
+	}, "", nil
+}
+
+func isoConfigureCleanProcessGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+}
+
+func isoConfigureUnshare(cmd *exec.Cmd, network string) error {
+	if !offSupportedPlatform(runtime.GOOS, runtime.GOARCH) {
+		return errors.New("unshare isolation requires Linux amd64 or arm64")
+	}
+	flags := uintptr(syscall.CLONE_NEWUSER | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS)
+	if network != kukupolicy.NetworkInherit {
+		flags |= syscall.CLONE_NEWNET
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Setpgid:                    true,
+		Cloneflags:                 flags,
+		UidMappings:                []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+		GidMappings:                []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
+		GidMappingsEnableSetgroups: false,
+	}
+	return nil
+}
+
+func isoWildBwrapFile(path string) (*os.File, string, error) {
+	if !advicePath(path) {
+		return nil, "", errors.New("invalid wild bwrap launcher path")
+	}
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		info, err := os.Lstat(dir)
+		if err != nil || !offSystemOwned(info, true) {
+			return nil, "", errors.New("unsafe wild bwrap launcher directory")
+		}
+		if dir == "/" {
+			break
+		}
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, "", err
+	}
+	info, err := f.Stat()
+	if err != nil || !offSystemOwned(info, false) || info.Size() < 4 || info.Size() > 4<<20 || info.Mode().Perm()&0111 == 0 {
+		_ = f.Close()
+		return nil, "", errors.New("unsafe wild bwrap launcher file (must be root-owned, non-group/world-writable regular executable)")
+	}
+	h := sha256.New()
+	_, err = io.Copy(h, io.LimitReader(f, (4<<20)+1))
+	after, statErr := f.Stat()
+	named, namedErr := os.Lstat(path)
+	if err != nil || statErr != nil || namedErr != nil || !os.SameFile(info, after) || !os.SameFile(info, named) || info.Size() != after.Size() || info.ModTime() != after.ModTime() {
+		_ = f.Close()
+		return nil, "", errors.New("wild bwrap launcher drifted while inspecting")
+	}
+	return f, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func isoRunBwrap(parent context.Context, policy kukupolicy.CheckIsolationPolicy, check AdviceCheck, limits AdviceLimits) (AdviceResult, error) {
+	if !offSupportedPlatform(runtime.GOOS, runtime.GOARCH) {
+		return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, errors.New("bwrap isolation requires Linux amd64 or arm64"))
+	}
+	var (
+		launcherPath string
+		launcherSHA  string
+		launcher     *os.File
+		err          error
+	)
+	if policy.LauncherPath != "" {
+		launcherPath, launcherSHA = policy.LauncherPath, policy.LauncherSHA256
+		launcher, err = offLauncherFile(launcherPath, launcherSHA)
+	} else if policy.EffectiveLauncherVerification() == kukupolicy.LauncherVerifyPinned {
+		launcherPath, launcherSHA = offLauncherPath, offLauncherSHA256
+		launcher, err = offLauncherFile(launcherPath, launcherSHA)
+	} else {
+		launcherPath = offLauncherPath
+		launcher, launcherSHA, err = isoWildBwrapFile(launcherPath)
+	}
+	if err != nil {
+		return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, err)
+	}
+	defer launcher.Close()
+
+	started := time.Now()
+	result := AdviceResult{
+		ID:     check.ID,
+		Argv:   append([]string{}, check.Argv...),
+		Env:    append([]string{}, check.Env...),
+		Dir:    check.Dir,
+		SHA256: check.SHA256,
+		RC:     255,
+		Output: []byte{},
+		Code:   "CHECK_INVALID",
+	}
+	defer func() {
+		h := sha256.Sum256(result.Output)
+		result.OutputSHA256 = hex.EncodeToString(h[:])
+		result.DurationMillis = time.Since(started).Milliseconds()
+	}()
+
+	if parent.Err() != nil {
+		result.Code = "CHECK_CANCELLED"
+		return result, nil
+	}
+	if !adviceText(check.ID, 128) || len(check.Argv) < 1 || len(check.Argv) > 256 || !advicePath(check.Argv[0]) || !runnerHex(check.SHA256, 64) {
+		return result, nil
+	}
+	if !adviceEnvironment(check.Env) {
+		result.Code = "ENVIRONMENT_INVALID"
+		return result, nil
+	}
+	directory, err := adviceDirectory(check.Dir)
+	if err != nil {
+		result.Code = "DIRECTORY_INVALID"
+		return result, nil
+	}
+	if err := offPrivateDirectory(check.Dir); err != nil {
+		return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, err)
+	}
+
+	blockNet := policy.Network != kukupolicy.NetworkInherit
+	bytecode, err := isoFilterForArch(runtime.GOARCH, blockNet)
+	if err != nil {
+		return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, err)
+	}
+	filterFile, err := isoFilterMemfd(bytecode)
+	if err != nil {
+		return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, err)
+	}
+	defer filterFile.Close()
+
+	statusR, statusW, err := os.Pipe()
+	if err != nil {
+		return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, err)
+	}
+	defer statusR.Close()
+	defer statusW.Close()
+
+	sealed, code, sealErr := isoSealCommand(check.Argv, check.SHA256, 5)
+	if sealErr != nil {
+		if errors.Is(sealErr, ErrCheckIsolationUnavailable) {
+			return AdviceResult{}, sealErr
+		}
+		if code != "" {
+			result.Code = code
+			return result, nil
+		}
+		result.Code = "TOOL_UNAVAILABLE"
+		return result, nil
+	}
+	defer sealed.close()
+
+	result.SHA256 = sealed.toolSHA
+	result.ExecutedArgv = append([]string{}, sealed.execArgv...)
+	result.InterpreterPath = sealed.interpPath
+	result.InterpreterSHA256 = sealed.interpSHA
+
+	args := []string{
+		"--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+		"--disable-userns", "--assert-userns-disabled", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
+	}
+	if blockNet {
+		args = append(args, "--unshare-net")
+	}
+	args = append(args,
+		"--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin",
+		"--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
+		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+	)
+	if policy.ROTree {
+		args = append(args, "--ro-bind", check.Dir, check.Dir)
+	} else {
+		args = append(args, "--bind", check.Dir, check.Dir)
+	}
+
+	mounted := map[string]bool{check.Dir: true, "/tmp": true}
+	for _, row := range check.Env {
+		k, v, ok := strings.Cut(row, "=")
+		if !ok || (k != "HOME" && k != "TMPDIR") || !advicePath(v) || mounted[v] {
+			continue
+		}
+		if offPrivateDirectory(v) == nil {
+			if info, statErr := os.Stat(v); statErr == nil && info.IsDir() {
+				args = append(args, "--bind", v, v)
+				mounted[v] = true
+			}
+		}
+	}
+	for _, ro := range policy.ExtraROPaths {
+		if mounted[ro] {
+			continue
+		}
+		if _, statErr := os.Stat(ro); statErr != nil {
+			return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, statErr)
+		}
+		args = append(args, "--ro-bind", ro, ro)
+		mounted[ro] = true
+	}
+	args = append(args, "--chdir", check.Dir, "--clearenv")
+	for _, row := range check.Env {
+		key, value, _ := strings.Cut(row, "=")
+		args = append(args, "--setenv", key, value)
+	}
+	args = append(args, "--seccomp", "3", "--json-status-fd", "4", "--argv0", sealed.execArgv[0], "--", sealed.execPath)
+	args = append(args, sealed.execArgv[1:]...)
+
+	deadline, stopDeadline := context.WithTimeout(parent, limits.Timeout)
+	defer stopDeadline()
+	ctx, cancel := context.WithCancelCause(deadline)
+	defer cancel(nil)
+	output := &adviceOutput{limit: limits.OutputBytes, cancel: cancel}
+
+	extraFiles := make([]*os.File, 0, 2+len(sealed.extraFiles))
+	extraFiles = append(extraFiles, filterFile, statusW)
+	extraFiles = append(extraFiles, sealed.extraFiles...)
+
+	cmd := exec.CommandContext(ctx, launcherPath, args...)
+	cmd.Dir = "/"
+	cmd.Env = []string{}
+	cmd.ExtraFiles = extraFiles
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = adviceWaitDelay
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return adviceKillGroup(cmd.Process.Pid)
+	}
+
+	waitErr, captureErr, cleanupErr := adviceExecute(cmd, output)
+	_ = statusW.Close()
+	statusRaw, _ := io.ReadAll(io.LimitReader(statusR, 8192))
+	sandboxStarted := false
+	if len(statusRaw) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(statusRaw))
+		var first offStatus
+		if dec.Decode(&first) == nil && first.ChildPID > 1 {
+			sandboxStarted = true
+		}
+	}
+	if !sandboxStarted && parent.Err() == nil && deadline.Err() == nil && !errors.Is(context.Cause(ctx), errAdviceOutputLimit) {
+		return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, errors.New("bwrap failed before starting sandboxed check"))
+	}
+	if waitErr != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(waitErr, &exitErr) && parent.Err() == nil && deadline.Err() == nil && !errors.Is(context.Cause(ctx), errAdviceOutputLimit) {
+			return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, waitErr)
+		}
+	}
+	if recheck, err := offLauncherFile(launcherPath, launcherSHA); err != nil {
+		return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, err)
+	} else {
+		_ = recheck.Close()
+	}
+
+	result.Output, result.OutputBytes, result.Truncated = output.snapshot()
+	result.RC = adviceExitCode(waitErr)
+	switch {
+	case errors.Is(context.Cause(ctx), errAdviceOutputLimit):
+		result.Code = "OUTPUT_LIMIT"
+	case errors.Is(deadline.Err(), context.DeadlineExceeded):
+		result.Code = "CHECK_TIMEOUT"
+	case parent.Err() != nil:
+		result.Code = "CHECK_CANCELLED"
+	default:
+		result.Code = adviceProcessCode(waitErr, captureErr, cleanupErr)
+	}
+	if sealed.verify() != nil {
+		result.Code = "TOOL_CHANGED"
+	}
+	if after, e := adviceDirectory(check.Dir); e != nil || !os.SameFile(directory, after) {
+		result.Code = "DIRECTORY_CHANGED"
+	}
+	return result, nil
 }
 
 type offStreams struct {

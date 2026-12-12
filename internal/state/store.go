@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 )
 
@@ -153,8 +154,7 @@ func (s *Store) publishContentMode(name string, data []byte, mode os.FileMode) e
 	if err != nil {
 		return err
 	}
-	existing, readErr := readMode(s.path, name, int64(len(data))+1, mode)
-	if readErr != nil || !bytes.Equal(existing, data) || Digest(existing) != Digest(data) {
+	if readErr := verifyBytesMode(s.path, name, data, mode); readErr != nil {
 		return errors.New("existing content-addressed record is not exact immutable bytes")
 	}
 	if err = s.syncDirectory(s.root); err != nil {
@@ -211,8 +211,8 @@ func (s *Store) ConfirmDurableRecords(records map[string][]byte) error {
 	sort.Strings(names)
 	for _, name := range names {
 		info, err := s.root.Lstat(name)
-		retained, readErr := Read(s.path, name, int64(len(records[name]))+1)
-		if err != nil || readErr != nil || !bytes.Equal(retained, records[name]) || Digest(retained) != Digest(records[name]) {
+		readErr := verifyBytesMode(s.path, name, records[name], 0444)
+		if err != nil || readErr != nil {
 			return errors.Join(errors.New("retained durable record bytes differ"), err, readErr)
 		}
 		before[name] = info
@@ -225,8 +225,8 @@ func (s *Store) ConfirmDurableRecords(records map[string][]byte) error {
 	}
 	for _, name := range names {
 		after, err := s.root.Lstat(name)
-		retained, readErr := Read(s.path, name, int64(len(records[name]))+1)
-		if err != nil || readErr != nil || !stableRecord(before[name], after) || !bytes.Equal(retained, records[name]) || Digest(retained) != Digest(records[name]) {
+		readErr := verifyBytesMode(s.path, name, records[name], 0444)
+		if err != nil || readErr != nil || !stableRecord(before[name], after) {
 			return &PublicationError{Name: name, Published: true, Err: errors.Join(errors.New("retained durable record changed after directory sync"), err, readErr)}
 		}
 	}
@@ -635,8 +635,7 @@ func (s *Store) publishMode(name string, data []byte, mode os.FileMode) error {
 	if e = s.Recheck(); e != nil {
 		return fail(e)
 	}
-	b, e := readMode(s.path, name, int64(len(data))+1, mode)
-	if e != nil || Digest(b) != Digest(data) {
+	if e = verifyBytesMode(s.path, name, data, mode); e != nil {
 		return fail(errors.New("published bytes changed"))
 	}
 	return nil
@@ -669,6 +668,21 @@ func ReadExecutable(path, name string, max int64) ([]byte, error) {
 	return readMode(path, name, max, 0555)
 }
 
+type executableDigestKey struct {
+	path, name string
+	dev, ino   uint64
+	mode       os.FileMode
+	size       int64
+	mtim, ctim syscall.Timespec
+	uid        uint32
+	nlink      uint64
+}
+
+var executableDigestCache struct {
+	mu      sync.Mutex
+	entries map[executableDigestKey]string
+}
+
 func DigestExecutable(path, name string, max int64) (string, error) {
 	if !validName(name) || max < 1 {
 		return "", errors.New("unsafe read")
@@ -678,13 +692,108 @@ func DigestExecutable(path, name string, max int64) (string, error) {
 		return "", e
 	}
 	defer root.Close()
-	hasher := sha256.New()
-	if err := verifyModeAt(root, name, max, 0555, func(r io.Reader) (int64, error) {
-		return io.Copy(hasher, r)
-	}); err != nil {
-		return "", err
+	before, e := root.Lstat(name)
+	if e != nil {
+		return "", e
 	}
-	return hex.EncodeToString(hasher.Sum(nil)), nil
+	st, ok := before.Sys().(*syscall.Stat_t)
+	if !ok || !before.Mode().IsRegular() || before.Mode().Perm() != 0555 || st.Nlink != 1 || st.Uid != uint32(os.Geteuid()) || before.Size() > max {
+		return "", errors.New("unsafe immutable record")
+	}
+	f, e := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if e != nil {
+		if errors.Is(e, os.ErrNotExist) {
+			return "", fmt.Errorf("record changed on open: %v", e)
+		}
+		return "", e
+	}
+	defer f.Close()
+	opened, e := f.Stat()
+	if e != nil || !stableRecord(before, opened) {
+		return "", errors.New("record changed on open")
+	}
+	var key executableDigestKey
+	cacheable := before.Size() >= 1<<20
+	if cacheable {
+		key = executableDigestKey{
+			path:  path,
+			name:  name,
+			dev:   uint64(st.Dev),
+			ino:   st.Ino,
+			mode:  before.Mode(),
+			size:  before.Size(),
+			mtim:  st.Mtim,
+			ctim:  st.Ctim,
+			uid:   st.Uid,
+			nlink: uint64(st.Nlink),
+		}
+		executableDigestCache.mu.Lock()
+		cached, hit := executableDigestCache.entries[key]
+		executableDigestCache.mu.Unlock()
+		if hit {
+			after, ae := f.Stat()
+			named, ne := root.Lstat(name)
+			if ae == nil && ne == nil && stableRecord(opened, after) && stableRecord(after, named) {
+				return cached, nil
+			}
+		}
+	}
+	hasher := sha256.New()
+	n, e := io.Copy(hasher, io.LimitReader(f, max+1))
+	if e != nil {
+		return "", e
+	}
+	after, ae := f.Stat()
+	named, ne := root.Lstat(name)
+	if ae != nil || ne != nil || !stableRecord(opened, after) || !stableRecord(after, named) || after.Size() != n || n > max {
+		return "", errors.New("record changed while reading")
+	}
+	digest := hex.EncodeToString(hasher.Sum(nil))
+	if cacheable {
+		executableDigestCache.mu.Lock()
+		if executableDigestCache.entries == nil {
+			executableDigestCache.entries = make(map[executableDigestKey]string)
+		} else if len(executableDigestCache.entries) >= 64 {
+			clear(executableDigestCache.entries)
+		}
+		executableDigestCache.entries[key] = digest
+		executableDigestCache.mu.Unlock()
+	}
+	return digest, nil
+}
+
+func verifyBytesMode(path, name string, expected []byte, mode os.FileMode) error {
+	max := int64(len(expected)) + 1
+	if !validName(name) || max < 1 {
+		return errors.New("unsafe read")
+	}
+	root, _, e := physical(path, false)
+	if e != nil {
+		return e
+	}
+	defer root.Close()
+	return verifyModeAt(root, name, max, mode, func(r io.Reader) (int64, error) {
+		var buf [64 << 10]byte
+		var total int64
+		for {
+			n, err := r.Read(buf[:])
+			if n > 0 {
+				if total+int64(n) > int64(len(expected)) || !bytes.Equal(buf[:n], expected[total:total+int64(n)]) {
+					return total + int64(n), errors.New("published bytes differ")
+				}
+				total += int64(n)
+			}
+			if err == io.EOF {
+				if total != int64(len(expected)) {
+					return total, errors.New("published length differs")
+				}
+				return total, nil
+			}
+			if err != nil {
+				return total, err
+			}
+		}
+	})
 }
 
 func readMode(path, name string, max int64, mode os.FileMode) ([]byte, error) {

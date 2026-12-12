@@ -5,6 +5,10 @@ package qualification
 import (
 	"context"
 	"os"
+	"os/exec"
+	"syscall"
+
+	"github.com/prismyard/kukunochi/internal/kukupolicy"
 )
 
 const offLauncherPath = "/usr/bin/bwrap"
@@ -35,5 +39,25 @@ func offBaseArguments() []string             { return nil }
 func offPrivateDirectory(string) error       { return ErrOffDescendantContainmentUnavailable }
 func (*offLaunch) execute(context.Context, AdviceCheck, []string, *adviceOutput) (error, error, error) {
 	return ErrOffDescendantContainmentUnavailable, nil, nil
+}
+
+func isoFilterForArch(string, bool) ([]byte, error) {
+	return nil, ErrCheckIsolationUnavailable
+}
+
+func isoSealCommand([]string, string, int) (*sealedExec, string, error) {
+	return nil, "", ErrCheckIsolationUnavailable
+}
+
+func isoConfigureCleanProcessGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+}
+
+func isoConfigureUnshare(*exec.Cmd, string) error {
+	return ErrCheckIsolationUnavailable
+}
+
+func isoRunBwrap(context.Context, kukupolicy.CheckIsolationPolicy, AdviceCheck, AdviceLimits) (AdviceResult, error) {
+	return AdviceResult{}, ErrCheckIsolationUnavailable
 }
 

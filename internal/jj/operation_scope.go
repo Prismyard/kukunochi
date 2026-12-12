@@ -198,15 +198,25 @@ func captureLandingScopeAt(ctx context.Context, q scopeQuery, root string, refs 
 		s.commits = append(s.commits, id)
 	}
 	sort.Strings(s.commits)
+	prevBookmarks := len(s.bookmarks)
 	for _, commit := range view.Commits {
 		for _, name := range commit.Bookmarks {
 			s.bookmarks[name] = true
 		}
 	}
 
-	view, err = s.readView(ctx, q, op, nil)
-	if err != nil {
-		return nil, err
+	if len(s.bookmarks) != prevBookmarks {
+		bookmarks, err := s.readBookmarks(ctx, q, op)
+		if err != nil {
+			return nil, err
+		}
+		for _, remote := range []string{"", "git"} {
+			bookmark := bookmarks[s.primaryName()+"\x00"+remote]
+			if len(bookmark.Target) != 1 || bookmark.TargetHasNullTerm || !scopeHex(bookmark.Target[0], 40) {
+				return nil, fmt.Errorf("%w: trunk projection unavailable", ErrScopeEvidence)
+			}
+		}
+		view.Bookmarks = bookmarks
 	}
 	s.view = view
 	return s, nil

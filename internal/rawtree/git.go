@@ -52,6 +52,13 @@ func (reader gitReader) tree(ctx context.Context, excluded map[string]bool) (res
 			resultErr = errors.Join(resultErr, refuse("could not read the expected raw Git object tree: %v", err))
 		}
 	}()
+	return reader.treeWithStore(ctx, store, excluded)
+}
+
+func (reader gitReader) treeWithStore(ctx context.Context, store *gitobject.Store, excluded map[string]bool) (map[string]treeEntry, map[string]bool, error) {
+	if !fullCommit(reader.options.Commit) {
+		return nil, nil, refuse("expected commit is not a full lowercase hexadecimal Git ID")
+	}
 	commit, err := store.Commit(ctx, reader.options.Commit)
 	if err != nil {
 		return nil, nil, refuse("could not read the expected raw Git object tree")
@@ -60,7 +67,7 @@ func (reader gitReader) tree(ctx context.Context, excluded map[string]bool) (res
 	if err != nil {
 		return nil, nil, refuse("could not read the expected raw Git object tree")
 	}
-	entries := make(map[string]treeEntry)
+	entries := make(map[string]treeEntry, len(rows))
 	directories := make(map[string]bool)
 	for _, row := range rows {
 		name := row.Path
@@ -92,11 +99,15 @@ func (reader gitReader) tree(ctx context.Context, excluded map[string]bool) (res
 }
 
 type blobReader struct {
-	store            *gitobject.Store
-	ctx              context.Context
-	stdout           *bytes.Reader
-	expected, actual []byte
-	closed           bool
+	store  *gitobject.Store
+	ctx    context.Context
+	actual []byte
+	owned  bool
+	closed bool
+}
+
+func newBlobReader(ctx context.Context, store *gitobject.Store) *blobReader {
+	return &blobReader{store: store, ctx: ctx, actual: make([]byte, chunkSize)}
 }
 
 func (reader gitReader) blobs(ctx context.Context) (*blobReader, error) {
@@ -104,58 +115,19 @@ func (reader gitReader) blobs(ctx context.Context) (*blobReader, error) {
 	if err != nil {
 		return nil, refuse("raw Git object reader is unavailable")
 	}
-	return &blobReader{store: store, ctx: ctx, expected: make([]byte, chunkSize), actual: make([]byte, chunkSize)}, nil
+	return &blobReader{store: store, ctx: ctx, actual: make([]byte, chunkSize), owned: true}, nil
 }
 
 func (reader *blobReader) begin(id string) (int64, error) {
-	object, err := reader.store.Read(reader.ctx, id)
-	if err != nil || object.Kind != "blob" {
-		return 0, refuse("raw Git object reader did not return the expected blob")
-	}
-	reader.stdout = bytes.NewReader(object.Data)
-	return int64(len(object.Data)), nil
-}
-
-func (reader *blobReader) finish() error {
-	if reader.stdout == nil || reader.stdout.Len() != 0 {
-		return refuse("raw Git object stream ended unexpectedly")
-	}
-	return reader.ctx.Err()
-}
-
-func (reader *blobReader) compareFile(id string, file *os.File, relative string) (uint64, error) {
-	size, err := reader.begin(id)
+	data, err := reader.readBlob(id)
 	if err != nil {
 		return 0, err
 	}
-	for remaining := size; remaining != 0; {
-		if reader.ctx.Err() != nil {
-			return 0, refuse("raw Git object reader failed")
-		}
-		length := int(min(int64(chunkSize), remaining))
-		if _, err := io.ReadFull(reader.stdout, reader.expected[:length]); err != nil {
-			return 0, refuse("raw Git object stream ended unexpectedly")
-		}
-		if _, err := io.ReadFull(file, reader.actual[:length]); err != nil || !bytes.Equal(reader.expected[:length], reader.actual[:length]) {
-			return 0, refuse("raw bytes differ: %s", bytesRepr(relative))
-		}
-		remaining -= int64(length)
-	}
-	count, readErr := file.Read(reader.actual[:1])
-	if count != 0 {
-		return 0, refuse("regular file is longer than its raw blob: %s", bytesRepr(relative))
-	}
-	if readErr != nil && !errors.Is(readErr, io.EOF) {
-		return 0, refuse("raw bytes differ: %s", bytesRepr(relative))
-	}
-	if err := reader.finish(); err != nil {
-		return 0, err
-	}
-	return uint64(size), nil
+	return int64(len(data)), nil
 }
 
 func (reader *blobReader) close(abort bool) error {
-	if reader.closed {
+	if !reader.owned || reader.closed {
 		return nil
 	}
 	reader.closed = true
@@ -164,5 +136,41 @@ func (reader *blobReader) close(abort bool) error {
 		return refuse("raw Git object reader failed")
 	}
 	return nil
+}
+
+func (reader *blobReader) readBlob(id string) ([]byte, error) {
+	object, err := reader.store.Read(reader.ctx, id)
+	if err != nil || object.Kind != "blob" {
+		return nil, refuse("raw Git object reader did not return the expected blob")
+	}
+	return object.Data, nil
+}
+
+func (reader *blobReader) compareFile(id string, file *os.File, relative string) (uint64, error) {
+	expected, err := reader.readBlob(id)
+	if err != nil {
+		return 0, err
+	}
+	for offset := 0; offset < len(expected); {
+		if reader.ctx.Err() != nil {
+			return 0, refuse("raw Git object reader failed")
+		}
+		length := min(chunkSize, len(expected)-offset)
+		if _, err := io.ReadFull(file, reader.actual[:length]); err != nil || !bytes.Equal(expected[offset:offset+length], reader.actual[:length]) {
+			return 0, refuse("raw bytes differ: %s", bytesRepr(relative))
+		}
+		offset += length
+	}
+	count, readErr := file.Read(reader.actual[:1])
+	if count != 0 {
+		return 0, refuse("regular file is longer than its raw blob: %s", bytesRepr(relative))
+	}
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		return 0, refuse("raw bytes differ: %s", bytesRepr(relative))
+	}
+	if err := reader.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return uint64(len(expected)), nil
 }
 

@@ -16,7 +16,7 @@ func CheckGit(ctx context.Context, q Request, executable string) (Result, error)
 	if !g.Enabled() {
 		return result, nil
 	}
-	if !g.GitDirectRefs && !g.GitHistoryRewrite && !g.Push && !g.PushRemoteAllowlist && !g.AliasAndAmbientConfig {
+	if !g.GitDirectRefs && !g.GitHistoryRewrite && !g.Push && !g.PushRemoteAllowlist && !g.AliasAndAmbientConfig && !g.DefaultRoomSnapshot {
 		if g.CommitMessageNeutral {
 			result.Warnings = append(result.Warnings, messageWarnings(q.Args)...)
 		}
@@ -154,14 +154,30 @@ func CheckGit(ctx context.Context, q Request, executable string) (Result, error)
 		if e != nil {
 			return result, refusal("GIT_SCOPE_UNPROVEN", "cannot bind Git work tree", "use a physical non-bare checkout for history commands")
 		}
-		if samePath(top, q.Settings.Roots.Repository) {
+		inDefault := samePath(top, q.Settings.Roots.Repository)
+		onProtected := false
+		if !inDefault {
+			if head, he := query(globals, "symbolic-ref", "--quiet", "HEAD"); he == nil && protected(head) {
+				onProtected = true
+			}
+		}
+		if inDefault || onProtected {
 			rewrite, e := gitHistoryOptions(cmd, args)
 			if e != nil {
-				return result, refusal("GIT_HISTORY_REWRITE_REFUSED", "unproved rewrite option in the canonical default checkout", "use exact supported options and preserve protected history")
+				return result, refusal("GIT_HISTORY_REWRITE_REFUSED", "unproved rewrite option in the canonical default checkout or protected branch", "use exact supported options and preserve protected history")
 			}
 			if rewrite {
-				return result, optionalRefusal("git_history_rewrite", "GIT_HISTORY_REWRITE_REFUSED", "history rewrite in the canonical default checkout", "author through a separate workspace and preserve protected history")
+				return result, optionalRefusal("git_history_rewrite", "GIT_HISTORY_REWRITE_REFUSED", "history rewrite in the canonical default checkout or protected branch", "author through a separate workspace and preserve protected history")
 			}
+		}
+	}
+	if g.DefaultRoomSnapshot && contains([]string{"add", "rm", "mv", "restore", "apply", "read-tree", "update-index", "clean"}, cmd) {
+		top, e := query(globals, "rev-parse", "--show-toplevel")
+		if e != nil {
+			return result, refusal("GIT_SCOPE_UNPROVEN", "cannot bind Git work tree", "use a physical non-bare checkout for index commands")
+		}
+		if samePath(top, q.Settings.Roots.Repository) {
+			return result, optionalRefusal("default_room_snapshot", "DEFAULT_ROOM_SNAPSHOT", "Git index or working-tree mutation in the configured default checkout", "author only in a separate workspace; keep the default checkout untouched")
 		}
 	}
 	if g.CommitMessageNeutral {

@@ -15,6 +15,11 @@ import (
 
 type ignoreMatch struct{ source, pattern string }
 
+type ignoreRule struct {
+	source, directory, pattern, original string
+	negative, directoryOnly, anchored    bool
+}
+
 func relativeIgnoreSource(source, workspace string) string {
 	if filepath.IsAbs(source) {
 		var err error
@@ -31,17 +36,24 @@ func relativeIgnoreSource(source, workspace string) string {
 	return source
 }
 
-func (reader gitReader) assertExtras(ctx context.Context, entries map[string]treeEntry, extras []string) error {
+func (reader gitReader) assertExtrasWithStore(ctx context.Context, store *gitobject.Store, entries map[string]treeEntry, extras []string) error {
 	allowed := make(map[string]bool)
+	ignorePaths := make([]string, 0)
 	for path, entry := range entries {
 		if (path == ".gitignore" || strings.HasSuffix(path, "/.gitignore")) && (entry.mode == "100644" || entry.mode == "100755") {
 			allowed[path] = true
+			ignorePaths = append(ignorePaths, path)
 		}
+	}
+	sort.Strings(ignorePaths)
+	rules, err := loadIgnoreRules(ctx, store, entries, ignorePaths)
+	if err != nil {
+		return err
 	}
 	pending := append([]string(nil), extras...)
 	for len(pending) != 0 {
 		sort.Strings(pending)
-		matches, err := reader.ignoreMatches(ctx, pending)
+		matches, err := reader.matchIgnoreRules(ctx, rules, pending)
 		if err != nil {
 			return err
 		}
@@ -87,39 +99,15 @@ func sameDirectory(before, after os.FileInfo) bool {
 	return ok1 && ok2 && first.Dev == second.Dev && first.Ino == second.Ino && first.Mode == second.Mode && first.Mtim == second.Mtim
 }
 
-func (reader gitReader) ignoreMatches(ctx context.Context, paths []string) (result map[string]ignoreMatch, resultErr error) {
-	store, err := gitobject.Open(reader.options.GitDir)
-	if err != nil {
-		return nil, refuse("could not classify workspace extras against tracked ignore rules")
-	}
-	defer func() {
-		if err := store.Close(); err != nil {
-			result = nil
-			resultErr = errors.Join(resultErr, refuse("could not classify workspace extras against tracked ignore rules: %v", err))
-		}
-	}()
-	commit, err := store.Commit(ctx, reader.options.Commit)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := store.Entries(ctx, commit.Tree)
-	if err != nil {
-		return nil, err
-	}
-	type rule struct {
-		source, directory, pattern, original string
-		negative, directoryOnly, anchored    bool
-	}
-	rules := []rule{}
-	for _, entry := range entries {
-		if entry.Path != ".gitignore" && !strings.HasSuffix(entry.Path, "/.gitignore") || entry.Mode != "100644" && entry.Mode != "100755" {
-			continue
-		}
-		object, err := store.Read(ctx, entry.ID)
+func loadIgnoreRules(ctx context.Context, store *gitobject.Store, entries map[string]treeEntry, ignorePaths []string) ([]ignoreRule, error) {
+	rules := []ignoreRule{}
+	for _, path := range ignorePaths {
+		entry := entries[path]
+		object, err := store.Read(ctx, entry.id)
 		if err != nil || object.Kind != "blob" {
 			return nil, refuse("could not read tracked ignore authority")
 		}
-		directory := strings.TrimSuffix(entry.Path, ".gitignore")
+		directory := strings.TrimSuffix(path, ".gitignore")
 		for _, line := range strings.Split(string(object.Data), "\n") {
 			line = strings.TrimSuffix(line, "\r")
 			for strings.HasSuffix(line, " ") {
@@ -135,7 +123,7 @@ func (reader gitReader) ignoreMatches(ctx context.Context, paths []string) (resu
 			if line == "" || line[0] == '#' || strings.ContainsRune(line, 0) {
 				continue
 			}
-			r := rule{source: entry.Path, directory: directory, pattern: line, original: line}
+			r := ignoreRule{source: path, directory: directory, pattern: line, original: line}
 			if r.pattern[0] == '!' {
 				r.negative = true
 				r.pattern = r.pattern[1:]
@@ -158,6 +146,44 @@ func (reader gitReader) ignoreMatches(ctx context.Context, paths []string) (resu
 	sort.SliceStable(rules, func(i, j int) bool {
 		return strings.Count(rules[i].directory, "/") < strings.Count(rules[j].directory, "/")
 	})
+	return rules, nil
+}
+
+func (reader gitReader) ignoreMatches(ctx context.Context, paths []string) (result map[string]ignoreMatch, resultErr error) {
+	store, err := gitobject.Open(reader.options.GitDir)
+	if err != nil {
+		return nil, refuse("could not classify workspace extras against tracked ignore rules")
+	}
+	defer func() {
+		if err := store.Close(); err != nil {
+			result = nil
+			resultErr = errors.Join(resultErr, refuse("could not classify workspace extras against tracked ignore rules: %v", err))
+		}
+	}()
+	commit, err := store.Commit(ctx, reader.options.Commit)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := store.Entries(ctx, commit.Tree)
+	if err != nil {
+		return nil, err
+	}
+	entries := make(map[string]treeEntry, len(rows))
+	ignorePaths := make([]string, 0)
+	for _, row := range rows {
+		if (row.Path == ".gitignore" || strings.HasSuffix(row.Path, "/.gitignore")) && (row.Mode == "100644" || row.Mode == "100755") {
+			entries[row.Path] = treeEntry{mode: row.Mode, id: row.ID}
+			ignorePaths = append(ignorePaths, row.Path)
+		}
+	}
+	rules, err := loadIgnoreRules(ctx, store, entries, ignorePaths)
+	if err != nil {
+		return nil, err
+	}
+	return reader.matchIgnoreRules(ctx, rules, paths)
+}
+
+func (reader gitReader) matchIgnoreRules(ctx context.Context, rules []ignoreRule, paths []string) (map[string]ignoreMatch, error) {
 	matches := make(map[string]ignoreMatch)
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
@@ -174,7 +200,7 @@ func (reader gitReader) ignoreMatches(ctx context.Context, paths []string) (resu
 				}
 				isDirectory = info.IsDir() && info.Mode()&os.ModeSymlink == 0
 			}
-			var selected *rule
+			var selected *ignoreRule
 			for i := range rules {
 				r := &rules[i]
 				if !strings.HasPrefix(candidate, r.directory) || r.directoryOnly && !isDirectory {
@@ -204,6 +230,9 @@ func (reader gitReader) ignoreMatches(ctx context.Context, paths []string) (resu
 }
 
 func ignoreGlob(pattern, name string) bool {
+	if !strings.ContainsAny(pattern, "*?[\\") {
+		return pattern == name
+	}
 	type position struct{ p, n int }
 	memo := map[position]bool{}
 	visited := map[position]bool{}

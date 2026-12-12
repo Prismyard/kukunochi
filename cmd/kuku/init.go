@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/kukusetup"
 )
 
@@ -39,7 +40,7 @@ func runInitInput(ctx context.Context, args []string, input io.Reader, terminal 
 			request.JJGuards = key == "--jj-guards"
 			continue
 		}
-		if len(args) == 0 || key != "--repo" && key != "--home" && key != "--jj" && key != "--git" && key != "--check" && key != "--check-tool" && key != "--check-arg" || key != "--check-arg" && seen[key] {
+		if len(args) == 0 || key != "--repo" && key != "--home" && key != "--jj" && key != "--git" && key != "--check" && key != "--check-tool" && key != "--check-arg" && key != "--direct-mode" && key != "--isolation" || key != "--check-arg" && seen[key] {
 			return usageRefusal(diag, "invalid, duplicate or incomplete init option: "+key, "run kuku --help and supply explicit repository, home, JJ and check tool")
 		}
 		value := args[0]
@@ -63,6 +64,17 @@ func runInitInput(ctx context.Context, args []string, input io.Reader, terminal 
 			request.CheckTool = value
 		case "--check-arg":
 			request.CheckArgs = append(request.CheckArgs, value)
+		case "--direct-mode":
+			if value != "routed" && value != "shim" {
+				return usageRefusal(diag, "--direct-mode must be routed or shim", "pass --direct-mode routed or --direct-mode shim")
+			}
+			request.DirectMode = value
+		case "--isolation":
+			iso := &kukupolicy.CheckIsolationPolicy{Mode: value}
+			if err := iso.Validate(true); err != nil {
+				return usageRefusal(diag, err.Error(), "pass --isolation off, env, unshare, or bwrap")
+			}
+			request.Isolation = iso
 		}
 	}
 	if seen["--check"] && (seen["--check-tool"] || seen["--check-arg"]) || seen["--check-arg"] && !seen["--check-tool"] {

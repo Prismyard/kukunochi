@@ -22,6 +22,7 @@ type JJGuards struct {
 	PushRemoteAllowlist     bool     `json:"push_remote_allowlist"`
 	CommitMessageNeutral    bool     `json:"commit_message_neutral"`
 	AllowedRemotes          []string `json:"allowed_remotes,omitempty"`
+	DirectMode              string   `json:"direct_mode,omitempty"`
 
 	Git *Tool `json:"git,omitempty"`
 }
@@ -32,6 +33,27 @@ func AllJJGuards() *JJGuards {
 		OwnOpRevert: true, RewriteWithDescendants: true, AbandonUnlandedEvidence: true,
 		GitDirectRefs: true, GitHistoryRewrite: true, PushRemoteAllowlist: true,
 		CommitMessageNeutral: true}
+}
+
+func HouseJJGuards() *JJGuards {
+	g := AllJJGuards()
+	g.DirectMode = "shim"
+	return g
+}
+
+func (g *JJGuards) Clone() *JJGuards {
+	if g == nil {
+		return nil
+	}
+	copy := *g
+	if g.AllowedRemotes != nil {
+		copy.AllowedRemotes = append([]string(nil), g.AllowedRemotes...)
+	}
+	if g.Git != nil {
+		tool := *g.Git
+		copy.Git = &tool
+	}
+	return &copy
 }
 
 func (g *JJGuards) Switches() []struct {
@@ -70,6 +92,9 @@ func (g *JJGuards) Validate() error {
 	}
 	if g.Git != nil && (!absolute(g.Git.Path) || !state.Hex(g.Git.SHA256, 64)) {
 		return errors.New("jj_guards.git requires an absolute path and SHA-256")
+	}
+	if g.DirectMode != "" && g.DirectMode != "routed" && g.DirectMode != "shim" {
+		return errors.New("jj_guards.direct_mode must be empty, routed, or shim")
 	}
 	seen := map[string]bool{}
 	for _, remote := range g.AllowedRemotes {

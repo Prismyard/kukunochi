@@ -96,12 +96,13 @@ For deterministic checks whose inputs are committed or explicitly pinned, add
 retains fresh execution and the previous profile encoding.
 
 Reuse is a direct content-key lookup, not a search through earlier runs. The
-key binds the complete tracked tree, policy, ordered check inputs, and measured
-toolchain identity. A hit still validates its original green receipt and performs
-fresh protected-line admission. Reused checks carry an explicit `reuse` reference
-to that receipt by digest; their retained execution metadata describes the
-original run, not a new one. A different tree, policy, argument or measured tool
-does not match. Missing or corrupt referenced evidence never establishes green.
+key binds the complete tracked tree, policy, ordered check inputs, configured
+isolation settings, and measured toolchain identity. A hit still validates its
+original green receipt and performs fresh protected-line admission. Reused
+checks carry an explicit `reuse` reference to that receipt by digest; their
+retained execution metadata describes the original run, not a new one. A
+different tree, policy, isolation boundary, argument or measured tool does not
+match. Missing or corrupt referenced evidence never establishes green.
 
 This opt-in is not proof that an arbitrary command is deterministic. Do not use
 it for checks depending on unpinned network services, changing external files or
@@ -139,10 +140,19 @@ forms only:
 
 Every other form refuses with `BOUGH_SCOPE_UNVERIFIED`, whatever the switches
 below say and with or without `--override`: a direct command holds no claim on
-the protected line, so it may look but not move. The rest of this page
-describes mutating forms, opaque commands and what the override can waive;
-none of that is reached by such a profile, where those forms refuse first with
-`BOUGH_SCOPE_UNVERIFIED`.
+the protected line, so it may look but not move. When you opt in to the `PATH`
+shim (`kuku shim install` and prepending `kuku shim print-dir` to `PATH`) on a
+public profile, everyday `jj` commands in the repository (`jj describe`,
+`jj new`, `jj status`, `jj diff`, `jj log`) are checked against the enabled
+command guards without enabling `default_room_snapshot` by default, while
+protected-bookmark moves, operation-log rewrites, direct pushes, Git direct-ref
+mutations, chained `-C` targets, and ambient `GIT_DIR`/`GIT_WORK_TREE` targeting
+a configured project are refused. Setting `direct_mode = "routed"` in `kuku.toml`
+(or `kuku init --direct-mode routed`) routes the shim strictly through the same
+read-only gate as `kuku jj`/`kuku git`. The rest of this page describes mutating
+forms, opaque commands and what the override can waive; none of that is reached
+by explicit `kuku jj`/`kuku git` on a public profile, where those forms refuse
+first with `BOUGH_SCOPE_UNVERIFIED`.
 
 Outside the unmigrated House adapter, inspection and the child share one
 closed environment: PATH is the profile's execution path, HOME is its frozen

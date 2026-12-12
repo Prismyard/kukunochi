@@ -97,6 +97,9 @@ func parseJJ(args []string) (invocation, error) {
 			}
 			switch key {
 			case "-R", "--repository":
+				if v.explicitRepo {
+					return v, errors.New("duplicate repository option")
+				}
 				v.repository, v.explicitRepo = value, true
 			case "--at-operation", "--at-op":
 				v.atOp = true
@@ -130,11 +133,36 @@ func parseJJ(args []string) (invocation, error) {
 				}
 				v.command = a
 			} else {
+				if len(a) > 2 && a[0] == '-' && a[1] != '-' && !jjShortValueFlag(v.command, a[1]) && (a[1] == 'q' || strings.ContainsRune(a[1:], 'R')) {
+					return v, errors.New("clustered short option cannot be proven safe against global options")
+				}
 				v.args = append(v.args, a)
 			}
 		}
 	}
 	return v, nil
+}
+
+func jjShortValueFlag(cmd string, ch byte) bool {
+	switch ch {
+	case 'm':
+		return contains([]string{"new", "describe", "commit", "squash"}, cmd)
+	case 'T':
+		return contains([]string{"log", "show", "bookmark", "op", "operation", "workspace", "evolog", "evolution-log", "status", "tag"}, cmd)
+	case 'r':
+		return contains([]string{"log", "show", "diff", "describe", "abandon", "rebase", "squash", "new", "duplicate", "bookmark", "restore", "revert", "split", "metaedit", "sign", "unsign", "evolog", "evolution-log", "file", "fix", "absorb", "interdiff", "next", "prev", "edit"}, cmd)
+	case 's':
+		return cmd == "rebase"
+	case 'd', 'o':
+		return contains([]string{"rebase", "duplicate", "squash"}, cmd)
+	case 'n':
+		return contains([]string{"log", "evolog", "evolution-log", "op", "operation"}, cmd)
+	case 'f':
+		return contains([]string{"squash", "restore", "diffedit", "interdiff"}, cmd)
+	case 't':
+		return contains([]string{"squash", "restore", "interdiff"}, cmd)
+	}
+	return false
 }
 
 func repoAt(path string, walk bool) (string, string, error) {
@@ -400,10 +428,21 @@ func CheckJJ(ctx context.Context, q Request) (Result, error) {
 			return result, err
 		}
 	}
+	if v.command == "workspace" && len(v.args) > 0 && contains([]string{"forget", "rename"}, v.args[0]) {
+		if g.OplogRewrite || g.AbandonUnlandedEvidence {
+			return result, refusal("WORKSPACE_MUTATION_REFUSED", "workspace forget/rename alters the shared workspace registry or may orphan unlanded commits", "use the workspace lifecycle tool rather than direct jj workspace forget/rename")
+		}
+	}
 	if v.command == "git" && len(v.args) > 0 {
 		if v.args[0] == "push" {
 			if err := q.push(v.args[1:], q.Args); err != nil {
 				return result, err
+			}
+		}
+		if v.args[0] == "remote" {
+			readOnlyRemote := len(v.args) == 1 || v.args[1] == "list"
+			if !readOnlyRemote && (g.Push || g.PushRemoteAllowlist || g.ProtectedBookmarks || g.AliasAndAmbientConfig) {
+				return result, refusal("GIT_REMOTE_MUTATION_REFUSED", "git remote mutation can redirect configured remotes or fetch targets", "manage remotes only through explicitly reviewed repository configuration")
 			}
 		}
 		if g.ProtectedBookmarks && contains([]string{"import", "export", "fetch"}, v.args[0]) {

@@ -38,12 +38,15 @@ type Request struct {
 	ProjectCheck   bool
 	RetainedCheck  bool
 
-	CheckName   string
-	GreenReuse  bool
-	JJGuards    bool
-	Git         string
-	prepared    *preparedTools
-	publicBough *publicBoughServices
+	CheckName      string
+	GreenReuse     bool
+	JJGuards       bool
+	JJGuardProfile *settings.JJGuards
+	DirectMode     string
+	Isolation      *kukupolicy.CheckIsolationPolicy
+	Git            string
+	prepared       *preparedTools
+	publicBough    *publicBoughServices
 
 	Admit func(context.Context, settings.Configuration) error
 
@@ -637,8 +640,28 @@ func Run(ctx context.Context, request Request) (result Result, err error) {
 	if request.GreenReuse {
 		d.Qualification.Qualification.GreenReuse = plan.GreenReuseExactContentV1
 	}
-	if request.JJGuards {
+	if request.Isolation != nil {
+		if err := request.Isolation.Validate(false); err != nil {
+			return result, err
+		}
+		d.Qualification.Qualification.Isolation = request.Isolation.Clone()
+	}
+	if request.JJGuardProfile != nil {
+		if request.JJGuardProfile.Git != nil {
+			return result, errors.New("portable jj_guards profile must not carry a Git executable pin")
+		}
+		if err := request.JJGuardProfile.Validate(); err != nil {
+			return result, err
+		}
+		d.JJGuards = request.JJGuardProfile.Clone()
+	} else if request.JJGuards {
 		d.JJGuards = settings.AllJJGuards()
+	}
+	if request.DirectMode != "" {
+		if d.JJGuards == nil {
+			d.JJGuards = &settings.JJGuards{}
+		}
+		d.JJGuards.DirectMode = request.DirectMode
 	}
 	if request.Git != "" {
 		if d.JJGuards == nil {

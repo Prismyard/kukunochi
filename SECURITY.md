@@ -26,7 +26,9 @@ Out of scope:
 
 - your own repositories, branch history, or committed files; and
 - third-party tools or check commands you configure and run through Kukunochi
-  (configured checks run as your user, without a sandbox).
+  (configured checks run as your user by default with `isolation: none (same uid)`;
+  opt-in Linux `--isolation env|unshare|bwrap` and its exact per-mode limits
+  are documented in [README.md](README.md#boundaries)).
 
 ## How Reports Are Handled
 

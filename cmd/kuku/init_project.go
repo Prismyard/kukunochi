@@ -56,6 +56,15 @@ func inheritProjectSettings(request *kukusetup.Request, config kukuproject.Confi
 	}
 	if !seen["--jj-guards"] {
 		request.JJGuards = config.JJGuards
+		request.JJGuardProfile = config.JJGuardProfile.Clone()
+	} else {
+		request.JJGuardProfile = nil
+	}
+	if !seen["--direct-mode"] {
+		request.DirectMode = config.DirectMode
+	}
+	if !seen["--isolation"] {
+		request.Isolation = config.Isolation.Clone()
 	}
 }
 
@@ -110,6 +119,21 @@ func projectRunnerSelected(request kukusetup.Request, selected kukusetup.ToolSel
 
 func showProjectTools(diag io.Writer, config kukuproject.Config, selected kukusetup.ToolSelection, request kukusetup.Request) error {
 	_, err := fmt.Fprintf(diag, "Portable settings:\nProtected line: %s\nExact check command: %s\ngreen_reuse: %t\njj_guards: %t\nThis machine's actual tools:\nJujutsu: %q SHA256=%s\nGit: %q SHA256=%s\nCheck tool: %q SHA256=%s\nCheck executable: %q SHA256=%s\nExecution home: %q\n", config.Line, config.Command(), config.GreenReuse, config.JJGuards, selected.JJ.Path, selected.JJ.SHA256, selected.Git.Path, selected.Git.SHA256, selected.CheckTool.Path, selected.CheckTool.SHA256, selected.CheckExecutable.Path, selected.CheckExecutable.SHA256, request.Home)
+	if err == nil && config.DirectMode != "" {
+		_, err = fmt.Fprintf(diag, "direct_mode: %s\n", config.DirectMode)
+	}
+	if err == nil && config.Isolation != nil {
+		_, err = fmt.Fprintf(diag, "isolation: %s\n", config.Isolation.Describe())
+	}
+	if err == nil && config.JJGuardProfile != nil {
+		var enabled []string
+		for _, sw := range config.JJGuardProfile.Switches() {
+			if sw.On {
+				enabled = append(enabled, sw.Name)
+			}
+		}
+		_, err = fmt.Fprintf(diag, "jj_guards switches: %s\n", strings.Join(enabled, ", "))
+	}
 	if err == nil && config.CheckArgsPrivate {
 		actual := config
 		actual.CheckArgsPrivate, actual.CheckTool, actual.CheckArgs = false, request.CheckTool, request.CheckArgs
@@ -457,6 +481,9 @@ func verifyProjectPersistence(workspace, repository string, raw []byte, request 
 	if request.GreenReuse {
 		qualification.Qualification.GreenReuse = plan.GreenReuseExactContentV1
 	}
+	if request.Isolation != nil {
+		qualification.Qualification.Isolation = request.Isolation.Clone()
+	}
 	qualification, err = plan.CanonicalProfile(qualification)
 	if err != nil {
 		return err
@@ -466,8 +493,13 @@ func verifyProjectPersistence(workspace, repository string, raw []byte, request 
 		interpreters = map[string]settings.Tool{"local-check": *selected.CheckInterpreter}
 	}
 	guards := &settings.JJGuards{}
-	if request.JJGuards {
+	if request.JJGuardProfile != nil {
+		guards = request.JJGuardProfile.Clone()
+	} else if request.JJGuards {
 		guards = settings.AllJJGuards()
+	}
+	if request.DirectMode != "" {
+		guards.DirectMode = request.DirectMode
 	}
 	guards.Git = &settings.Tool{Path: filepath.Join(toolsRoot, "git-"+selected.Git.SHA256, "git"), SHA256: selected.Git.SHA256}
 	if !reflect.DeepEqual(d.Qualification, qualification) || !reflect.DeepEqual(d.CheckInterpreters, interpreters) || !reflect.DeepEqual(d.JJGuards, guards) {

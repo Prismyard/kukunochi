@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -246,7 +247,7 @@ func Build(ctx context.Context, gitDir, commit string, env []string) (result *Bu
 		err := readwork.Each(ctx, readwork.MaxWorkers, len(pending), func(ctx context.Context, i int) (Entry, error) {
 			blob := pending[i]
 			entry := rows[blob.index].Entry
-			if _, err := validateContent(ctx, entry, bytes.NewReader(blob.data)); err != nil {
+			if _, err := validateContentBytes(ctx, entry, blob.data); err != nil {
 				return Entry{}, err
 			}
 			entry.Bytes = int64(len(blob.data))
@@ -459,10 +460,27 @@ func (b *Bundle) WriteArchive(ctx context.Context, w io.Writer) (resultErr error
 	}
 	defer func() { resultErr = errors.Join(resultErr, s.close()) }()
 	t := tar.NewWriter(w)
-	for _, r := range b.entries {
+	const maxPrefetchBlob = 8 << 20
+	workers := min(runtime.GOMAXPROCS(0), 8)
+	err = readwork.Each(ctx, workers, len(b.entries), func(ctx context.Context, i int) ([]byte, error) {
+		r := b.entries[i]
+		if r.Bytes > maxPrefetchBlob {
+			return nil, nil
+		}
+		object, err := s.store.Read(ctx, r.object)
+		if err != nil || object.Kind != "blob" || int64(len(object.Data)) != r.Bytes {
+			return nil, fmt.Errorf("%w: blob header mismatch", ErrBundle)
+		}
+		sum := sha256.Sum256(object.Data)
+		if hex.EncodeToString(sum[:]) != r.SHA256 {
+			return nil, fmt.Errorf("%w: export blob changed %q", ErrBundle, r.Path)
+		}
+		return object.Data, nil
+	}, func(i int, data []byte) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		r := b.entries[i]
 		h := &tar.Header{Name: r.Path, Mode: 0644, Size: r.Bytes, Typeflag: tar.TypeReg, ModTime: time.Unix(0, 0), Format: tar.FormatPAX}
 		if r.Mode == "100755" {
 			h.Mode = 0755
@@ -474,6 +492,13 @@ func (b *Bundle) WriteArchive(ctx context.Context, w io.Writer) (resultErr error
 		if err := t.WriteHeader(h); err != nil {
 			return err
 		}
+		if data != nil {
+			n, err := t.Write(data)
+			if err != nil || int64(n) != r.Bytes {
+				return fmt.Errorf("%w: incomplete blob: %v", ErrBundle, err)
+			}
+			return nil
+		}
 		sum := sha256.New()
 		if err := s.copy(r.object, r.Bytes, io.MultiWriter(t, sum)); err != nil {
 			return err
@@ -481,6 +506,10 @@ func (b *Bundle) WriteArchive(ctx context.Context, w io.Writer) (resultErr error
 		if hex.EncodeToString(sum.Sum(nil)) != r.SHA256 {
 			return fmt.Errorf("%w: export blob changed %q", ErrBundle, r.Path)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	if err := t.Close(); err != nil {
 		return err

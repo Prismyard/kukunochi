@@ -1,6 +1,7 @@
 package kukufold
 
 import (
+	"bufio"
 	"bytes"
 	"compress/zlib"
 	"context"
@@ -12,7 +13,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,6 +23,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/bundle"
 	"github.com/prismyard/kukunochi/internal/gitobject"
 	"github.com/prismyard/kukunochi/internal/procview"
+	"github.com/prismyard/kukunochi/internal/readwork"
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
@@ -207,17 +211,34 @@ func Compose(ctx context.Context, request ComposeRequest) (result *Composition, 
 		}
 	}()
 	writer := objectWriter{root: world, seen: make(map[string]bool), owner: request.scratchOwner}
+	uniqueBlobs := make([]string, 0, len(entries))
+	queuedBlobs := make(map[string]bool, len(entries))
 	for _, entry := range entries {
-		if err = ctx.Err(); err != nil {
-			return nil, err
+		if !queuedBlobs[entry.ID] {
+			queuedBlobs[entry.ID] = true
+			uniqueBlobs = append(uniqueBlobs, entry.ID)
 		}
-		blob, readErr := source.Read(ctx, entry.ID)
+	}
+	type encodedObject struct {
+		id         string
+		compressed []byte
+	}
+	workers := min(runtime.GOMAXPROCS(0), 8)
+	err = readwork.Each(ctx, workers, len(uniqueBlobs), func(ctx context.Context, i int) (encodedObject, error) {
+		blob, readErr := source.Read(ctx, uniqueBlobs[i])
 		if readErr != nil || blob.Kind != "blob" {
-			return nil, errors.Join(ErrComposition, errors.New("composed blob unavailable"), readErr)
+			return encodedObject{}, errors.Join(ErrComposition, errors.New("composed blob unavailable"), readErr)
 		}
-		if _, err = writer.put("blob", blob.Data); err != nil {
-			return nil, err
+		id, compressed, compErr := encodeLooseObject("blob", blob.Data)
+		if compErr != nil {
+			return encodedObject{}, compErr
 		}
+		return encodedObject{id: id, compressed: compressed}, nil
+	}, func(_ int, encoded encodedObject) error {
+		return writer.putEncoded(encoded.id, encoded.compressed)
+	})
+	if err != nil {
+		return nil, err
 	}
 	tree, err := writeTree(ctx, &writer, entries)
 	if err != nil {
@@ -591,18 +612,87 @@ func newComposition(request ComposeRequest, roots *compositionRoots) (*Compositi
 	return &Composition{name: name, identity: info, gitDir: filepath.Join(request.ScratchRoot, name), base: request.Base, main: request.Main, bough: request.Bough, maxBytes: request.MaxBytes, roots: roots}, world, nil
 }
 
+var foldZlibWriterPool sync.Pool
+
+func encodeLooseObject(kind string, data []byte) (string, []byte, error) {
+	var hdrBuf [64]byte
+	header := append(hdrBuf[:0], kind...)
+	header = append(header, ' ')
+	header = strconv.AppendInt(header, int64(len(data)), 10)
+	header = append(header, 0)
+	hash := sha1.New()
+	_, _ = hash.Write(header)
+	_, _ = hash.Write(data)
+	var sum [20]byte
+	id := hex.EncodeToString(hash.Sum(sum[:0]))
+	var out bytes.Buffer
+	zw, _ := foldZlibWriterPool.Get().(*zlib.Writer)
+	if zw == nil {
+		var err error
+		zw, err = zlib.NewWriterLevel(&out, zlib.BestSpeed)
+		if err != nil {
+			return "", nil, err
+		}
+	} else {
+		zw.Reset(&out)
+	}
+	_, headerErr := zw.Write(header)
+	_, dataErr := zw.Write(data)
+	closeErr := zw.Close()
+	if headerErr == nil && dataErr == nil && closeErr == nil {
+		zw.Reset(io.Discard)
+		foldZlibWriterPool.Put(zw)
+	}
+	if err := errors.Join(headerErr, dataErr, closeErr); err != nil {
+		return "", nil, err
+	}
+	return id, out.Bytes(), nil
+}
+
 type objectWriter struct {
 	root  *os.Root
 	seen  map[string]bool
 	owner *foldScratch
+	bw    *bufio.Writer
+	zw    *zlib.Writer
+}
+
+func (w *objectWriter) putEncoded(id string, compressed []byte) error {
+	if w.seen[id] {
+		return nil
+	}
+	if err := w.root.Mkdir("objects/"+id[:2], 0700); err == nil {
+		if err = w.owner.record(w.root, "objects/"+id[:2], nil); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	path := "objects/" + id[:2] + "/" + id[2:]
+	file, err := w.root.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.Write(compressed)
+	err = errors.Join(writeErr, w.owner.record(w.root, path, file), file.Close())
+	if err != nil {
+		return err
+	}
+	w.seen[id] = true
+	return nil
 }
 
 func (w *objectWriter) put(kind string, data []byte) (string, error) {
-	header := []byte(fmt.Sprintf("%s %d\x00", kind, len(data)))
+	var hdrBuf [64]byte
+	header := append(hdrBuf[:0], kind...)
+	header = append(header, ' ')
+	header = strconv.AppendInt(header, int64(len(data)), 10)
+	header = append(header, 0)
 	hash := sha1.New()
 	_, _ = hash.Write(header)
 	_, _ = hash.Write(data)
-	id := hex.EncodeToString(hash.Sum(nil))
+	var sum [20]byte
+	id := hex.EncodeToString(hash.Sum(sum[:0]))
 	if w.seen[id] {
 		return id, nil
 	}
@@ -613,14 +703,28 @@ func (w *objectWriter) put(kind string, data []byte) (string, error) {
 	} else if !errors.Is(err, os.ErrExist) {
 		return "", err
 	}
-	file, err := w.root.OpenFile("objects/"+id[:2]+"/"+id[2:], os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	path := "objects/" + id[:2] + "/" + id[2:]
+	file, err := w.root.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return "", err
 	}
-	z := zlib.NewWriter(file)
-	_, headerErr := z.Write(header)
-	_, dataErr := z.Write(data)
-	err = errors.Join(headerErr, dataErr, z.Close(), w.owner.record(w.root, "objects/"+id[:2]+"/"+id[2:], file), file.Close())
+	if w.bw == nil {
+		w.bw = bufio.NewWriterSize(file, 32<<10)
+	} else {
+		w.bw.Reset(file)
+	}
+	if w.zw == nil {
+		w.zw, err = zlib.NewWriterLevel(w.bw, zlib.BestSpeed)
+		if err != nil {
+			_ = file.Close()
+			return "", err
+		}
+	} else {
+		w.zw.Reset(w.bw)
+	}
+	_, headerErr := w.zw.Write(header)
+	_, dataErr := w.zw.Write(data)
+	err = errors.Join(headerErr, dataErr, w.zw.Close(), w.bw.Flush(), w.owner.record(w.root, path, file), file.Close())
 	if err != nil {
 		return "", err
 	}

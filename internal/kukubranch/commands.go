@@ -54,6 +54,10 @@ func Run(ctx context.Context, reference string, request Request, asJSON bool, st
 	result.Schema = "kuku.branch-result.v1"
 	if err != nil {
 		result.Code, result.Fix, result.Error = "BRANCH_REFUSED", "inspect the selected profile, exact members and retained branch records; never replay an unknown promotion or member-anchor effect", err.Error()
+		if errors.Is(err, kukulocal.ErrBoughScopeUnverified) {
+			result.Code = "BOUGH_SCOPE_UNVERIFIED"
+			result.Fix = "inspect live Bough ownership and public Bough custody before promoting this candidate; no PROMOTING record was written"
+		}
 		if result.State == "" {
 			result.State = "REFUSED"
 		}
@@ -279,6 +283,13 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 		if err != nil || string(raw) != member.Commit+"\n" {
 			return result, errors.Join(err, errors.New("promotion candidate does not contain every collected exact member"))
 		}
+	}
+	held, err := guard.HeldLease()
+	if err != nil {
+		return result, err
+	}
+	if err := kukulocal.CheckPrimaryScope(ctx, configuration, ref, held, r.Expected, r.Candidate); err != nil {
+		return result, err
 	}
 	record.State, record.Candidate, record.Expected, record.Actor, record.Checks = "PROMOTING", r.Candidate, r.Expected, r.Actor, append([]string{}, r.Checks...)
 	if record.Actor == "" {
@@ -579,9 +590,36 @@ func promotionOutcome(guard *receipt.Store, d settings.DTO, settingsDigest strin
 		if output.Transaction == "" || filepath.Base(output.IntentPath) != output.Transaction+".intent.json" || filepath.Base(output.TerminalPath) != output.Transaction+".terminal.json" {
 			return nil, nil, errors.New("promotion receipt filenames do not bind the reported transaction")
 		}
-		report := receipt.ValidateSnapshot(receipt.RootSnapshot{Root: d.Roots.Receipts, Records: []receipt.RootRecord{{Name: filepath.Base(output.IntentPath), Raw: intent}, {Name: filepath.Base(output.TerminalPath), Raw: terminal}}}, policy)
-		if report.PairState != receipt.PairClear || len(report.Pairs) != 1 || report.Pairs[0].Transaction != output.Transaction || report.Pairs[0].TerminalState != terminalState {
+		snapshot, snapErr := guard.Snapshot()
+		if snapErr != nil {
+			return nil, nil, errors.Join(snapErr, errors.New("promotion receipt root snapshot is unreadable"))
+		}
+		report := receipt.ValidateSnapshot(snapshot, policy)
+		if report.PairState != receipt.PairClear {
 			return nil, nil, errors.Join(report.Err, errors.New("promotion lacks a validated exact "+terminalState+" receipt pair"))
+		}
+		matched := false
+		for _, pair := range report.Pairs {
+			if pair.Transaction == output.Transaction && pair.TerminalState == terminalState {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return nil, nil, errors.New("promotion lacks a validated exact " + terminalState + " receipt pair")
+		}
+		intentName, terminalName := filepath.Base(output.IntentPath), filepath.Base(output.TerminalPath)
+		seenIntent, seenTerminal := false, false
+		for _, rec := range snapshot.Records {
+			if rec.Name == intentName && bytes.Equal(rec.Raw, intent) {
+				seenIntent = true
+			}
+			if rec.Name == terminalName && bytes.Equal(rec.Raw, terminal) {
+				seenTerminal = true
+			}
+		}
+		if !seenIntent || !seenTerminal {
+			return nil, nil, errors.New("promotion receipt bytes differ from the validated receipt snapshot")
 		}
 		return intent, terminal, nil
 	}
