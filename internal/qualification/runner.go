@@ -614,6 +614,10 @@ func runProfileExported(ctx context.Context, p plan.Profile, request RunnerReque
 
 	c.Cancel = func() error { return c.Process.Signal(syscall.SIGTERM) }
 	c.WaitDelay = 35 * time.Second
+	if request.Daily != nil {
+
+		c.WaitDelay = 60 * time.Second
+	}
 	stdout, stderr, stderrAvailable, stderrTruncated, err := captureRunnerProcess(c, MaxRunnerResponseBytes)
 	captureFailure := func(cause error) *runnerProcessError {
 
@@ -1017,6 +1021,10 @@ func runReceived(ctx context.Context, p plan.Profile, request RunnerRequest, roo
 	if err != nil {
 		return RunnerResult{}, fmt.Errorf("%w: execution PATH: %v", ErrTransport, err)
 	}
+	if request.Daily != nil {
+
+		environment = append(environment, "GOMAXPROCS=2", "CARGO_BUILD_JOBS=2")
+	}
 	if laneTmp != "" {
 		environment = append(environment, "TMPDIR="+laneTmp)
 	}
@@ -1072,6 +1080,30 @@ func runReceived(ctx context.Context, p plan.Profile, request RunnerRequest, roo
 		if request.LaneUnit {
 			argv = unitArgv
 		}
+		argv, cargo, bindErr := bindCargo(ctx, argv, check.SHA256)
+		if bindErr != nil {
+			recordCustodyErr(bindErr)
+			return
+		}
+		workDir := root
+		if custody != nil {
+			workDir = custody.CloneDir
+		}
+		var scratchDirs []string
+		if laneTmp != "" {
+			scratchDirs = append(scratchDirs, laneTmp)
+		}
+		if cargoTarget != "" {
+			scratchDirs = append(scratchDirs, cargoTarget)
+		}
+		if len(p.Qualification.ProtectRecordRoots) > 0 {
+			var isoErr error
+			argv, isoErr = wrapRecordRootIsolation(argv, workDir, scratchDirs, p.Qualification.ProtectRecordRoots)
+			if isoErr != nil {
+				recordCustodyErr(isoErr)
+				return
+			}
+		}
 		c := exec.CommandContext(ctx, argv[0], argv[1:]...)
 		c.Env = append([]string{}, environment...)
 		if wallCargo && !request.LaneUnit {
@@ -1080,10 +1112,7 @@ func runReceived(ctx context.Context, p plan.Profile, request RunnerRequest, roo
 				c.Env = append(c.Env, "CARGO_TARGET_DIR="+cargoTarget, "CARGO_BUILD_BUILD_DIR="+cargoTarget)
 			}
 		}
-		c.Dir = root
-		if custody != nil {
-			c.Dir = custody.CloneDir
-		}
+		c.Dir = workDir
 		c.WaitDelay = 5 * time.Second
 		var output []byte
 		var truncated bool
@@ -1115,6 +1144,10 @@ func runReceived(ctx context.Context, p plan.Profile, request RunnerRequest, roo
 			}
 		} else {
 			output, truncated, rc, runErr = captureCheck(c, request.OutputCapBytes, captureDirectory)
+		}
+		if err := cargo.verify(ctx); err != nil {
+			recordCustodyErr(err)
+			return
 		}
 		r.Output = output
 		r.OutputTruncated = truncated

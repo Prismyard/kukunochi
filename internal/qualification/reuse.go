@@ -1,6 +1,7 @@
 package qualification
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 
 	"github.com/prismyard/kukunochi/internal/checkreuse"
 	"github.com/prismyard/kukunochi/internal/jj"
 	"github.com/prismyard/kukunochi/internal/plan"
+	"github.com/prismyard/kukunochi/internal/state"
 )
 
 const NativeExecutionContract = "native-committed-tree-explicit-env-v1"
@@ -52,6 +55,9 @@ func (r *Record) Execution() *NativeExecution {
 }
 
 func NativeReuseKey(v RecordInput, execution NativeExecution) (checkreuse.Key, error) {
+	if RequiresFreshCargo(execution.Checks) {
+		return checkreuse.Key{}, recordError("selected Rust toolchain requires fresh execution")
+	}
 	if execution.Contract != NativeExecutionContract || !recordHex(v.Tree, 40) || !recordHex(v.ProfileSHA256, 64) || !recordHex(execution.ControllerSHA256, 64) || !recordHex(execution.RunnerExecutableSHA256, 64) || !filepath.IsAbs(execution.RunnerExecutable) || filepath.Clean(execution.RunnerExecutable) != execution.RunnerExecutable || !filepath.IsAbs(execution.GoExecutable) || filepath.Clean(execution.GoExecutable) != execution.GoExecutable || execution.ControllerSHA256 != v.Writer.BinarySHA256 || execution.OutputCapBytes < 1 || execution.OutputCapBytes > 262144 || execution.ExecutionPath == "" || len(execution.Checks) != len(v.Checks) {
 		return checkreuse.Key{}, recordError("native execution binding")
 	}
@@ -199,6 +205,194 @@ func VerifyNativeExecution(record *Record) error {
 	return nil
 }
 
+func directCheckCommand(argv []string) []string {
+	if len(argv) > 0 && argv[0] == "/usr/bin/env" {
+		argv = argv[1:]
+		for len(argv) > 0 && strings.Contains(argv[0], "=") && !strings.HasPrefix(argv[0], "-") {
+			argv = argv[1:]
+		}
+	}
+	return argv
+}
+
+func VerifyLaneTools(execution NativeExecution, runnerArgv []string, node string) error {
+	if RequiresFreshCargo(execution.Checks) {
+		return recordError("selected Rust toolchain requires fresh execution")
+	}
+	for _, check := range execution.Checks {
+		if len(check.Argv) > 0 && check.Argv[0] == "/usr/bin/env" {
+			if _, err := NativeExecutableDigest(check.Argv[0]); err != nil {
+				return err
+			}
+		}
+		argv := directCheckCommand(check.Argv)
+		if len(argv) == 0 || !filepath.IsAbs(argv[0]) {
+			return recordError("lane command unavailable")
+		}
+		actual, err := NativeExecutableDigest(argv[0])
+		if err != nil || actual != check.SHA256 {
+			return recordError("current lane command differs")
+		}
+		if _, interpreter, code := AdviceCommand(argv[:1]); code != "" || interpreter != "" {
+			return recordError("lane command interpreter unmeasured")
+		}
+	}
+	if prefix, ok := strings.CutSuffix(filepath.Base(execution.RunnerExecutable), "-qualify-house-local"); ok {
+		if len(runnerArgv) != 3 || runnerArgv[0] != execution.RunnerExecutable || runnerArgv[1] != "send" || runnerArgv[2] != node || !wrapperToken(prefix) || !wrapperToken(node) {
+			return recordError("lane wrapper command")
+		}
+		return verifyHouseLaneWrapper(execution, prefix, node)
+	}
+	return nil
+}
+
+func wrapperToken(s string) bool {
+	if len(s) == 0 || len(s) > 128 || s[0] == '-' {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func verifyHouseLaneWrapper(execution NativeExecution, prefix, node string) error {
+	path := execution.RunnerExecutable
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, 16385))
+	if err != nil || len(raw) > 16384 || recordDigest(raw) != execution.RunnerExecutableSHA256 {
+		return recordError("lane wrapper observation")
+	}
+	header := `#!/bin/sh
+set -eu
+[ "$#" -eq 2 ] && [ "$1" = send ] && [ "$2" = ` + node + ` ] || exit 2
+exec `
+	runner := filepath.Join(filepath.Dir(path), prefix+"-qualify-runner")
+	pins, ok := strings.CutPrefix(string(raw), header+runner+" --"+prefix+"-locked-profile-v1 ")
+	if !ok || !strings.HasSuffix(pins, "\n") {
+		return recordError("lane wrapper format")
+	}
+	token, want, ok := strings.Cut(strings.TrimSuffix(pins, "\n"), " local-house ")
+	ref, err := state.ParseReference(token)
+	if !ok || err != nil || !state.Hex(want, 64) || ref.Path != filepath.Join(filepath.Dir(filepath.Dir(path)), prefix+"-guard-entry", "profiles", ref.SHA256+".json") {
+		return recordError("lane wrapper pins")
+	}
+	if _, err := ref.Read(4 << 20); err != nil {
+		return recordError("lane wrapper settings unavailable")
+	}
+	if actual, err := NativeExecutableDigest(runner); err != nil || actual != want {
+		return recordError("lane wrapper runner unavailable")
+	}
+	return nil
+}
+
+type LaneOrigin struct {
+	Schema        string         `json:"schema"`
+	Key           checkreuse.Key `json:"key"`
+	ReceiptSHA256 string         `json:"receipt_sha256"`
+}
+
+const LaneOriginSchema = "bifrost.guard-lane-origin.v1"
+
+func laneOriginBytes(digest string, key checkreuse.Key) ([]byte, error) {
+	return state.Encode(LaneOrigin{Schema: LaneOriginSchema, Key: key, ReceiptSHA256: digest})
+}
+
+func PublishLaneGreen(directory string, record *Record, execution NativeExecution, profile plan.Profile, jjExecutable string) error {
+	if execution.Mode != "fresh" || execution.SourceQualificationSHA256 != "" {
+		return recordError("lane origin is not fresh")
+	}
+	source, err := verifyLaneGreen(directory, record.Digest(), execution, profile)
+	if err != nil {
+		return err
+	}
+	if err := VerifyCurrentNativeIdentity(source.View(), execution, jjExecutable); err != nil {
+		return err
+	}
+	base := filepath.Join(directory, "reuse")
+	store, err := state.OpenWriterWithChildren(base, []string{"lanes"}, nil)
+	if err != nil {
+		return err
+	}
+	if err := store.Close(); err != nil {
+		return err
+	}
+	index := filepath.Join(base, "lanes")
+	raw, err := laneOriginBytes(source.Digest(), execution.Key)
+	if err != nil {
+		return err
+	}
+	if err := publishArtifact(index, "origin-"+source.Digest()+".json", raw); err != nil {
+		return err
+	}
+	return checkreuse.Publish(index, execution.Key, source.Digest())
+}
+
+func ReadLaneGreen(directory, digest string, execution NativeExecution, profile plan.Profile) (*Record, error) {
+	if !recordHex(digest, 64) {
+		return nil, recordError("lane reuse origin digest")
+	}
+	raw, err := state.Read(filepath.Join(directory, "reuse", "lanes"), "origin-"+digest+".json", 8192)
+	if err != nil {
+		return nil, err
+	}
+	want, err := laneOriginBytes(digest, execution.Key)
+	if err != nil || !bytes.Equal(raw, want) {
+		return nil, recordError("lane measurement differs from the original green")
+	}
+	return verifyLaneGreen(directory, digest, execution, profile)
+}
+
+func verifyLaneGreen(directory, digest string, execution NativeExecution, profile plan.Profile) (*Record, error) {
+	if !recordHex(digest, 64) || profile.Qualification == nil || profile.Qualification.GreenReuse != plan.GreenReuseExactContentV1 ||
+		!UsesLaneUnits(profile, true, execution.Checks) || execution.OutputCapBytes != profile.Qualification.OutputCapBytes {
+		return nil, recordError("lane reuse policy")
+	}
+	source, err := ReadRecord(filepath.Join(directory, digest+".json"))
+	if err != nil {
+		return nil, err
+	}
+	if source.Schema() != RecordSchemaV4 {
+		return nil, recordError("lane origin must be an original v4 receipt")
+	}
+	lane := source.laneView()
+	v := lane.Qualification
+	if err := VerifyLaneTools(execution, profile.Qualification.RunnerArgv, v.Node.Name); err != nil {
+		return nil, err
+	}
+	key, err := NativeReuseKey(v, execution)
+	if err != nil || key != execution.Key || v.Result != "GREEN" || lane.DeliberateRed || v.EnvironmentSHA256 != nil ||
+		v.RunnerArgvSHA256 != ArgvDigest(profile.Qualification.RunnerArgv) {
+		return nil, recordError("lane origin is not an exact fresh green")
+	}
+	for i, check := range v.Checks {
+		output, err := source.ReadOutput(check.OutputSHA256, check.OutputBytes)
+		if err != nil {
+			return nil, err
+		}
+		if err := verifyLaneRunnerResult(profile, v, execution.Checks[i], check, lane.RunnerResults[i], output); err != nil {
+			return nil, err
+		}
+		if check.OutputRef != nil {
+			if _, err := source.ReadOutput(check.OutputRef.SHA256, check.OutputRef.Bytes); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if v.ReproducerRef != nil && v.ReproducerRef.Kind == "REPRODUCER" {
+		if _, err := source.ReadOutput(v.ReproducerRef.SHA256, v.ReproducerRef.Bytes); err != nil {
+			return nil, err
+		}
+	}
+	return source, nil
+}
+
 func verifyCurrentNativeReuse(ctx context.Context, reader jj.Reader, record *Record, landingPlan *plan.Plan, profile plan.Profile) error {
 	execution := record.Execution()
 	if execution == nil {
@@ -240,7 +434,12 @@ func verifyCurrentNativeReuse(ctx context.Context, reader jj.Reader, record *Rec
 	if directory == "" {
 		return recordError("reuse origin store unavailable")
 	}
-	source, err := ReadNativeGreen(directory, execution.SourceQualificationSHA256, execution.Key)
+	var source *Record
+	if UsesLaneUnits(profile, landingPlan.View().Train != nil, selection.Checks) {
+		source, err = ReadLaneGreen(directory, execution.SourceQualificationSHA256, *execution, profile)
+	} else {
+		source, err = ReadNativeGreen(directory, execution.SourceQualificationSHA256, execution.Key)
+	}
 	if err != nil {
 		return err
 	}
@@ -268,6 +467,17 @@ func CurrentNativeControllerDigest() (string, error) {
 }
 
 func VerifyCurrentNativeIdentity(v RecordInput, execution NativeExecution, jjExecutable string) error {
+
+	if RequiresFreshCargo(execution.Checks) {
+		return recordError("selected Rust toolchain requires fresh execution")
+	}
+	for _, check := range execution.Checks {
+		if argv := directCheckCommand(check.Argv); len(argv) > 0 && argv[0] == "/usr/bin/cargo" {
+			if actual, err := cargoProxy(); err != nil || actual != check.SHA256 {
+				return recordError("current Cargo proxy differs")
+			}
+		}
+	}
 	controller, err := CurrentNativeControllerDigest()
 	if err != nil || controller != execution.ControllerSHA256 || v.EnvironmentSHA256 != nil {
 		return recordError("current controller or explicit environment unavailable")

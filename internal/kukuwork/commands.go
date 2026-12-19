@@ -20,7 +20,7 @@ const Usage = `Usage:
   kuku branch show NAME --profile FILE@SHA256 [--json]
   kuku branch promote NAME --profile FILE@SHA256 --commit COMMIT --expected TIP [--actor NAME] [--check EXTRA ...] [--json]
   kuku branch reconcile NAME --record SHA256 --profile FILE@SHA256 [--json]
-  kuku leaf open NAME --profile FILE@SHA256 --purpose TEXT [--revision COMMIT] [--json]
+  kuku leaf open NAME --profile FILE@SHA256 --purpose TEXT [--revision COMMIT | --attach-bough NAME] [--json]
   kuku leaf inspect NAME --profile FILE@SHA256 [--json]
   kuku leaf close NAME --profile FILE@SHA256 [--ack-boot BOOT_ID --ack-uninspectable PID@START_TICKS ...] [--json]
 `
@@ -93,7 +93,7 @@ func run(ctx context.Context, args []string, locked *string, streams guardruntim
 	}
 	reference := fs.String("profile", initialReference, "immutable settings reference")
 	asJSON := fs.Bool("json", false, "JSON result")
-	var purpose, revision, candidate, expected, actor, ackBoot, record string
+	var attach, purpose, revision, candidate, expected, actor, ackBoot, record string
 	var extraChecks checks
 	var acknowledgments checks
 	switch kind + "/" + action {
@@ -111,6 +111,7 @@ func run(ctx context.Context, args []string, locked *string, streams guardruntim
 	case "branch/reconcile":
 		fs.StringVar(&record, "record", "", "exact SHA-256 of the unresolved branch record")
 	case "leaf/open":
+		fs.StringVar(&attach, "attach-bough", "", "explicit Bough name for retirement membership")
 		fs.StringVar(&revision, "revision", "", "exact source revision")
 		fs.StringVar(&purpose, "purpose", "", "purpose of the workspace")
 	default:
@@ -139,7 +140,7 @@ func run(ctx context.Context, args []string, locked *string, streams guardruntim
 	if kind == "branch" {
 		return kukubranch.Run(ctx, *reference, kukubranch.Request{Action: action, Name: name, Purpose: purpose, Candidate: candidate, Expected: expected, Actor: actor, RecordSHA256: record, Commits: fs.Args(), Checks: extraChecks}, *asJSON, streams, hooks.Admit, hooks.Promote)
 	}
-	return kukuleaf.Run(ctx, *reference, kukuleaf.Request{Action: action, Name: name, Revision: revision, Purpose: purpose, AckBoot: ackBoot, Acknowledge: acknowledgments}, *asJSON, streams, hooks.Admit, hooks.LandedRecovery)
+	return kukuleaf.Run(ctx, *reference, kukuleaf.Request{AttachBough: attach, Action: action, Name: name, Revision: revision, Purpose: purpose, AckBoot: ackBoot, Acknowledge: acknowledgments}, *asJSON, streams, hooks.Admit, hooks.LandedRecovery)
 }
 
 func usageRefusal(stderr io.Writer, message, fix string) int {

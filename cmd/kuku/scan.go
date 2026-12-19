@@ -37,6 +37,25 @@ func runScan(ctx context.Context, args []string, out, diag io.Writer) int {
 		return usageRefusal(diag, "scan accepts no positional arguments", "use --dir DIR to select the scan target")
 	}
 
+	provided := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { provided[f.Name] = true })
+	for _, name := range []string{"config", "preset", "dir", "scanners", "out", "init-config", "human-review"} {
+		if provided[name] && fs.Lookup(name).Value.String() == "" {
+			return usageRefusal(diag, "empty --"+name, "supply the documented value or omit the option")
+		}
+		if *detect && provided[name] {
+			return usageRefusal(diag, "--detect cannot run a second operation", "use kuku scan --detect [--json]")
+		}
+	}
+	if *detect && provided["api-verify"] {
+		return usageRefusal(diag, "--detect accepts no verification options", "use kuku scan --detect [--json]")
+	}
+	if provided["config"] && provided["preset"] {
+		return usageRefusal(diag, "ambiguous scan policy", "choose either --config or --preset")
+	}
+	if *initConfig != "" && (provided["dir"] || provided["out"]) {
+		return usageRefusal(diag, "--init-config writes only a policy", "scan the directory in a separate invocation")
+	}
 	if *detect {
 		detected := releasescan.DetectInstalled()
 		if *asJSON {
@@ -55,7 +74,9 @@ func runScan(ctx context.Context, args []string, out, diag io.Writer) int {
 				state = "installed"
 				detail = d.Path
 			}
-			fmt.Fprintf(out, "%-12s %-9s [%s] %s\n", d.Name, state, d.License, detail)
+			if _, err := fmt.Fprintf(out, "%-12s %-9s [%s] %s\n", d.Name, state, d.License, detail); err != nil {
+				return reportWriteFailure(diag, err)
+			}
 		}
 		return 0
 	}
@@ -68,6 +89,12 @@ func runScan(ctx context.Context, args []string, out, diag io.Writer) int {
 		policy, err = releasescan.PolicyForPreset(*preset)
 	}
 	if err != nil {
+		return writeScanError(out, diag, *asJSON, "RELEASE_SCAN_POLICY_INVALID", err)
+	}
+	if provided["api-verify"] {
+		policy.APIVerify = *apiVerify
+	}
+	if err := policy.Validate(); err != nil {
 		return writeScanError(out, diag, *asJSON, "RELEASE_SCAN_POLICY_INVALID", err)
 	}
 	if *scannersFlag != "" {
@@ -89,9 +116,7 @@ func runScan(ctx context.Context, args []string, out, diag io.Writer) int {
 			return usageRefusal(diag, "invalid --human-review value", "use --human-review=true or --human-review=false")
 		}
 	}
-	if *apiVerify {
-		policy.APIVerify = true
-	}
+
 	if err := policy.Validate(); err != nil {
 		return writeScanError(out, diag, *asJSON, "RELEASE_SCAN_POLICY_INVALID", err)
 	}
@@ -101,17 +126,26 @@ func runScan(ctx context.Context, args []string, out, diag io.Writer) int {
 		if err != nil {
 			return writeScanError(out, diag, *asJSON, "RELEASE_SCAN_POLICY_INVALID", err)
 		}
-		if _, err := os.Lstat(*initConfig); err == nil {
-			return writeScanError(out, diag, *asJSON, "RELEASE_SCAN_CONFIG_EXISTS", fmt.Errorf("%s already exists; choose a fresh path", *initConfig))
+		file, e := os.OpenFile(*initConfig, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		if os.IsExist(e) {
+			return writeScanError(out, diag, *asJSON, "RELEASE_SCAN_CONFIG_EXISTS", fmt.Errorf("%s already exists. Choose a fresh path", *initConfig))
 		}
-		if err := os.WriteFile(*initConfig, encoded, 0644); err != nil {
-			return writeScanError(out, diag, *asJSON, "RELEASE_SCAN_WRITE_FAILED", err)
+		if e == nil {
+			_, e = file.Write(encoded)
+			e = errors.Join(e, file.Close())
+		}
+		if e != nil {
+			return writeScanError(out, diag, *asJSON, "RELEASE_SCAN_WRITE_FAILED", e)
 		}
 		if *asJSON {
-			_ = json.NewEncoder(out).Encode(map[string]any{"schema": "kuku.scan-init.v1", "ok": true, "path": *initConfig, "preset": policy.Preset})
+			if err := json.NewEncoder(out).Encode(map[string]any{"schema": "kuku.scan-init.v1", "ok": true, "path": *initConfig, "preset": policy.Preset}); err != nil {
+				return reportWriteFailure(diag, err)
+			}
 			return 0
 		}
-		fmt.Fprintf(out, "Wrote starter scan policy (%s) to %s\n", policy.Preset, *initConfig)
+		if _, err := fmt.Fprintf(out, "Wrote starter scan policy (%s) to %s\n", policy.Preset, *initConfig); err != nil {
+			return reportWriteFailure(diag, err)
+		}
 		return 0
 	}
 
@@ -137,16 +171,24 @@ func runScan(ctx context.Context, args []string, out, diag io.Writer) int {
 			return reportWriteFailure(diag, err)
 		}
 	} else {
-		fmt.Fprintf(out, "SCAN_STATUS=%s scanners_run=%d findings=%d allowlisted=%d human_review=%t report_sha256=%s\n",
-			report.Status, len(report.ScannersRun), len(report.ActiveFindings), report.AllowlistedCount, report.HumanReviewRequired, reportSHA)
+		if _, err := fmt.Fprintf(out, "SCAN_STATUS=%s scanners_run=%d findings=%d allowlisted=%d human_review=%t report_sha256=%s\n",
+			report.Status, len(report.ScannersRun), len(report.ActiveFindings), report.AllowlistedCount, report.HumanReviewRequired, reportSHA); err != nil {
+			return reportWriteFailure(diag, err)
+		}
 		for _, f := range report.ActiveFindings {
-			fmt.Fprintf(diag, "FINDING [%s/%s] %s:%d %s (fingerprint=%s)\n", f.Scanner, f.RuleID, f.File, f.Line, f.SnippetRedacted, f.SecretFingerprint)
+			if _, e := fmt.Fprintf(diag, "FINDING [%s/%s] %s:%d %s (fingerprint=%s)\n", f.Scanner, f.RuleID, f.File, f.Line, f.SnippetRedacted, f.SecretFingerprint); e != nil {
+				return 4
+			}
 		}
 		if report.Status == releasescan.StatusReviewRequired {
-			fmt.Fprintf(out, "REVIEW_NEXT: inspect the report (digest %s) before publishing (or set \"human_review\": false / --human-review=false)\n", reportSHA)
+			if _, err := fmt.Fprintf(out, "REVIEW_NEXT: inspect the report (digest %s) before publishing (or set \"human_review\": false / --human-review=false)\n", reportSHA); err != nil {
+				return reportWriteFailure(diag, err)
+			}
 		}
 		if runErr != nil {
-			fmt.Fprintf(diag, "%s\n", runErr.Error())
+			if _, e := fmt.Fprintf(diag, "%s\n", runErr.Error()); e != nil {
+				return 4
+			}
 		}
 	}
 
@@ -166,10 +208,14 @@ func runScan(ctx context.Context, args []string, out, diag io.Writer) int {
 
 func writeScanError(out, diag io.Writer, asJSON bool, code string, err error) int {
 	if asJSON {
-		_ = json.NewEncoder(out).Encode(map[string]any{"ok": false, "code": code, "message": err.Error()})
+		if e := json.NewEncoder(out).Encode(map[string]any{"ok": false, "code": code, "message": err.Error()}); e != nil {
+			return reportWriteFailure(diag, e)
+		}
 		return 1
 	}
-	fmt.Fprintf(diag, "%s: %s\n", code, err.Error())
+	if _, e := fmt.Fprintf(diag, "%s: %s\n", code, err.Error()); e != nil {
+		return 4
+	}
 	return 1
 }
 

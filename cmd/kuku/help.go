@@ -14,33 +14,135 @@ func writeHelp(out, diag io.Writer, text string) int {
 }
 
 func requestedHelp(args []string) (string, bool) {
-	if args[0] == "help" {
-		if len(args) == 1 {
+	if len(args) == 0 {
+		return "", false
+	}
+	var route []string
+	switch {
+	case args[0] == "help":
+		route = args[1:]
+		if len(route) == 0 || (len(route) == 1 && helpFlag(route[0])) {
 			return helpText(), true
 		}
-		if len(args) == 2 && knownCommand(args[1]) {
-			return commandHelp(args[1]), true
+		if len(route) == 1 && route[0] == "exits" {
+			return exitGuide(), true
 		}
+	case len(args) >= 2 && helpFlag(args[len(args)-1]):
+		route = args[:len(args)-1]
+	default:
+		return "", false
 	}
-	if len(args) == 2 && knownCommand(args[0]) && helpFlag(args[1]) {
-		return commandHelp(args[0]), true
+	if len(route) == 1 && route[0] == "help" {
+		return helpText(), true
 	}
-	if len(args) == 3 && (args[0] == "branch" || args[0] == "leaf" || args[0] == "bough" || args[0] == "stones" || args[0] == "shim") && helpFlag(args[2]) ||
-		len(args) == 4 && args[0] == "bough" && args[1] == "wall" && args[2] == "new" && helpFlag(args[3]) {
-		prefix := "  kuku " + args[0] + " " + args[1] + " "
-		for _, line := range strings.Split(usage, "\n") {
-			if strings.HasPrefix(line, prefix) || strings.TrimSpace(line) == strings.TrimSpace(prefix) {
-				return "Usage:\n" + line + "\n", true
-			}
-		}
+	if !knownCommand(route[0]) {
+		return "", false
 	}
-	return "", false
+	if len(route) == 1 {
+		return commandHelp(route[0]), true
+	}
+	switch route[0] {
+	case "config", "next", "branch", "leaf", "bough", "stones", "shim":
+	default:
+		return "", false
+	}
+	if len(route) != 2 && !(len(route) == 3 && route[0] == "bough" && route[1] == "wall" && route[2] == "new") {
+		return "", false
+	}
+
+	if route[1] == "" || strings.Trim(route[1], "abcdefghijklmnopqrstuvwxyz-") != "" || route[1][0] == '-' {
+		return "", false
+	}
+	body := usageLines(strings.Join(route, " "))
+	if body == "" {
+		return "", false
+	}
+	if route[0] == "next" {
+		body += nextHelp(route[1])
+	} else if route[0] == "bough" {
+		body += boughHelp()
+	}
+	return "Usage:\n" + body + "\n" + exitHelp(route[0]), true
 }
 
-func knownCommand(command string) bool {
+func usageLines(route string) string {
+	var result strings.Builder
+	prefix := "  kuku " + route
+	for _, line := range strings.Split(usage, "\n") {
+		if line == prefix || strings.HasPrefix(line, prefix+" ") {
+			result.WriteString(line + "\n")
+		}
+	}
+	return result.String()
+}
+
+func exitHelp(command string) string {
+	var meaning string
 	switch command {
-	case "init", "check", "land", "rollback", "qualify", "config", "doctor", "status", "version", "verify-release", "scan", "jj", "git", "shim", "branch", "leaf", "bough", "stones":
-		return true
+	case "check":
+		meaning = "0 green, 1 red, 4 unavailable, 130 interrupted. A Bough refusal exits 1."
+	case "land", "rollback", "qualify":
+		meaning = "0 completed, 1 refused or incomplete. Inspect the receipt before retrying."
+	case "stones":
+		meaning = "0 completed, 1 refused, 2 BLOCKED, 3 RECONCILED, 4 off, unavailable or UNCERTAIN."
+	case "scan":
+		meaning = "0 completed, 1 findings or failure, 2 review required, 4 scanner unavailable."
+	case "version":
+		meaning = "0 report complete, 4 requested identity unavailable."
+	case "verify-release":
+		meaning = "0 verified, 1 verification failed."
+	case "doctor", "status":
+		meaning = "0 healthy, 1 problem or unavailable observation."
+	case "jj", "git", "shim":
+		meaning = "0 completed, 1 refused, 4 unavailable. Launched tools can return their own status."
+	case "next":
+		meaning = "0 report written even on HOLD or RED, 1 invalid evidence or mismatch."
+	case "bough":
+		meaning = "0 completed, 1 refused or incomplete. Check retained state before retrying."
+	default:
+		meaning = "0 completed, 1 refused or failed."
+	}
+	return "Exits: " + meaning + " Usage errors exit 64.\n"
+}
+
+func exitGuide() string {
+	var s strings.Builder
+	s.WriteString("Exit codes by command\nA report write failure can return 4. Read the operation status before retrying.\n")
+	for _, name := range commands {
+		s.WriteString("  " + name + "  " + exitHelp(name))
+	}
+	return s.String()
+}
+
+func nextHelp(verb string) string {
+	switch verb {
+	case "example":
+		return "Write a synthetic snapshot to standard output. Save it as JSON to try the reports.\n"
+	case "capture":
+		return "Use private copies of contiguous saved queue rows and their matching records.\nSelect up to 64 trains with --last or one with --train. --include-paths reveals project paths.\nExit 0 means snapshot written. A HOLD still applies.\n"
+	case "attest":
+		return "Emit one unsigned in-toto Statement v1. The recipe declares the platform and builder.\n"
+	case "compare":
+		return "Compare two unsigned claims without reading their artifacts. Differences exit 1.\n"
+	case "verify":
+		return "Match an unsigned statement against supplied files and declared recipe fields.\nA mismatch exits 1. A match does not authenticate the builder.\n"
+	}
+	detail := map[string]string{
+		"explain":  "Read a snapshot or a private saved queue. Select up to 512 trains with --last or one with --train.\nA supplied plan explains only its own train.",
+		"stack":    "Preview observed ancestry, prerequisites and path contacts. --before compares an earlier snapshot.\nSemantic compatibility remains UNKNOWN. --json includes counts for every pair.",
+		"simulate": "Model fixed outcomes and costs. Compare each width with serial decisions and time.\nDeltas subtract width 1. Use --json --summary to omit detailed attempts.",
+		"isolate":  "Propose one trial at a time. Record observed results externally and replay with --trials.\nDefaults are 16 trials and 600000 ms. Every trial includes prerequisites.\nWith five or more items, narrow one failing prefix. Other failures can go untested.",
+	}
+	return detail[verb] + "\nExit 0 means report written, even on HOLD or RED. No checks run and no refs move.\n"
+}
+
+var commands = []string{"init", "check", "land", "rollback", "qualify", "config", "doctor", "status", "version", "verify-release", "scan", "jj", "git", "shim", "branch", "leaf", "bough", "stones", "next"}
+
+func knownCommand(command string) bool {
+	for _, name := range commands {
+		if command == name {
+			return true
+		}
 	}
 	return false
 }
@@ -50,22 +152,26 @@ func helpFlag(value string) bool { return value == "--help" || value == "-h" }
 func commandHelp(command string) string {
 	var result strings.Builder
 	result.WriteString("Usage:\n")
-	for _, line := range strings.Split(helpText(), "\n") {
-		if strings.HasPrefix(line, "  kuku "+command+" ") {
-			result.WriteString(line + "\n")
-		}
-	}
+	result.WriteString(usageLines(command))
 	switch command {
+	case "next":
+		result.WriteString("\nOffline, advisory reports. Start with kuku next example > queue.json and\nkuku next explain --input queue.json. Use --queue on a private queue copy.\nUse --last N or --train ID on either saved queue command.\nCapture reads a contiguous supplied range. --include-paths reveals project paths.\nStack compares inclusive line ranges. Isolate prints one request at a time\n(default 16 trials, 600000 ms). Simulate models prefixes at widths 1,2,4.\nNo checks, moves or network calls. Attest emits an unsigned in-toto statement.\nVerify and compare exit 1 on mismatch. Neither authenticates a builder.\nOther reports exit 0 even if the report describes a hold or failed check.\n")
 	case "bough":
-		result.WriteString("\nUse an existing trusted project or pass --profile FILE@SHA256. Wall new writes a canonical wall in an existing private directory outside the repository. List and show inspect retained local state. Recover requires the exact retained request.\n")
+		result.WriteString(boughHelp())
 	case "stones":
 		result.WriteString("\nStones defaults to off (exit 4). The private client config selects the SSH host, key, executable and actor. Submit sends committed Git objects; only the host checks and moves its protected line. After transport loss, query the same request ID and replay only the exact submission. BLOCKED is a transient line hold (exit 2), never a refusal. Local reconcile reads the authenticated account's fixed host config; --list names unresolved requests, and --abandon applies only at the durably expected tip. RECONCILED (exit 3) clears that request's hold without claiming a landing or repeating a move. UNCERTAIN (exit 4) preserves the hold. Receive accepts no config path and uses that same authenticated account home.\n")
 	case "check":
-		result.WriteString("\nIn a configured project, omitted inputs use its object store, @- as the\ncandidate and main as the base. Names are resolved once and pinned. Explicit\n--git-dir, --commit and --base values take precedence; explicit commit and base\nvalues must be full lowercase IDs. Without a configured project, supply all three.\nChecks are advice, run as you without a sandbox, and do not move refs.\n")
+		result.WriteString("\nIn a configured project, omitted inputs use its object store, @- as the\ncandidate and main as the base. Names are resolved once and pinned. Explicit\n--git-dir, --commit and --base values take precedence; explicit commit and base\nvalues must be full lowercase IDs. Without a configured project, supply all three.\nChecks run as you and do not move refs. Isolation defaults to off.\nUse --isolation env, unshare or bwrap to strengthen the policy.\n")
+		result.WriteString("For the separate wall policy see kuku help bough.\n")
+		result.WriteString("--profile uses the local repository's frozen PATH and tool pins.\n--compare-check TREE@SHA256 compares a previous CHECK_IDENTITY for the same\ntree. Differences are diagnostic only. The check runs again.\n")
 	case "init":
 		result.WriteString("\n--repo selects the project; --home selects kuku's private settings folder.\n--jj selects Jujutsu. --check gives the check command; --check-tool and\nrepeatable --check-arg give it as explicit arguments. --green-reuse allows\nreuse of exact green results; --no-green-reuse disables it. --jj-guards enables\nexplicitly routed guards; --no-jj-guards disables those optional rails.\n--git selects the Git executable used to verify physical protected refs.\nOnly the portable command, line and choices enter project kuku.toml; resolved\ntool paths, hashes, execution home and trust remain private to this machine.\n--json writes machine-readable output.\n")
 	case "land", "rollback", "qualify":
-		result.WriteString("\n--profile selects an immutable FILE@SHA256 settings generation.\nWith a native local-byte-pin profile, land defaults to @- onto main and JJ names\nare resolved once, shown, and pinned. Signed profiles require full commit IDs\nand an explicit --profile for every command. Project kuku.toml supplies native\nsettings when --profile is omitted. --actor labels the operation. Repeat\n--check to add checks. --json preserves the full transaction report.\nChecks run as you, with no sandbox.\n")
+		result.WriteString("\n--profile selects an immutable FILE@SHA256 settings generation.\nWith a native local-byte-pin profile, land defaults to @- onto main and JJ names\nare resolved once, shown, and pinned. Signed profiles require full commit IDs\nand an explicit --profile for every command. Project kuku.toml supplies native\nsettings when --profile is omitted. --actor labels the operation. Repeat\n--check to add checks. --json preserves the full transaction report.\nChecks use the project's isolation policy. The default is off.\n")
+		if command == "land" {
+			result.WriteString("For exact Bough heads and recovery see kuku help bough.\n")
+			result.WriteString("Local land requires the configured checks to cover the committed check list\nwhen present. --compare-check TREE@SHA256 reports drift from a previous local\nCHECK_IDENTITY on the same tree. Comparison never authorizes a move.\n")
+		}
 		if command == "rollback" {
 			result.WriteString("--to GOOD is required; native profiles default --expected to main and accept\nJJ names. Signed profiles require both full IDs. Rollback checks a new restoring\ncommit; it never rewinds the protected line.\n")
 		} else if command == "qualify" {
@@ -76,12 +182,24 @@ func commandHelp(command string) string {
 	case "shim":
 		result.WriteString("\nOpt-in multi-call PATH shim for jj and git. When invoked as jj or git inside a\nconfigured Kukunochi project, routes through kuku's command guards; outside\nconfigured projects, passes through to the next real executable on PATH.\nNever modifies ~/.zshrc, ~/.bashrc, or other shell startup files.\n")
 	case "doctor", "status":
-		result.WriteString("\nRead-only. --profile is required; no current profile is selected implicitly.\n--json writes the observations as JSON. status prints a complete land command\nusing the protected tip and your finished commit at @-.\n")
+		if command == "doctor" {
+			result.WriteString("\nUse --cargo-root alone to measure the local Cargo proxy and a concrete Rust installation.\nSupply both digests to check a previous measurement. No compiler is run.\n")
+		}
+		result.WriteString("\nProject inspection is read-only and requires --profile. No profile is selected implicitly.\n--json writes the observations as JSON. status prints a complete land command\nusing the protected tip and your finished commit at @-.\n")
+	case "version":
+		result.WriteString("\nInspect the running binary and compare its identity with an optional pinned BUILDINFO file. Use verify-release for publisher signatures.\n")
+	case "branch":
+		result.WriteString("\nCreate a branch with a purpose, collect exact commits and inspect it with show. Promotion needs a verified scope and exact expected tip. Reconcile uses the retained record digest.\n")
+	case "leaf":
+		result.WriteString("\nOpen a named workspace at a revision or attach it to a Bough. Inspect it before closing. Preserve any unfinished changes.\n")
+	case "jj", "git":
+		result.WriteString("\nPut tool arguments after --. An override records a reason and cannot authorize a protected move.\n")
 	case "verify-release":
 		result.WriteString("\nOffline verification of a packaged Kukunochi release directory.\nVerifies SHA256SUMS.sig.json with the trusted Ed25519 public key (64 lowercase\nhex characters or file path), checks every file listed in SHA256SUMS, and\ncross-checks BUILDINFO.json source_commit when present. Exit 0 if verified.\n")
 	case "scan":
-		result.WriteString("\nPre-publication secret and leak scanner gate using external adapters\n(kingfisher, betterleaks, titus, gitleaks, trufflehog) plus an optional\nopt-in built-in scanner (off by default). Run --detect to see installed\nscanners and install hints, or --init-config FILE to write a starter policy.\nHuman review defaults ON (exit 2 with --review-ack digest) and can be toggled\noff with --human-review=false. Live API verification is opt-in (--api-verify).\n")
+		result.WriteString("\nPre-publication secret and leak scanner gate using external adapters\n(kingfisher, betterleaks, titus, gitleaks, trufflehog) plus an optional\nopt-in built-in scanner (off by default). Run --detect to see installed\nscanners and install hints, or --init-config FILE to write a starter policy.\nHuman review defaults ON (exit 2). Keep the report digest for review. Turn it\noff with --human-review=false. Live API verification is opt-in (--api-verify).\n")
 	}
+	result.WriteString("\n" + exitHelp(command))
 	return result.String()
 }
 

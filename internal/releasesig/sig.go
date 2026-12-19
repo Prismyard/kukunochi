@@ -341,13 +341,9 @@ func ParseChecksums(raw []byte) (map[string]string, []string, error) {
 }
 
 func VerifyReleaseDir(dir string, pub ed25519.PublicKey, expectedTag string) (VerifyReport, error) {
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() {
-		return VerifyReport{}, fmt.Errorf("%w: release directory is unreadable or not a directory", ErrArtifactMismatch)
-	}
-	sumsRaw, err := readBoundedRegularFile(filepath.Join(dir, ChecksumsFile), maxSumsSize)
+	sumsRaw, err := readChecksums(dir)
 	if err != nil {
-		return VerifyReport{}, fmt.Errorf("%w: read %s: %v", ErrArtifactMismatch, ChecksumsFile, err)
+		return VerifyReport{}, err
 	}
 	sigRaw, err := readBoundedRegularFile(filepath.Join(dir, SignatureFile), maxEnvelopeSize)
 	if err != nil {
@@ -357,6 +353,30 @@ func VerifyReleaseDir(dir string, pub ed25519.PublicKey, expectedTag string) (Ve
 	if err != nil {
 		return VerifyReport{}, err
 	}
+	return verifyPayload(dir, sig, pub, expectedTag, sumsRaw)
+}
+
+func VerifyReleasePayload(dir string, sig Signature, pub ed25519.PublicKey, expectedTag string) (VerifyReport, error) {
+	sumsRaw, err := readChecksums(dir)
+	if err != nil {
+		return VerifyReport{}, err
+	}
+	return verifyPayload(dir, sig, pub, expectedTag, sumsRaw)
+}
+
+func readChecksums(dir string) ([]byte, error) {
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("%w: release directory is unreadable or not a directory", ErrArtifactMismatch)
+	}
+	sumsRaw, err := readBoundedRegularFile(filepath.Join(dir, ChecksumsFile), maxSumsSize)
+	if err != nil {
+		return nil, fmt.Errorf("%w: read %s: %v", ErrArtifactMismatch, ChecksumsFile, err)
+	}
+	return sumsRaw, nil
+}
+
+func verifyPayload(dir string, sig Signature, pub ed25519.PublicKey, expectedTag string, sumsRaw []byte) (VerifyReport, error) {
 	if err := Verify(sig, pub, expectedTag, sumsRaw); err != nil {
 		return VerifyReport{}, err
 	}
@@ -390,7 +410,8 @@ func VerifyReleaseDir(dir string, pub ed25519.PublicKey, expectedTag string) (Ve
 			if err := json.Unmarshal(rawBI, &bi); err != nil {
 				return VerifyReport{}, fmt.Errorf("%w: decode BUILDINFO.json: %v", ErrArtifactMismatch, err)
 			}
-			if bi.SourceCommit != "" && bi.SourceCommit != sig.SourceCommit && bi.SourceOnlyGitCommit != sig.SourceCommit {
+			if (bi.SourceCommit != "" || bi.SourceOnlyGitCommit != "") &&
+				bi.SourceCommit != sig.SourceCommit && bi.SourceOnlyGitCommit != sig.SourceCommit {
 				return VerifyReport{}, fmt.Errorf("%w: BUILDINFO.json commit differs from signed source_commit", ErrArtifactMismatch)
 			}
 		}

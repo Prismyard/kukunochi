@@ -331,7 +331,7 @@ func validateTrunkGeneration(pair Pair, policy ValidationPolicy, ops jsonOps) (V
 			return ValidatedPair{}, err
 		}
 
-		return ValidatedPair{Family: pair.Family, Transaction: pair.Transaction, SchemaVersion: version, TerminalState: state}, nil
+		return ValidatedPair{Family: pair.Family, Transaction: pair.Transaction, SchemaVersion: version, TerminalState: state, generationCandidate: facts.candidate}, nil
 	}
 	after, _ := fieldString(terminal, "default_target", "after")
 	observedLocal, _ := fieldString(terminal, "observed_after", "local_trunk")
@@ -346,7 +346,7 @@ func validateTrunkGeneration(pair Pair, policy ValidationPolicy, ops jsonOps) (V
 		aliasConfig: observedAliasConfig, validatedAliasConfig: alias, defaultTarget: after, defaultParent: observedParent,
 	}
 	return ValidatedPair{Family: pair.Family, Transaction: pair.Transaction, SchemaVersion: version,
-		TerminalState: state, projection: projection}, nil
+		TerminalState: state, projection: projection, generationCandidate: facts.candidate}, nil
 }
 
 func generationSchemas(intentSchema string) (int, string) {

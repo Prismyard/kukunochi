@@ -179,6 +179,15 @@ func (w *RunnerLeaseWriter) Close() error {
 func (w *RunnerLeaseWriter) Intent() RunnerLeaseIntent { return w.lease.Intent }
 func (w *RunnerLeaseWriter) Ref() RunnerLeaseRef       { return w.lease.Ref }
 
+type runnerCargoCleanup struct {
+	Schema       string          `json:"schema"`
+	Request      string          `json:"request_sha256"`
+	Intent       string          `json:"intent_sha256"`
+	Unit         string          `json:"unit_id"`
+	Received     string          `json:"received_path"`
+	NodeEvidence json.RawMessage `json:"node_evidence"`
+}
+
 func (w *RunnerLeaseWriter) PublishCargoCleanup(raw []byte) error {
 	if len(raw) == 0 || len(raw) > 4096 || !json.Valid(raw) {
 		return leaseError("invalid Cargo cleanup record")
@@ -186,14 +195,7 @@ func (w *RunnerLeaseWriter) PublishCargoCleanup(raw []byte) error {
 	if err := w.Recheck(); err != nil {
 		return err
 	}
-	data, err := runnerCanonical(struct {
-		Schema       string          `json:"schema"`
-		Request      string          `json:"request_sha256"`
-		Intent       string          `json:"intent_sha256"`
-		Unit         string          `json:"unit_id"`
-		Received     string          `json:"received_path"`
-		NodeEvidence json.RawMessage `json:"node_evidence"`
-	}{"bifrost.guard-cargo-cleanup.v1", w.lease.Ref.RequestSHA256, w.lease.Ref.IntentSHA256,
+	data, err := runnerCanonical(runnerCargoCleanup{"bifrost.guard-cargo-cleanup.v1", w.lease.Ref.RequestSHA256, w.lease.Ref.IntentSHA256,
 		w.lease.Intent.UnitID, w.lease.Intent.ReceivedPath, json.RawMessage(raw)})
 	if err != nil {
 		return err
@@ -376,7 +378,16 @@ func ReadRunnerLease(directory, requestSHA string) (RunnerLease, error) {
 		return joined, err
 	}
 	defer root.Close()
-	raw, err := state.Read(directory, leaseName("request", requestSHA), MaxBytes)
+	return readRunnerLeaseRecords(directory, requestSHA, func(name string) ([]byte, error) {
+		return state.Read(directory, name, MaxBytes)
+	}, func(records map[string][]byte) error {
+		return confirmRunnerLeaseRead(directory, root, identity, records)
+	})
+}
+
+func readRunnerLeaseRecords(directory, requestSHA string, read func(string) ([]byte, error), confirm func(map[string][]byte) error) (RunnerLease, error) {
+	var joined RunnerLease
+	raw, err := read(leaseName("request", requestSHA))
 	if err != nil || runnerDigest(raw) != requestSHA {
 		return joined, leaseError("request custody or digest")
 	}
@@ -384,7 +395,7 @@ func ReadRunnerLease(directory, requestSHA string) (RunnerLease, error) {
 	if err != nil {
 		return joined, err
 	}
-	intentRaw, err := state.Read(directory, leaseName("intent", requestSHA), MaxBytes)
+	intentRaw, err := read(leaseName("intent", requestSHA))
 	if err != nil {
 		return joined, err
 	}
@@ -397,9 +408,9 @@ func ReadRunnerLease(directory, requestSHA string) (RunnerLease, error) {
 	i := joined.Intent
 	joined.Ref = RunnerLeaseRef{directory, requestSHA, runnerDigest(intentRaw), "", i.LeaseID, i.ReceivedPath, i.UnitID}
 	records := map[string][]byte{leaseName("request", requestSHA): raw, leaseName("intent", requestSHA): intentRaw}
-	terminalRaw, err := state.Read(directory, leaseName("terminal", requestSHA), MaxBytes)
+	terminalRaw, err := read(leaseName("terminal", requestSHA))
 	if errors.Is(err, os.ErrNotExist) {
-		return joined, confirmRunnerLeaseRead(directory, root, identity, records)
+		return joined, confirm(records)
 	}
 	if err != nil {
 		return joined, err
@@ -411,7 +422,7 @@ func ReadRunnerLease(directory, requestSHA string) (RunnerLease, error) {
 	if !validArtifact(terminal.Evidence) {
 		return joined, leaseError("evidence ref")
 	}
-	evidenceRaw, err := state.Read(directory, leaseName("evidence", terminal.Evidence.SHA256), MaxBytes)
+	evidenceRaw, err := read(leaseName("evidence", terminal.Evidence.SHA256))
 	if err != nil || runnerDigest(evidenceRaw) != terminal.Evidence.SHA256 || int64(len(evidenceRaw)) != terminal.Evidence.Bytes {
 		return joined, leaseError("evidence custody or digest")
 	}
@@ -424,7 +435,7 @@ func ReadRunnerLease(directory, requestSHA string) (RunnerLease, error) {
 	}
 	joined.Terminal, joined.Evidence, joined.Ref.TerminalSHA256 = &terminal, &evidence, runnerDigest(terminalRaw)
 	records[leaseName("terminal", requestSHA)], records[leaseName("evidence", terminal.Evidence.SHA256)] = terminalRaw, evidenceRaw
-	return joined, confirmRunnerLeaseRead(directory, root, identity, records)
+	return joined, confirm(records)
 }
 
 func confirmRunnerLeaseRead(directory string, root *os.Root, identity os.FileInfo, records map[string][]byte) error {

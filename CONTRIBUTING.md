@@ -6,8 +6,8 @@ Thank you for looking at Kukunochi.
 would like to contribute code, say so in an issue: requests to contribute are
 welcome too.
 
-**Pull requests are not accepted for 0.1.** Kukunochi is maintained by a small
-team that is also carrying other current projects. For this first release we
+**Please discuss a code contribution in an issue first.** Kukunochi is maintained by a small
+team that is also carrying other current projects. At present we
 cannot give outside code the review it deserves, so a pull request opened now
 will be closed with a pointer to this note. That is not a judgement of the
 change.

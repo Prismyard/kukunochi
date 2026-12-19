@@ -1,4 +1,37 @@
-# Kukunochi 0.2.0 Release Notes
+# Kukunochi 0.3.0
+
+## Changes since 0.2.0
+
+- Local landing requires the committed check list. Keep additional checks
+  local and configure all checks required by the project.
+- Setup rejects rustup dispatchers in place of concrete tools. Checks
+  disable automatic Rust toolchain installation.
+- Compare the inputs behind two green results with `--compare-check`.
+  A matching identity never substitutes for a landing receipt.
+- Storage failures have their own remedies. Use `kuku doctor` to inspect
+  temporary storage, then retry the same candidate after resolving the issue.
+- Check the signed checksum list with a trusted verifier and an expected
+  tag before installing a download. The [install guide](README.md#install)
+  includes a first-install path from trusted source.
+- Publisher tooling now applies an explicit `--scan-config` even when a
+  report exists. A changed outcome requires a new scan and review.
+  Contradictory scanner outcomes stop signing. Listed files and build
+  identity are checked before the detached signature is written and again
+  afterwards.
+- The publisher can pin a landed generation pair for packaging and derive
+  change subjects from the corresponding records. The binary reports the
+  supplied receipt reference without claiming to have verified the records.
+- `kuku next attest`, `kuku next verify` and `kuku next compare` handle unsigned build statements
+  offline. Verify each statement against its own artifact, manifest and
+  recipe before comparing. A matching statement alone cannot authenticate
+  a publisher or establish a provenance level.
+
+0.3.0 ships the changes above on top of 0.2.0. Its binaries, `SHA256SUMS`
+and `SHA256SUMS.sig.json` (Ed25519, the same publisher key
+`fe0b369d651dd064`) are attached to the `v0.3.0` release. The 0.2.0 notes
+below still describe the rest of the tool.
+
+## Kukunochi 0.2.0 Release Notes
 
 This payload is exported from the exact source commit recorded in
 `SOURCE_MANIFEST.json`. It is a release-only projection of the portable
@@ -249,8 +282,7 @@ guarded room closing exist in the maintainers' source and are switched off in
   silently rewritten or normalized.
 - **Scope boundaries for 0.2.0:** Local Boughs (`stones = off`) and explicit
   1:1 designated-host Stones A (`kuku stones submit`/`receive`) are included.
-  Multi-machine Stones providers (`nats` canonical, `loom`, `auto`; `git`
-  legacy), multi-machine Boughs, projected multi-line bookmark creation, remote
+  Multi-machine Stones providers, multi-machine Boughs, projected multi-line bookmark creation, remote
   check execution, signed installation adapters, and service activation are
   excluded or deferred outside this export.
 - **Deferred beyond 0.2.0:** multi-machine Stones arrives in four
@@ -394,7 +426,7 @@ optional packaging checks and release-time acceptance runs:
    `SOURCE_MANIFEST.json`.
 3. **Binary checksums (`SHA256SUMS`) and `BUILDINFO.json`:** Packaged releases
    include `SHA256SUMS` (and `BUILDINFO.json` when packaged via
-   `kuku-release package`; the earlier `0.1.0` packages shipped no
+   `kuku-release package`; the `0.1.0` and `0.2.0` releases shipped no
    `BUILDINFO.json` companion). Run `sha256sum -c SHA256SUMS`
    inside the extracted payload to verify the listed binaries (an enclosing
    archive itself requires its own separately supplied digest). After

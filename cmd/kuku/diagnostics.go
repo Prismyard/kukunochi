@@ -8,11 +8,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 
+	"github.com/prismyard/kukunochi/internal/bundle"
 	"github.com/prismyard/kukunochi/internal/jj"
+	"github.com/prismyard/kukunochi/internal/kukucheck"
 	"github.com/prismyard/kukunochi/internal/kukulocal"
 	"github.com/prismyard/kukunochi/internal/nativehelperport"
 	"github.com/prismyard/kukunochi/internal/qualification"
@@ -43,6 +47,18 @@ func runDiagnostics(ctx context.Context, args []string, out, diag io.Writer) int
 	fs.SetOutput(io.Discard)
 	reference := fs.String("profile", "", "immutable settings FILE@SHA256")
 	asJSON := fs.Bool("json", false, "write observations as JSON")
+	var root, proxy, closure string
+	if command == "doctor" {
+		for key, dst := range map[string]*string{"cargo-root": &root, "proxy-sha256": &proxy, "closure-sha256": &closure} {
+			fs.Func(key, "Cargo toolchain measurement", func(v string) error {
+				if *dst != "" || v == "" {
+					return errors.New("expected one nonempty value")
+				}
+				*dst = v
+				return nil
+			})
+		}
+	}
 	if err := fs.Parse(args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			return writeHelp(out, diag, commandHelp(command))
@@ -51,6 +67,18 @@ func runDiagnostics(ctx context.Context, args []string, out, diag io.Writer) int
 	}
 	if fs.NArg() != 0 {
 		return usageRefusal(diag, command+" takes no positional arguments", "supply --profile FILE@SHA256 explicitly")
+	}
+	if root != "" || proxy != "" || closure != "" {
+		profiled := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "profile" {
+				profiled = true
+			}
+		})
+		if profiled || root == "" || (proxy == "") != (closure == "") {
+			return usageRefusal(diag, "invalid Cargo diagnostic options", "supply --cargo-root alone or with both digests, without --profile")
+		}
+		return diagnoseCargo(ctx, root, proxy, closure, *asJSON, out, diag)
 	}
 	ref, err := state.ParseReference(*reference)
 	if err != nil {
@@ -93,6 +121,9 @@ func collectDiagnostics(ctx context.Context, command string, configuration setti
 	if d.Policy != "wild" || d.Mode() != settings.LandingLocal || d.JJ.Provenance != settings.LocalBytePin {
 		add("profile", errors.New("diagnostics require a local Kukunochi profile"), "", "run kuku init for this repository and pass its new profile reference")
 		return
+	}
+	if command == "doctor" {
+		report.Lines = append(report.Lines, checkStorage(os.TempDir()))
 	}
 	var repoErr error
 	if d.RepositoryIdentity == nil {
@@ -176,6 +207,9 @@ func collectDiagnostics(ctx context.Context, command string, configuration setti
 		for _, check := range set.Checks {
 			executed, _, err := kukulocal.CheckCommand(check.Argv, []string{})
 			if err == nil {
+				err = kukucheck.ConcreteTool(executed[0])
+			}
+			if err == nil {
 				var digest string
 				digest, err = qualification.ExecutableDigest(executed[0])
 				if err == nil && digest != check.SHA256 {
@@ -188,6 +222,8 @@ func collectDiagnostics(ctx context.Context, command string, configuration setti
 					err = errors.New("consented check interpreter path changed")
 				} else if digest, pinErr := qualification.ExecutableDigest(interpreter); pinErr != nil || digest != pin.SHA256 {
 					err = errors.New("consented check interpreter bytes changed")
+				} else {
+					err = kukucheck.ConcreteTool(interpreter)
 				}
 			}
 			add("check", err, "check executable and configured interpreter pins still match: "+strings.Join(check.Argv, " "), init)
@@ -199,6 +235,61 @@ func collectDiagnostics(ctx context.Context, command string, configuration setti
 		err = errors.New("your everyday jj does not have trunk() set to " + alias)
 	}
 	add("trunk()", err, "your everyday jj sees trunk() = "+alias, "jj -R "+shellWord(d.Roots.Repository)+" config set --repo "+shellWord(`revset-aliases."trunk()"`)+" "+shellWord(alias))
+}
+
+func checkStorage(root string) diagnosticLine {
+	problem := func(err error) diagnosticLine {
+		return diagnosticLine{"temporary storage", "PROBLEM", "TMPDIR " + root + ": " + err.Error(), kukucheck.StorageFix}
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return problem(err)
+	}
+	if !filepath.IsAbs(root) || !info.IsDir() {
+		return problem(errors.New("private checks need an absolute directory"))
+	}
+	if err := syscall.Access(root, 3); err != nil {
+		return problem(err)
+	}
+	var disk syscall.Statfs_t
+	if err := syscall.Statfs(root, &disk); err != nil {
+		return problem(err)
+	}
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+		return problem(err)
+	}
+	return storageCapacity(root, disk, limit.Cur)
+}
+
+func storageCapacity(root string, disk syscall.Statfs_t, limit uint64) diagnosticLine {
+	block := disk.Frsize
+	if block <= 0 {
+		block = disk.Bsize
+	}
+	line := diagnosticLine{Name: "temporary storage", Status: "OK", Message: "TMPDIR " + root}
+	if block <= 0 || disk.Bavail > ^uint64(0)/uint64(block) {
+		line.Status, line.Fix = "UNAVAILABLE", kukucheck.StorageFix
+		line.Message += " has no usable capacity reading"
+		return line
+	}
+	available := disk.Bavail * uint64(block)
+	line.Message += fmt.Sprintf(" has %d available bytes", available)
+	if limit != ^uint64(0) {
+		line.Message += fmt.Sprintf(", file size limit %d bytes", limit)
+	}
+	switch {
+	case disk.Flags&1 != 0:
+		line.Status, line.Message = "PROBLEM", line.Message+" on a read-only filesystem"
+	case available == 0 || disk.Files > 0 && disk.Ffree == 0 || limit == 0:
+		line.Status, line.Message = "PROBLEM", line.Message+" and cannot stage ordinary check files"
+	case limit != ^uint64(0) || available < uint64(bundle.DefaultPortableMaxBytes):
+		line.Status, line.Message = "NOTICE", line.Message+". Verify the tree and build output fit these machine limits"
+	}
+	if line.Status != "OK" {
+		line.Fix = kukucheck.StorageFix
+	}
+	return line
 }
 
 func collectFinished(ctx context.Context, reader jj.Reader, d settings.DTO, operation, reference string, report *diagnosticReport) {
@@ -385,5 +476,44 @@ func writeDiagnosticText(out io.Writer, report diagnosticReport) error {
 		return err
 	}
 	return nil
+}
+
+func diagnoseCargo(ctx context.Context, root, proxy, closure string, asJSON bool, out, diag io.Writer) int {
+	for _, digest := range []string{proxy, closure} {
+		if digest != "" && (len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "") {
+			return usageRefusal(diag, "invalid Cargo digest", "use 64 lowercase hexadecimal digits per digest")
+		}
+	}
+	measurement, err := qualification.InspectCargo(ctx, root)
+	code, status := 0, "MEASURED"
+	switch {
+	case err != nil:
+		code, status = 1, "CARGO_TOOLCHAIN_UNAVAILABLE"
+	case proxy != "":
+		switch {
+		case proxy != measurement.ProxySHA256:
+			code, status = 1, "CARGO_PROXY_DRIFT"
+		case closure != measurement.ClosureSHA256:
+			code, status = 1, "CARGO_CLOSURE_DRIFT"
+		default:
+			status = "MATCH"
+		}
+	}
+	if asJSON {
+		err = json.NewEncoder(out).Encode(struct {
+			Schema      string                       `json:"schema"`
+			Status      string                       `json:"status"`
+			Measurement qualification.CargoToolchain `json:"measurement"`
+		}{"kuku.doctor-cargo.v1", status, measurement})
+	} else {
+		_, err = fmt.Fprintf(out, "%s proxy_sha256=%s closure_sha256=%s files=%d\n", status, measurement.ProxySHA256, measurement.ClosureSHA256, measurement.Files)
+	}
+	if err != nil {
+		return reportWriteFailure(diag, err)
+	}
+	if code != 0 {
+		fmt.Fprintln(diag, "fix: check the installed Cargo proxy and the selected Rust bin, lib and libexec trees against a trusted installation")
+	}
+	return code
 }
 

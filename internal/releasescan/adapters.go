@@ -288,6 +288,14 @@ func VerifyReportForSigning(dir string, reportRaw []byte, reviewAck string) (Rep
 	if err != nil {
 		return Report{}, err
 	}
+
+	canonical, err := encodeReport(report)
+	if err != nil || !bytes.Equal(reportRaw, canonical) || report.ActiveFindings == nil {
+		return Report{}, fmt.Errorf("%w: use the original scan report or run scan again", ErrPolicyInvalid)
+	}
+	if err := validatePreset(report.Preset, report.APIVerify); err != nil {
+		return Report{}, err
+	}
 	sumsRaw, err := readRegularBounded(filepath.Join(dir, "SHA256SUMS"), maxReportBytes)
 	if err != nil {
 		return Report{}, fmt.Errorf("%w: read SHA256SUMS: %v", ErrPolicyInvalid, err)
@@ -303,15 +311,47 @@ func VerifyReportForSigning(dir string, reportRaw []byte, reviewAck string) (Rep
 	if len(report.ActiveFindings) > 0 || report.Status == StatusBlockedFindings {
 		return Report{}, fmt.Errorf("%w: %d unresolved finding(s) in SCAN_REPORT.json", ErrFindingsBlocked, len(report.ActiveFindings))
 	}
+
+	if err := report.checkCleanOutcomes(); err != nil {
+		return Report{}, err
+	}
 	if report.HumanReviewRequired {
 		wantAck := ReportDigest(reportRaw)
 		if reviewAck == "" || reviewAck != wantAck {
 			return report, fmt.Errorf("%w: human review is enabled; inspect %s and re-run with --review-ack %s (or set human_review=false in scan policy)", ErrReviewRequired, ReportFile, wantAck)
 		}
-	} else if report.Status != StatusPass {
-		return Report{}, fmt.Errorf("%w: unexpected scan status %q", ErrPolicyInvalid, report.Status)
 	}
 	return report, nil
+}
+
+func (r Report) checkCleanOutcomes() error {
+	want := StatusPass
+	if r.HumanReviewRequired {
+		want = StatusReviewRequired
+	}
+	if r.Status != want || r.FingerprintAlgorithm != FingerprintAlgorithmHMAC || r.AllowlistedCount < 0 {
+		return fmt.Errorf("%w: inconsistent clean scan report", ErrPolicyInvalid)
+	}
+	seen := make(map[string]bool)
+	for _, name := range r.ScannersMissing {
+		if seen[name] || !validScannerName(name) {
+			return fmt.Errorf("%w: inconsistent unavailable scanner list", ErrPolicyInvalid)
+		}
+		seen[name] = true
+	}
+	remaining := r.AllowlistedCount
+	for _, run := range r.ScannersRun {
+		if seen[run.Name] || !validScannerName(run.Name) || run.Status != "OK" ||
+			run.FindingsCount < 0 || run.FindingsCount > remaining {
+			return fmt.Errorf("%w: inconsistent scanner outcome", ErrPolicyInvalid)
+		}
+		seen[run.Name] = true
+		remaining -= run.FindingsCount
+	}
+	if remaining != 0 {
+		return fmt.Errorf("%w: inconsistent allowlisted finding count", ErrPolicyInvalid)
+	}
+	return nil
 }
 
 func encodeReport(r Report) ([]byte, error) {

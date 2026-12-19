@@ -237,7 +237,7 @@ func createViewTarget(rows []jj.BookmarkBinding, bookmark, main string, presence
 func (o *PublicBoughObservation) createViewState(ctx context.Context, snapshot boughpublic.Snapshot, name, main, operation string, presence createViewPresence, physical bool) (publicCreateView, error) {
 	d := o.configuration.View()
 	var view publicCreateView
-	rooms, err := o.binding.Reader.RegisteredRoomsDiagnosed(ctx, d.Roots.Repository, operation)
+	rooms, err := o.publicRooms(ctx, operation)
 	if err != nil {
 		return view, err
 	}
@@ -802,5 +802,37 @@ func (o *PublicBoughObservation) recoverPublicBoughCreate(ctx context.Context, r
 		return nil, errors.New("native operation changed during create chronology verification")
 	}
 	return raw, nil
+}
+
+func (o *PublicBoughObservation) publicRooms(ctx context.Context, operation string) ([]jj.RegisteredRoom, error) {
+	d := o.configuration.View()
+	reader := o.binding.Reader
+	rows, err := reader.RegisteredRoomsDiagnosed(ctx, d.Roots.Repository, operation)
+	if err != nil || o.native == nil || len(rows) > 1024 {
+		return rows, err
+	}
+	for i, row := range rows {
+		if row.Root != nil {
+			continue
+		}
+		if !filepath.IsLocal(row.Name) || filepath.Base(row.Name) != row.Name || row.Name == "." || strings.HasPrefix(row.Name, ".") || row.Name == "default" {
+			return nil, errors.New("unresolved public workspace identity")
+		}
+		target := filepath.Join(d.Roots.Workspaces, row.Name)
+		repo, e := ProjectRepository(target)
+		if e != nil || repo != d.Roots.Repository {
+			return nil, errors.Join(e, errors.New("workspace locator differs from public repository"))
+		}
+		exact, e := reader.RegisteredRoomsDiagnosed(ctx, target, operation)
+		if e != nil || len(exact) != len(rows) {
+			return nil, errors.Join(e, errors.New("inconsistent public workspace census"))
+		}
+		row.Root = &target
+		if !reflect.DeepEqual(exact[i], row) {
+			return nil, errors.New("workspace registration differs across exact OFF reads")
+		}
+		rows[i] = row
+	}
+	return rows, nil
 }
 

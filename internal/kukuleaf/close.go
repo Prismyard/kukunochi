@@ -73,6 +73,9 @@ func closeLeaf(ctx context.Context, bound *kukulocal.Binding, request Request, r
 		if state.Decode(raw, &headstone) != nil || !validRetirementHeadstone(headstone) || headstone.State != "RETIRED" || !headstone.FolderRemoved || headstone.Retirement.Name != request.Name || headstone.Retirement.Repository != d.Roots.Repository || headstone.Retirement.Before.Root != result.Root || headstone.Retirement.Observer != observerScope {
 			return held("LEAF_HEADSTONE_REFUSED", errors.New("existing retirement headstone is not this exact leaf"))
 		}
+		if request.cardPin != "" && (headstone.Retirement.SettingsSHA256 != bound.Configuration.Digest() || headstone.Retirement.Before.Card.SHA256 != request.cardPin) {
+			return held("LEAF_MEMBERSHIP_HELD", errors.New("headstone differs from attached card"))
+		}
 		if err := cards.ConfirmDurable(headstoneName, raw); err != nil {
 			return held("LEAF_HEADSTONE_UNCERTAIN", err)
 		}
@@ -98,6 +101,9 @@ func closeLeaf(ctx context.Context, bound *kukulocal.Binding, request Request, r
 		if state.Decode(intentRaw, &intent) != nil || (intent.Schema != "kuku.leaf-retirement-intent.v1" && intent.Schema != "kuku.leaf-retirement-intent.v2") || intent.Name != request.Name || intent.Repository != d.Roots.Repository || intent.SettingsSHA256 != bound.Configuration.Digest() || intent.Observer != observerScope || intent.Before.Root != result.Root || !state.Hex(intent.Before.Target.Commit, 40) || !state.Hex(intent.Before.Primary, 40) || state.Digest(intent.Before.CardBytes) != intent.Before.Card.SHA256 || intent.Before.Card.Path != filepath.Join(cards.Path(), request.Name+".json") {
 			return held("LEAF_RETIREMENT_INTENT_REFUSED", errors.New("retirement intent is not bound to this immutable profile, leaf and card"))
 		}
+		if request.cardPin != "" && (intent.Before.Card.SHA256 != request.cardPin || len(intent.ProcessAcknowledgments) > 0) {
+			return held("LEAF_MEMBERSHIP_HELD", errors.New("intent differs from unacknowledged attached card"))
+		}
 		if len(requestedAcks) != 0 && !reflect.DeepEqual(requestedAcks, intent.ProcessAcknowledgments) {
 			return held("LEAF_PROCESS_ACK_REFUSED", errors.New("a resumed retirement cannot change its durable process acknowledgment"))
 		}
@@ -111,6 +117,9 @@ func closeLeaf(ctx context.Context, bound *kukulocal.Binding, request Request, r
 		before, err := observe(ctx, bound, request.Name)
 		if err != nil {
 			return held("LEAF_CLASSIFICATION_HELD", err)
+		}
+		if request.cardPin != "" && before.Card.SHA256 != request.cardPin {
+			return held("LEAF_MEMBERSHIP_HELD", errors.New("attached card changed"))
 		}
 		fresh, err := observe(ctx, bound, request.Name)
 		if err != nil || !reflect.DeepEqual(before, fresh) {

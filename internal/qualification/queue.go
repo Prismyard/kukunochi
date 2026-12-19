@@ -39,6 +39,9 @@ type Queue struct {
 	info         os.FileInfo
 	held         bool
 	existingRoot *os.Root
+	observedRoot os.FileInfo
+	observedCtx  context.Context
+	observation  *busyDirectory
 }
 
 func OpenQueue(root string, forbidden []string) (*Queue, error) {
@@ -65,41 +68,46 @@ func OpenExistingQueue(root string, forbidden []string) (*Queue, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, rootInfo, err := state.OpenReadRoot(root)
+	q, err := openQueueFiles(root)
 	if err != nil {
 		store.Close()
 		return nil, err
 	}
-	if rootInfo.Mode() != os.ModeDir|0700 {
+	q.store = store
+	q.observedRoot = nil
+	if err := q.checkCustody(); err != nil {
+		q.Close()
+		return nil, err
+	}
+	return q, nil
+}
+
+func openQueueFiles(root string) (*Queue, error) {
+	dir, rootInfo, err := state.OpenReadRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	if !stableBusyDir(rootInfo, rootInfo) {
 		dir.Close()
-		store.Close()
 		return nil, ErrRecord
 	}
 	named, err := dir.Lstat(".queue.lock")
 	if err != nil || !existingQueueLock(named) {
 		dir.Close()
-		store.Close()
 		return nil, errors.Join(ErrRecord, err)
 	}
 	lock, err := dir.OpenFile(".queue.lock", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		dir.Close()
-		store.Close()
 		return nil, err
 	}
 	info, err := lock.Stat()
 	if err != nil || !sameExistingQueueLock(named, info) {
 		lock.Close()
 		dir.Close()
-		store.Close()
 		return nil, errors.Join(ErrRecord, err)
 	}
-	q := &Queue{store: store, lock: lock, info: info, existingRoot: dir}
-	if err := q.checkCustody(); err != nil {
-		q.Close()
-		return nil, err
-	}
-	return q, nil
+	return &Queue{lock: lock, info: info, existingRoot: dir, observedRoot: rootInfo}, nil
 }
 
 func existingQueueLock(info os.FileInfo) bool {
@@ -118,16 +126,23 @@ func sameExistingQueueLock(before, after os.FileInfo) bool {
 	return a.Gid == b.Gid && a.Size == b.Size && a.Mtim == b.Mtim && a.Ctim == b.Ctim
 }
 func (q *Queue) Close() error {
+	var unlock, root error
 	if q.held {
-		_ = syscall.Flock(int(q.lock.Fd()), syscall.LOCK_UN)
+		unlock = syscall.Flock(int(q.lock.Fd()), syscall.LOCK_UN)
 	}
-	var err error
 	if q.existingRoot != nil {
-		err = q.existingRoot.Close()
+		root = q.existingRoot.Close()
 	}
-	return errors.Join(err, q.lock.Close(), q.store.Close())
+	if q.store == nil {
+		q.held = false
+		return errors.Join(unlock, root, q.lock.Close())
+	}
+	return errors.Join(root, q.lock.Close(), q.store.Close())
 }
 func (q *Queue) Acquire(ctx context.Context) error {
+	if q.store == nil {
+		return ErrRecord
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -156,6 +171,9 @@ func (q *Queue) Release() error {
 	return syscall.Flock(int(q.lock.Fd()), syscall.LOCK_UN)
 }
 func (q *Queue) recheck() error {
+	if q.store == nil {
+		return ErrRecord
+	}
 	if !q.held {
 		return errors.New("train queue lock is not held")
 	}
@@ -164,7 +182,7 @@ func (q *Queue) recheck() error {
 
 func (q *Queue) checkCustody() error {
 	if q.existingRoot != nil {
-		namedRoot, err := os.Lstat(q.store.Path())
+		namedRoot, err := os.Lstat(q.existingRoot.Name())
 		root, rootErr := q.existingRoot.Stat(".")
 		named, nameErr := q.existingRoot.Lstat(".queue.lock")
 		held, heldErr := q.lock.Stat()
@@ -172,6 +190,16 @@ func (q *Queue) checkCustody() error {
 			root.Mode() != os.ModeDir|0700 || !os.SameFile(namedRoot, root) ||
 			!sameExistingQueueLock(q.info, named) || !sameExistingQueueLock(q.info, held) {
 			return ErrRecord
+		}
+		if q.store == nil {
+			current, info, err := state.OpenReadRoot(q.existingRoot.Name())
+			if err != nil {
+				return err
+			}
+			if current.Close() != nil || !stableBusyDir(q.observedRoot, info) {
+				return ErrStore
+			}
+			return nil
 		}
 		return q.store.Recheck()
 	}
@@ -189,9 +217,15 @@ func (q *Queue) Entries() ([]QueueEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	return reduceQueueEntries(names, func(name string) ([]byte, error) {
+		return q.store.Read(name, 64<<10)
+	}, nil)
+}
+
+func reduceQueueEntries(names []string, read func(string) ([]byte, error), extra func(QueueEntry, []byte) error) ([]QueueEntry, error) {
 	latest := map[string]QueueEntry{}
 	for _, name := range names {
-		raw, err := q.store.Read(name, 64<<10)
+		raw, err := read(name)
 		if err != nil {
 			return nil, err
 		}
@@ -204,6 +238,11 @@ func (q *Queue) Entries() ([]QueueEntry, error) {
 		encoded, err := json.Marshal(e)
 		if err != nil || !bytes.Equal(raw, append(encoded, '\n')) || e.Schema != "bifrost.guard-train-queue.v1" || e.Authority || !recordHex(e.ID, 32) || e.Sequence < 1 || e.Revision < 1 || len(e.Heads) < 1 || len(e.Heads) > jj.MaxTrainHeads || !oneOf(e.State, "QUALIFYING", "QUALIFIED", "LANDED", "RED", "REFUSED", "REQUEUED", "HOLD") || !recordHex(e.PlanSHA256, 64) || e.QualificationSHA256 != "" && !recordHex(e.QualificationSHA256, 64) || e.QualificationSHA256 == "" && e.State != "QUALIFYING" && e.State != "REQUEUED" || !filepath.IsAbs(e.CallerRoot) || name != queueName(e) {
 			return nil, ErrRecord
+		}
+		if extra != nil {
+			if err := extra(e, raw); err != nil {
+				return nil, err
+			}
 		}
 		if old, ok := latest[e.ID]; ok {
 			if e.Sequence != old.Sequence || e.Revision != old.Revision+1 {
@@ -289,5 +328,47 @@ func (q *Queue) RequeueSuffix(sequence int, reason string) error {
 		}
 	}
 	return nil
+}
+
+func ReadQueueHistory(ctx context.Context, path string) (map[string][]QueueEntry, error) {
+	root, _, err := state.OpenReadRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	pins, err := busyPin(ctx, root, 64<<10)
+	if err != nil {
+		return nil, err
+	}
+	if !existingQueueLock(pins.pins[".queue.lock"]) {
+		return nil, ErrStore
+	}
+	names := make([]string, 0, len(pins.names))
+	for _, name := range pins.names {
+		if name != ".queue.lock" {
+			names = append(names, name)
+		}
+	}
+	history := make(map[string][]QueueEntry)
+	_, err = reduceQueueEntries(names, func(name string) ([]byte, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return state.Read(path, name, 64<<10)
+	}, func(row QueueEntry, _ []byte) error {
+		history[row.ID] = append(history[row.ID], row)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := pins.verify(ctx); err != nil {
+		return nil, err
+	}
+	current, err := os.Lstat(path)
+	if err != nil || !stableBusyDir(pins.info, current) {
+		return nil, ErrStore
+	}
+	return history, nil
 }
 

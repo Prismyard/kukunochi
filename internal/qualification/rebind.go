@@ -160,7 +160,9 @@ func rebindValidated(ctx context.Context, reader jj.Reader, record *Record, land
 		return nil, nil, rebindFailure("RB1", "check-set digest differs")
 	}
 	laneUnits := UsesLaneUnits(canonicalProfile, pv.Train != nil, selection.Checks)
-	if laneUnits != (schema == RecordSchemaV4) {
+
+	laneHit := laneUnits && schema == RecordSchemaV3 && r.Execution().Mode == "reused"
+	if laneUnits != (schema == RecordSchemaV4 || laneHit) {
 		return nil, nil, rebindFailure("RB1", "lane receipt differs from the plan and Profile route")
 	}
 	if v.Candidate != pv.Candidate || v.Tree != pv.CandidateTree || v.Base != pv.Expected.Trunk {
@@ -240,7 +242,7 @@ func rebindValidated(ctx context.Context, reader jj.Reader, record *Record, land
 		return nil, nil, rebindFailure("RB8", "Profile output cap invalid")
 	}
 	var laneResults []LaneRunnerResult
-	if laneUnits {
+	if schema == RecordSchemaV4 {
 		laneResults = r.laneView().RunnerResults
 	}
 	for i, check := range v.Checks {
@@ -251,7 +253,7 @@ func rebindValidated(ctx context.Context, reader jj.Reader, record *Record, land
 		if err != nil {
 			return nil, nil, rebindFailure("RB8", "check output artifact unavailable or changed")
 		}
-		if laneUnits {
+		if schema == RecordSchemaV4 {
 			if err := verifyLaneRunnerResult(canonicalProfile, v, selection.Checks[i], check, laneResults[i], output); err != nil {
 				return nil, nil, rebindFailure("RB8", "lane result custody or exact joins")
 			}
@@ -313,7 +315,7 @@ func verifyLaneRunnerResult(profile plan.Profile, v RecordInput, expected plan.R
 		return leaseError("lane transport custody")
 	}
 	request := joined.Request
-	if !request.LaneUnit || request.PlanSHA256 != v.PlanSHA256 || request.CheckSetSHA256 != v.CheckSet.SHA256 ||
+	if request.Daily != nil || !request.LaneUnit || request.PlanSHA256 != v.PlanSHA256 || request.CheckSetSHA256 != v.CheckSet.SHA256 ||
 		request.Commit != v.Candidate || request.Tree != v.Tree || request.Bundle.Paths != v.Bundle.Paths || request.Bundle.Bytes != v.Bundle.Bytes ||
 		len(request.Checks) != 1 || !reflect.DeepEqual(request.Checks[0], expected) {
 		return leaseError("lane request joins")

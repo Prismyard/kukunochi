@@ -14,12 +14,13 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/helpers"
 	"github.com/prismyard/kukunochi/internal/kukucheck"
+	"github.com/prismyard/kukunochi/internal/kukulocal"
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
 )
 
 const usage = `Usage:
   kuku init [--repo DIR] [--home DIR] [--jj FILE] [--check COMMAND | --check-tool FILE [--check-arg ARG ...]] [--green-reuse | --no-green-reuse] [--jj-guards | --no-jj-guards] [--direct-mode routed|shim] [--isolation off|env|unshare|bwrap] [--git FILE] [--json]
-  kuku check [--git-dir DIR] [--commit COMMIT] [--base BASE] [--policy FILE@SHA256] [--isolation off|env|unshare|bwrap] [--json]
+  kuku check [--git-dir DIR] [--commit COMMIT] [--base BASE] [--profile FILE@SHA256] [--compare-check TREE@SHA256] [--policy FILE@SHA256] [--isolation off|env|unshare|bwrap] [--json]
   kuku check --bough NAME [--commit COMMIT] [--base TIP] [--profile PROFILE] [--json]
   kuku land [COMMIT_OR_JJ_NAME] --bough NAME --expected FULL_BOUGH_HEAD [--profile PROFILE] [--json]
   kuku bough wall new NAME --scope PATH [--scope PATH ...] --check CHECK_SET [--check CHECK_SET ...] --output FILE [--profile PROFILE] [--json]
@@ -27,9 +28,9 @@ const usage = `Usage:
   kuku bough list [--profile PROFILE] [--json]
   kuku bough show NAME [--profile PROFILE] [--json]
   kuku bough fold NAME [--expected BOUGH_TIP] [--expected-main MAIN_TIP] [--profile PROFILE] [--json]
-  kuku bough retire NAME --expected BOUGH_TIP [--profile PROFILE] [--json]
+  kuku bough retire NAME --expected BOUGH_TIP [--cascade FORMATION_SHA256] [--profile PROFILE] [--json]
   kuku bough recover NAME --record RECORD [--profile PROFILE] [--json]
-  kuku land [COMMIT_OR_JJ_NAME] [--expected BASE_OR_JJ_NAME] [--profile FILE@SHA256] [--actor NAME] [--check EXTRA ...] [--json]
+  kuku land [COMMIT_OR_JJ_NAME] [--expected BASE_OR_JJ_NAME] [--profile FILE@SHA256] [--actor NAME] [--check EXTRA ...] [--compare-check TREE@SHA256] [--json]
   kuku qualify [--profile FILE@SHA256] [--expected TIP_OR_JJ_NAME] [--actor NAME] [--check EXTRA ...] [--json]
   kuku config export
   kuku config import FILE
@@ -40,11 +41,15 @@ const usage = `Usage:
   kuku stones receive
   kuku rollback --to GOOD_OR_JJ_NAME [--expected TIP_OR_JJ_NAME] [--profile FILE@SHA256] [--actor NAME] [--check EXTRA ...] [--json]
   kuku doctor --profile FILE@SHA256 [--json]
+  kuku doctor --cargo-root DIR [--proxy-sha256 HEX --closure-sha256 HEX] [--json]
   kuku status --profile FILE@SHA256 [--json]
   kuku version [--json] [--buildinfo FILE@SHA256]
   kuku verify-release --dir DIR --pubkey HEX_OR_FILE [--tag TAG] [--json]
-  kuku scan [--dir DIR] [--config FILE] [--preset recommended|strict|offline] [--scanners LIST] [--detect] [--init-config FILE] [--human-review=true|false] [--api-verify] [--out FILE] [--json]
-  kuku help [COMMAND]
+  kuku scan --detect [--json]
+  kuku scan --init-config FILE [--config FILE | --preset recommended|strict|offline] [--scanners LIST] [--human-review=true|false] [--api-verify=true|false] [--json]
+  kuku scan [--dir DIR] [--config FILE | --preset recommended|strict|offline] [--scanners LIST] [--human-review=true|false] [--api-verify=true|false] [--out FILE] [--json]
+  kuku help [COMMAND [SUBCOMMAND ...]]
+  kuku help exits
 
 Advanced:
   kuku jj [--profile FILE@SHA256] [--override REASON] -- ARGV
@@ -58,11 +63,20 @@ Advanced:
   kuku branch show NAME --profile FILE@SHA256 [--json]
   kuku branch promote NAME --profile FILE@SHA256 --commit COMMIT --expected TIP [--actor NAME] [--check EXTRA ...] [--json]
   kuku branch reconcile NAME --record SHA256 --profile FILE@SHA256 [--json]
-  kuku leaf open NAME --profile FILE@SHA256 --purpose TEXT [--revision COMMIT] [--json]
+  kuku leaf open NAME --profile FILE@SHA256 --purpose TEXT [--revision COMMIT | --attach-bough NAME] [--json]
   kuku leaf inspect NAME --profile FILE@SHA256 [--json]
   kuku leaf close NAME --profile FILE@SHA256 [--json]
+  kuku next example
+  kuku next capture --queue DIR --plans DIR --qualifications DIR [--last N | --train ID] [--include-paths]
+  kuku next explain (--input FILE | --queue DIR [--last N | --train ID] [--plan FILE [--qualification FILE]]) [--json]
+  kuku next stack --input FILE [--before FILE] [--json]
+  kuku next isolate --input FILE [--trials FILE] [--max-trials N] [--budget-ms N] [--json]
+  kuku next simulate --input FILE [--widths 1,2,4] [--summary] [--json]
+  kuku next attest --artifact FILE --manifest FILE --recipe FILE
+  kuku next verify --statement FILE --artifact FILE --manifest FILE --recipe FILE [--json]
+  kuku next compare --left FILE --right FILE [--json]
 
-Checks run in private clean copies, as the current user, with no sandbox.
+Checks run as the current user in private clean copies. Isolation defaults to off.
 Policy comes from the exact base's .kuku/policy.json; --policy is only for a base
 without one. Check defaults to @- against main in a configured project; explicit
 commit and base inputs must be full lowercase SHA-1 IDs in a complete local store.
@@ -72,12 +86,15 @@ Land uses a pinned settings generation and the source-owned guard engine. Local
 mode runs all configured checks in private committed copies; --check only adds
 checks. It preserves original workspaces, including dirty bytes, and moves only
 the selected protected line. Rollback checks a new descendant restoring GOOD's
-full tree; it never rewinds history. Checks run as the current user, not a sandbox.
+full tree; it never rewinds history. Use --isolation at setup to select a boundary.
 Init retains explicit local executable byte pins, not package-signature claims.
 No command activates another installation. Stones submit sends committed objects
 to the configured host; LANDED requires that host's bound terminal receipt.
-Exit: 0 green or LANDED, 1 red or REFUSED, 2 BLOCKED, 3 RECONCILED,
-4 unavailable or UNCERTAIN, 64 usage.
+Exit codes depend on the command. Run kuku help exits for the full guide.
+Stones exits: 0 completed, 1 REFUSED, 2 BLOCKED, 3 RECONCILED,
+4 off, unavailable or UNCERTAIN. Usage errors exit 64.
+Next reports exit 0 on successful output, even on HOLD or RED.
+Next verify and compare exit 1 on mismatch. No Next result grants approval.
 `
 
 var version = "0.1.0"
@@ -100,10 +117,13 @@ func commandContext() (context.Context, context.CancelFunc) {
 
 func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if len(args) == 0 {
-		return writeHelp(out, stderr, "kuku init      Set up a project\nkuku bough     Manage project Boughs and inspect their retained state\nkuku land      Check and land an exact commit\nkuku qualify   Check an externally moved protected tip\nkuku rollback  Restore an earlier tree with a new commit\nkuku config    Export or import portable project settings\nkuku stones    Submit to or query the designated Stones host\nkuku doctor    Check your setup (read-only; --profile required)\nkuku status    Inspect the protected tip and finished change\nkuku help      Commands and options\n")
+		return writeHelp(out, stderr, "kuku init      Set up a project\nkuku bough     Manage project Boughs and inspect their retained state\nkuku land      Check and land an exact commit\nkuku qualify   Check an externally moved protected tip\nkuku rollback  Restore an earlier tree with a new commit\nkuku config    Export or import portable project settings\nkuku stones    Submit to or query the designated Stones host\nkuku doctor    Inspect a profile or a Rust installation\nkuku status    Inspect the protected tip and finished change\nkuku next      Explain, preview and replay evidence offline\nkuku help      Commands and options\n")
 	}
 	if text, ok := requestedHelp(args); ok {
 		return writeHelp(out, stderr, text)
+	}
+	if args[0] == "next" {
+		return runNext(ctx, args[1:], out, stderr)
 	}
 	if args[0] == "stones" {
 		return runStones(ctx, args[1:], out, stderr)
@@ -157,6 +177,8 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	commit := fs.String("commit", "", "full candidate commit ID")
 	base := fs.String("base", "", "full base commit ID")
 	policy := fs.String("policy", "", "bootstrap policy FILE@SHA256")
+	reference := fs.String("profile", "", "use the local profile's execution PATH and tool pins")
+	compare := fs.String("compare-check", "", "compare with a previous check input identity TREE@SHA256")
 	isolationFlag := fs.String("isolation", "", "check isolation boundary: off, env, unshare, or bwrap")
 	asJSON := fs.Bool("json", false, "JSON advice report")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -170,17 +192,27 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	var emptyExplicit bool
 	fs.Visit(func(f *flag.Flag) {
-		if (f.Name == "git-dir" && *gitDir == "") || (f.Name == "commit" && *commit == "") || (f.Name == "base" && *base == "") {
+		if (f.Name == "git-dir" && *gitDir == "") || (f.Name == "commit" && *commit == "") || (f.Name == "base" && *base == "") || (f.Name == "profile" && *reference == "") || (f.Name == "compare-check" && *compare == "") {
 			emptyExplicit = true
 		}
 	})
 	if emptyExplicit {
 		return usageRefusal(stderr, "check inputs cannot be empty", "supply a value or omit the flag to use project defaults")
 	}
-	usedProjectInference := false
-	if *gitDir == "" || *commit == "" || *base == "" {
-		inferredDir, inferredCommit, inferredBase, err := inferCheckInputs(ctx, *gitDir, *commit, *base, stderr)
+	if *compare != "" && !kukucheck.ValidIdentity(*compare) {
+		return usageRefusal(stderr, "invalid --compare-check", "pass an exact CHECK_IDENTITY value TREE@SHA256")
+	}
+	req := kukucheck.Request{GitDir: *gitDir, Commit: *commit, Base: *base, Policy: *policy, PATH: os.Getenv("PATH"), Compare: *compare}
+	usedProjectInference := *gitDir == "" || *commit == "" || *base == ""
+	if usedProjectInference || *reference != "" {
+		err := inferCheckInputs(ctx, &req, *reference, stderr)
 		if err != nil {
+			if fix := kukulocal.ToolRemedy(err); fix != "" {
+				report := kukucheck.NewReport()
+				report.Code, report.Message, report.Fix = "TOOL_UNAVAILABLE", err.Error(), fix
+				report.Issues = append(report.Issues, kukucheck.Issue{Code: report.Code, Message: report.Message, Fix: fix})
+				return writeAdvice(ctx, report, *asJSON, out, stderr)
+			}
 			if errors.Is(err, errNoCheckProject) {
 				return usageRefusal(stderr, "check needs a configured project or explicit --git-dir, --commit and --base", "run kuku init or supply the three inputs explicitly")
 			}
@@ -189,8 +221,6 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 			}
 			return 4
 		}
-		*gitDir, *commit, *base = inferredDir, inferredCommit, inferredBase
-		usedProjectInference = true
 	}
 	var checkIso *kukupolicy.CheckIsolationPolicy
 	if *isolationFlag != "" {
@@ -199,7 +229,8 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 			return usageRefusal(stderr, err.Error(), "pass --isolation off, env, unshare, or bwrap")
 		}
 	}
-	report := kukucheck.Run(ctx, kukucheck.Request{GitDir: *gitDir, Commit: *commit, Base: *base, Policy: *policy, PATH: os.Getenv("PATH"), Isolation: checkIso})
+	req.Isolation = checkIso
+	report := kukucheck.Run(ctx, req)
 	if usedProjectInference && report.Code == "POLICY_ON_LINE" && report.Message == "the base has no committed policy" {
 		report.Fix = "kuku land uses your kuku.toml checks; for kuku check, commit .kuku/policy.json on the base (see README), or pass --policy FILE@SHA256 for bootstrap"
 		for i := range report.Issues {
@@ -208,8 +239,12 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 			}
 		}
 	}
+	return writeAdvice(ctx, report, *asJSON, out, stderr)
+}
+
+func writeAdvice(ctx context.Context, report kukucheck.Report, asJSON bool, out, stderr io.Writer) int {
 	var err error
-	if *asJSON {
+	if asJSON {
 		err = json.NewEncoder(out).Encode(report)
 	} else {
 

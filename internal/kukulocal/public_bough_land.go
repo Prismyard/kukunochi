@@ -138,7 +138,7 @@ func publicLandAncestor(ctx context.Context, objects *gitobject.Store, base, hea
 func (o *PublicBoughObservation) landView(ctx context.Context, snapshot boughpublic.Snapshot, row boughpublic.Live, operation, main, head string, physical bool) (publicCreateView, error) {
 	d := o.configuration.View()
 	var view publicCreateView
-	rooms, err := o.binding.Reader.RegisteredRoomsDiagnosed(ctx, d.Roots.Repository, operation)
+	rooms, err := o.publicRooms(ctx, operation)
 	if err != nil || len(rooms) < 1 || len(rooms) > 1024 {
 		return view, errors.Join(errors.New("complete bounded land workspace registry required"), err)
 	}
@@ -437,7 +437,7 @@ func (o *PublicBoughObservation) historicalLandView(ctx context.Context, operati
 	var view publicCreateView
 	root := o.configuration.View().Roots.Repository
 	var err error
-	view.Rooms, err = o.binding.Reader.RegisteredRoomsDiagnosed(ctx, root, operation)
+	view.Rooms, err = o.publicRooms(ctx, operation)
 	if err != nil || len(view.Rooms) < 1 || len(view.Rooms) > 1024 {
 		return view, errors.Join(errors.New("bounded historical registry unavailable"), err)
 	}

@@ -25,9 +25,32 @@ import (
 
 var publicBoughName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 
+func boughHelp() string {
+	return `
+Local Boughs require a trusted portable project or --profile FILE@SHA256.
+Use an independent project with Stones off. The local lifecycle requires
+proof that the project was never enrolled. A Stones host line is separate.
+
+Write a wall in an existing private directory outside the repository. Pass
+the printed FILE@SHA256 to create. List and show inspect retained state.
+Use kuku check --bough NAME for the checks required by the wall and changes.
+Local Bough checks require the fixed offline bubblewrap boundary with a
+writable private copy. They accept no --isolation override.
+Land with kuku land --bough NAME --expected HEAD. This moves only the Bough.
+Fold integrates it into the primary line. Use full lowercase commit IDs for
+--expected and --expected-main. Inspect the new Head with kuku bough show NAME.
+Retire requires that head. Add --cascade with the exact Formation SHA256
+from show to close eligible attached leaves. A held leaf blocks retirement.
+
+An error can follow a change. Save the record even on failure. Recover with
+the original --record FILE@SHA256 and the same profile. If reporting fails,
+the command may exit 4.
+`
+}
+
 type publicBoughArgs struct {
 	action, name, profile, output, wall, record string
-	commit, expected, main, base                string
+	cascade, commit, expected, main, base       string
 	scopes, checks                              []string
 	json                                        bool
 }
@@ -81,7 +104,7 @@ func parsePublicBough(args []string) (p publicBoughArgs, err error) {
 	allowed := map[string]string{
 		"wall": "--scope --check --output", "create": "--wall --scope --expected-main",
 		"land": "--bough --expected", "check": "--bough --commit --base",
-		"fold": "--expected --expected-main", "retire": "--expected", "recover": "--record",
+		"fold": "--expected --expected-main", "retire": "--expected --cascade", "recover": "--record",
 	}
 	options := strings.Fields(allowed[p.action] + " --profile --json")
 	seen := make(map[string]bool)
@@ -119,6 +142,11 @@ func parsePublicBough(args []string) (p publicBoughArgs, err error) {
 			p.wall = value
 		case "--record":
 			p.record = value
+		case "--cascade":
+			if !state.Hex(value, 64) {
+				return p, errors.New("cascade requires exact formation SHA256")
+			}
+			p.cascade = value
 		case "--expected":
 			p.expected = value
 		case "--expected-main":
@@ -540,10 +568,26 @@ func runPublicBoughAction(ctx context.Context, p publicBoughArgs, cfg settings.C
 	}
 }
 
+func boughFailure(diag io.Writer, code string, err error, fix string) int {
+	if _, writeErr := fmt.Fprintf(diag, "kuku: %s: %q\nfix: %s\n", code, err.Error(), fix); writeErr != nil {
+		return reportWriteFailure(diag, writeErr)
+	}
+	return 1
+}
+
 func runPublicBough(ctx context.Context, args []string, out, diag io.Writer) int {
 	p, err := parsePublicBough(args)
 	if err != nil {
 		return usageRefusal(diag, err.Error(), "run kuku help bough, kuku help check or kuku help land")
+	}
+
+	if (p.action == "land" || p.expected != "") && !state.Hex(p.expected, 40) {
+		return boughFailure(diag, "BOUGH_TIP_REQUIRED", fmt.Errorf("%s requires an exact expected Bough head", p.action),
+			"pass --expected with the full lowercase Head from kuku bough show "+p.name+" for the same profile")
+	}
+	if p.main != "" && !state.Hex(p.main, 40) {
+		return boughFailure(diag, "BOUGH_TIP_REQUIRED", errors.New("--expected-main requires an exact primary head"),
+			"inspect kuku status --profile FILE@SHA256 and pass the full lowercase primary commit ID")
 	}
 	p.profile, err = publicBoughReference(p.profile)
 	var cfg settings.Configuration
@@ -551,10 +595,14 @@ func runPublicBough(ctx context.Context, args []string, out, diag io.Writer) int
 		cfg, err = publicBoughProfile(p.profile)
 	}
 	if err != nil {
-		fmt.Fprintf(diag, "kuku: PROJECT_CONFIG_REFUSED: %q\nfix: use a retained --profile FILE@SHA256 or complete kuku init\n", err.Error())
-		return 1
+		return boughFailure(diag, "PROJECT_CONFIG_REFUSED", err, "use a retained --profile FILE@SHA256 or complete kuku init")
 	}
 	d := cfg.View()
+
+	if d.StonesMode() != settings.StonesOff {
+		return boughFailure(diag, "BOUGH_STONES_HELD", errors.New("local Boughs require Stones off"),
+			"use an independent, never-enrolled project for local Boughs. Keep the existing enrollment intact")
+	}
 	if p.action == "wall" {
 		var ref string
 		ref, err = writePublicWall(p, d)
@@ -579,11 +627,18 @@ func runPublicBough(ctx context.Context, args []string, out, diag io.Writer) int
 			return 0
 		}
 	}
-	if p.action == "fold" || p.action == "land" || p.action == "recover" {
-		fmt.Fprintf(diag, "kuku: %q\n", err.Error())
-	} else {
-		fmt.Fprintf(diag, "kuku: BOUGH_REFUSED: %q\n", err.Error())
+
+	switch p.action {
+	case "list", "show":
+		return boughFailure(diag, "BOUGH_REFUSED", err, "verify the original profile and its retained Bough records")
+	case "check":
+		return boughFailure(diag, "BOUGH_REFUSED", err, "inspect the head, scope and checks with kuku bough show "+p.name+" using the same profile")
+	case "wall":
+		return boughFailure(diag, "BOUGH_WALL_INCOMPLETE", err, "inspect the output path and check sets before writing a new wall")
+	case "retire":
+		return boughFailure(diag, "BOUGH_INCOMPLETE", err, "inspect the Bough and its attached leaves. Recover only with the original record and profile")
+	default:
+		return boughFailure(diag, "BOUGH_INCOMPLETE", err, "inspect kuku bough show "+p.name+" using the original profile. Recover only with the original record")
 	}
-	return 1
 }
 

@@ -47,6 +47,8 @@ type QualificationPolicy struct {
 	TreeSeedMode string `json:"tree_seed_mode,omitempty"`
 
 	Isolation *kukupolicy.CheckIsolationPolicy `json:"isolation,omitempty"`
+
+	ProtectRecordRoots []string `json:"protect_record_roots,omitempty"`
 }
 
 const CargoTargetOwnedWallDiskV1 = "owned_wall_disk_v1"
@@ -210,8 +212,22 @@ func canonicalQualificationPolicy(input *QualificationPolicy) (*QualificationPol
 		}
 		policy.Isolation = input.Isolation.Clone()
 	}
-	if policy.LaneUnits && policy.GreenReuse != "" {
-		return nil, invalid("lane units and green reuse are not yet combinable; disable one")
+	if len(input.ProtectRecordRoots) > 0 {
+		if len(input.ProtectRecordRoots) > kukupolicy.MaxExtraROPaths {
+			return nil, invalid("Profile protect_record_roots exceeds limit")
+		}
+		seenRoots := map[string]bool{}
+		roots := make([]string, 0, len(input.ProtectRecordRoots))
+		for _, root := range input.ProtectRecordRoots {
+			if !absolute(root) || root == "/" || len(root) > 4096 || !utf8.ValidString(root) || strings.ContainsAny(root, "\x00\r\n\t") || seenRoots[root] {
+				return nil, invalid("Profile protect_record_roots requires unique canonical absolute directories")
+			}
+			seenRoots[root] = true
+			roots = append(roots, root)
+		}
+		policy.ProtectRecordRoots = roots
+	} else {
+		policy.ProtectRecordRoots = nil
 	}
 	if policy.LaneUnits && (policy.Local || policy.NodeLanes == nil || policy.CheckConcurrency != 1) {
 		return nil, invalid("Profile lane units require a runner, node lanes and check_concurrency=1")

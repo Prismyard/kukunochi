@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -34,6 +35,16 @@ type Request struct {
 	PATH      string
 	WorkRoot  string
 	Isolation *kukupolicy.CheckIsolationPolicy
+
+	Pins          map[string]ToolPin
+	ProfileGitDir string
+	Compare       string
+}
+
+type ToolPin struct {
+	SHA256            string
+	InterpreterPath   string
+	InterpreterSHA256 string
 }
 
 type Issue struct {
@@ -127,6 +138,101 @@ func fullID(s string) bool { return len(s) == 40 && strings.Trim(s, "0123456789a
 
 func hash(raw []byte) string { sum := sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
 
+func ConcreteTool(path string) error {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	proxy := filepath.Join(filepath.Dir(resolved), "rustup")
+	if resolved != proxy && filepath.Base(path) != "rustup" {
+		info, err := os.Stat(resolved)
+		if err != nil {
+			return err
+		}
+		other, err := os.Stat(proxy)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err != nil || !os.SameFile(info, other) {
+			return nil
+		}
+	}
+	return errors.New("rustup is a toolchain dispatcher and can download a compiler in a private HOME. Select the concrete installed toolchain binary")
+}
+
+const StorageFix = "check TMPDIR permissions, free space, inodes, quota and the file size limit (ulimit -f) on this machine, then retry the same input"
+
+func StorageHint(rc int, output string) bool {
+	s := strings.ToLower(output)
+	return rc == 128+int(syscall.SIGXFSZ) || strings.Contains(s, "no space left on device") ||
+		strings.Contains(s, "disk quota exceeded") || strings.Contains(s, "file too large")
+}
+
+type Command struct {
+	Argv              []string
+	Env               []string
+	Dir               string
+	ToolSHA256        string
+	InterpreterPath   string
+	InterpreterSHA256 string
+	Isolation         kukupolicy.CheckIsolationPolicy
+}
+
+func Identity(tree string, checks []Command) string {
+	if !fullID(tree) || len(checks) == 0 {
+		return ""
+	}
+	normalized := make([]Command, len(checks))
+	for i, check := range checks {
+		if len(check.Argv) == 0 || len(check.Env) == 0 || !validSHA(check.ToolSHA256) ||
+			(check.InterpreterPath != "" && !validSHA(check.InterpreterSHA256)) {
+			return ""
+		}
+		normalized[i] = check
+		normalized[i].Env = nil
+		for _, row := range check.Env {
+			key, _, _ := strings.Cut(row, "=")
+			switch key {
+			case "HOME", "TMPDIR", "TMP", "TEMP", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME":
+				continue
+			}
+			normalized[i].Env = append(normalized[i].Env, row)
+		}
+		sort.Strings(normalized[i].Env)
+	}
+	raw, err := json.Marshal([]any{"kuku.check-inputs.v1", tree, runtime.GOOS, runtime.GOARCH, normalized})
+	if err != nil {
+		return ""
+	}
+	return tree + "@" + hash(raw)
+}
+
+func validSHA(value string) bool {
+	return len(value) == 64 && strings.Trim(value, "0123456789abcdef") == ""
+}
+
+func ValidIdentity(value string) bool {
+	tree, digest, ok := strings.Cut(value, "@")
+	return ok && fullID(tree) && validSHA(digest)
+}
+
+func Comparison(identity, previous string) string {
+	if !ValidIdentity(identity) {
+		return "CHECK_IDENTITY_UNAVAILABLE"
+	}
+	result := "CHECK_IDENTITY " + identity
+	if previous == "" {
+		return result
+	}
+	if !ValidIdentity(previous) || identity[:40] != previous[:40] {
+		return result + " DIFFERENT_TREE (not comparable)"
+	}
+	if identity != previous {
+		return result + " CHECK_INPUT_DRIFT (same tree, different check inputs)"
+	}
+	return result + " CHECK_INPUT_MATCH (same tree, no authority or reuse)"
+}
+
 func Run(ctx context.Context, req Request) (report Report) {
 	started := time.Now()
 	report = NewReport()
@@ -142,6 +248,9 @@ func Run(ctx context.Context, req Request) (report Report) {
 	gitDir, err = filepath.EvalSymlinks(gitDir)
 	if err != nil {
 		return unavailable(report, "REPOSITORY_INVALID", err.Error(), "pass --git-dir pointing to an existing local Git object store")
+	}
+	if req.ProfileGitDir != "" && gitDir != req.ProfileGitDir {
+		return unavailable(report, "REPOSITORY_INVALID", "the selected profile belongs to a different Git object store", "use the matching profile or supply all three Git inputs without a profile")
 	}
 
 	base, err := bundle.BuildPortable(ctx, gitDir, req.Base, kukupolicy.MaxWorkBytes)
@@ -222,6 +331,10 @@ func Run(ctx context.Context, req Request) (report Report) {
 	if err != nil {
 		return unavailable(report, "TOOL_PATH_INVALID", err.Error(), "use PATH containing only absolute existing tool directories")
 	}
+	if req.ProfileGitDir != "" {
+
+		pathValue = req.PATH
+	}
 	if req.Isolation != nil {
 		if err := req.Isolation.Validate(false); err != nil {
 			return unavailable(report, "CHECK_ISOLATION_INVALID", err.Error(), "pass a supported check isolation policy (off, env, unshare, or bwrap)")
@@ -232,6 +345,7 @@ func Run(ctx context.Context, req Request) (report Report) {
 		return unavailable(report, "CHECK_ISOLATION_REFUSED", isoErr.Error(), "keep or strengthen the base policy's isolation boundary; weakening via CLI is not permitted")
 	}
 	report.Isolation = effectiveIsolation.Describe()
+	var inputs []Command
 	for _, policy := range policies {
 		if ctx.Err() != nil {
 			return unavailable(report, "CHECK_CANCELLED", ctx.Err().Error(), "rerun the same check when ready")
@@ -245,30 +359,53 @@ func Run(ctx context.Context, req Request) (report Report) {
 		}
 		report.Isolation = policyIso.Describe()
 		for _, id := range policy.SelectedIDs() {
-			result, cleanupErr := runCheck(ctx, candidate, policy, id, work, pathValue, policyIso)
+			result, cleanupErr := runCheck(ctx, candidate, policy, id, work, pathValue, policyIso, req.Pins)
 			report.Checks = append(report.Checks, result)
+			check := policy.Checks[id]
+			argv := result.Argv
+			if check.Tool.Tree != "" {
+				argv = append([]string{check.Tool.Tree}, check.Args...)
+			}
+			inputs = append(inputs, Command{
+				Argv: argv, Env: result.Env, Dir: filepath.Clean(check.Params.Dir),
+				ToolSHA256: result.ToolSHA256, InterpreterPath: result.InterpreterPath,
+				InterpreterSHA256: result.InterpreterSHA256, Isolation: policyIso,
+			})
 			if cleanupErr != nil {
 				leftovers = append(leftovers, Issue{"WORK_CLEANUP_FAILED", "check " + id + " finished, but its private copy could not be removed: " + cleanupErr.Error(), "remove the named private check directory once none of its processes is still running; the check result itself is unaffected"})
 			}
 		}
 	}
+	if req.Pins == nil {
+		report.ToolClaim += ". No previous tool pins compared"
+	}
+	report.ToolClaim += ". " + Comparison(Identity(report.Tree, inputs), req.Compare)
 	report.Outcome, report.Code, report.Message = "GREEN", "CHECKS_PASSED", "all selected checks passed in private clean copies; advice only"
-	couldNotCheck := false
+	var unavailableCheck, storage Issue
 	for _, check := range report.Checks {
 		if check.RC != 0 || check.Code != "" && check.Code != "CHECK_PASSED" {
 			report.Outcome, report.Code, report.Message, report.Fix = "RED", "CHECK_FAILED", "one or more selected checks failed", "fix the named check and rerun the same candidate"
-			if check.Code != "CHECK_FAILED" {
-				couldNotCheck = true
-			}
 			message := "check " + check.ID + " did not pass"
 			if check.Message != "" {
 				message += ": " + check.Message
 			}
-			report.Issues = append(report.Issues, Issue{check.Code, message, checkFix(check.Code)})
+			issue := Issue{check.Code, message, checkFix(check.Code)}
+			if check.Code != "CHECK_FAILED" && unavailableCheck.Code == "" {
+				unavailableCheck = issue
+			}
+			if check.Code == "CHECK_FAILED" && StorageHint(check.RC, check.Output) {
+				issue.Message += " (possible machine storage failure)"
+				issue.Fix = StorageFix
+				storage = issue
+			}
+			report.Issues = append(report.Issues, issue)
 		}
 	}
-	if couldNotCheck {
+	if unavailableCheck.Code != "" {
 		report.Outcome = "UNAVAILABLE"
+		report.Code, report.Message, report.Fix = unavailableCheck.Code, unavailableCheck.Message, unavailableCheck.Fix
+	} else if storage.Code != "" {
+		report.Message, report.Fix = storage.Message, storage.Fix
 	}
 	if len(report.Issues) > 0 {
 		if report.Outcome == "GREEN" {
@@ -322,7 +459,7 @@ func resolveCheckIsolation(policyIso, reqIso *kukupolicy.CheckIsolationPolicy) (
 	return over, nil
 }
 
-func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupolicy.Policy, id, work, pathValue string, isolation kukupolicy.CheckIsolationPolicy) (result CheckResult, cleanupErr error) {
+func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupolicy.Policy, id, work, pathValue string, isolation kukupolicy.CheckIsolationPolicy, pins map[string]ToolPin) (result CheckResult, cleanupErr error) {
 	check := policy.Checks[id]
 	toolName := check.Tool.Host
 	if toolName == "" {
@@ -354,6 +491,9 @@ func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupo
 		return fail("TOOL_UNAVAILABLE", err)
 	}
 	result.Argv = append([]string{executable}, check.Args...)
+	if err := ConcreteTool(executable); err != nil {
+		return fail("TOOL_UNAVAILABLE", err)
+	}
 	dir, err := filepath.EvalSymlinks(filepath.Join(tree, filepath.FromSlash(check.Params.Dir)))
 	if err != nil || !within(tree, dir) {
 		return fail("CHECK_DIRECTORY_INVALID", errors.New("working directory must exist inside the clean tree"))
@@ -364,6 +504,26 @@ func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupo
 		return fail("TOOL_UNAVAILABLE", err)
 	}
 	envList := kukupolicy.ExecutionEnvironment(check.Env, pathValue, home, tmp)
+	binding := pins[executable]
+	if pins != nil && check.Tool.Host != "" && binding.SHA256 != pin {
+		result.ToolSHA256 = pin
+		return fail("TOOL_PIN_MISMATCH", errors.New("the selected profile does not pin this concrete executable with its current bytes"))
+	}
+	_, interpreter, code := qualification.AdviceCommand(result.Argv)
+	if binding.InterpreterPath != "" && (code != "" || binding.InterpreterPath != interpreter) {
+		return fail("TOOL_PIN_MISMATCH", errors.New("the selected profile's interpreter path changed"))
+	}
+	if code == "" && interpreter != "" {
+		if err := ConcreteTool(interpreter); err != nil {
+			return fail("INTERPRETER_UNAVAILABLE", err)
+		}
+		if binding.InterpreterPath != "" {
+			actual, err := qualification.ExecutableDigest(interpreter)
+			if err != nil || actual != binding.InterpreterSHA256 {
+				return fail("TOOL_PIN_MISMATCH", errors.New("the selected profile's interpreter bytes changed"))
+			}
+		}
+	}
 
 	profileID := "kuku-" + hash([]byte(id))
 	profile := plan.Profile{FullCheckSet: "full", CheckSets: []plan.CheckSet{{Name: "full", Execution: "local-static", Checks: []plan.Check{{ID: profileID, Argv: result.Argv, SHA256: pin}}}}, Classes: []plan.PathClass{}}
@@ -387,6 +547,9 @@ func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupo
 		return fail("CHECK_RUNNER_FAILED", errors.New("runner did not return exactly one selected check"))
 	}
 	r := results[0]
+	if binding.InterpreterPath != "" && r.Code == "GREEN" && (r.InterpreterPath != binding.InterpreterPath || r.InterpreterSHA256 != binding.InterpreterSHA256) {
+		return fail("TOOL_PIN_MISMATCH", errors.New("the runner measured a different interpreter from the selected profile"))
+	}
 	if r.Code == "GREEN" {
 		r.Code = "CHECK_PASSED"
 	}
@@ -460,6 +623,84 @@ func sameSelected(a, b kukupolicy.Policy) bool {
 		}
 	}
 	return true
+}
+
+func RequireCommittedList(base, candidate *bundle.PortableTree, line, path string, defaults []string, configured []Command) error {
+	refuse := func(message string) error {
+		return &kukupolicy.Error{Code: "COMMITTED_CHECKS_DIFFER", Message: message,
+			Fix: "compare the selected checks with the committed .kuku/policy.json and bind the required concrete tools. A local replacement or an extra shell check cannot waive them"}
+	}
+	var prior *kukupolicy.Policy
+	for _, tree := range []*bundle.PortableTree{base, candidate} {
+		raw, err := tree.ReadFile(PolicyPath, kukupolicy.MaxPolicyBytes)
+		if errors.Is(err, os.ErrNotExist) && prior == nil {
+			continue
+		}
+		if err != nil {
+			return refuse("committed check policy is missing or unreadable: " + err.Error())
+		}
+		if prior != nil && hash(raw) == prior.Digest() {
+			continue
+		}
+		p, err := kukupolicy.Decode(raw)
+		if err != nil {
+			return err
+		}
+		if p.Line.Bookmark != line {
+			return refuse("the committed policy names a different protected line")
+		}
+		if prior != nil && len(changedChecks(*prior, p)) != 0 {
+			return &kukupolicy.Error{Code: "POLICY_AMENDMENT_REQUIRED", Message: "candidate removes or changes committed checks", Fix: "review the policy amendment explicitly. Local profile changes cannot authorize it"}
+		}
+		prior = &p
+		position := 0
+		for _, id := range p.SelectedIDs() {
+			required := p.Checks[id]
+			if required.Tool.Tree != "" || filepath.Clean(required.Params.Dir) != "." {
+				return refuse("check " + id + " needs a tree executable or working directory that local profiles cannot bind")
+			}
+			tool, err := resolveTool(required.Tool, "", path)
+			if err != nil {
+				return refuse("check " + id + " is unavailable on the frozen PATH: " + err.Error())
+			}
+			expected := environmentMap(defaults)
+			for key, value := range required.Env {
+				expected[key] = value
+			}
+			matched := false
+			for position < len(configured) {
+				c := configured[position]
+				position++
+				if !reflect.DeepEqual(c.Argv, append([]string{tool}, required.Args...)) || len(c.Env) != len(expected) {
+					continue
+				}
+				if !reflect.DeepEqual(environmentMap(c.Env), expected) {
+					continue
+				}
+				want, actual := p.Isolation.Effective(), c.Isolation.Effective()
+				if _, err = resolveCheckIsolation(p.Isolation, &actual); err != nil ||
+					want.ROTree && !actual.ROTree || want.Network == kukupolicy.NetworkStrict && actual.Network != want.Network ||
+					want.EffectiveLauncherVerification() == kukupolicy.LauncherVerifyPinned && actual.EffectiveLauncherVerification() != kukupolicy.LauncherVerifyPinned {
+					return refuse("check " + id + " requires stronger isolation than the local profile")
+				}
+				matched = true
+				break
+			}
+			if !matched {
+				return refuse("configured checks do not cover committed check " + id + " in order with the required command and environment")
+			}
+		}
+	}
+	return nil
+}
+
+func environmentMap(env []string) map[string]string {
+	values := make(map[string]string, len(env))
+	for _, row := range env {
+		key, value, _ := strings.Cut(row, "=")
+		values[key] = value
+	}
+	return values
 }
 
 func sameCheck(a, b kukupolicy.Check) bool {
@@ -538,7 +779,9 @@ func checkFix(code string) string {
 	case "TREE_CHANGED_DURING_CHECK":
 		return "keep tracked check inputs unchanged; write generated files or test mutations to temporary copies"
 	case "TOOL_UNAVAILABLE", "TOOL_PIN_MISMATCH", "TOOL_CHANGED":
-		return "install the intended concrete tool, verify its bytes are stable, and rerun the same candidate"
+		return "install the intended concrete tool and verify its bytes. After an intended upgrade run kuku init again and use the new profile, then rerun the same candidate"
+	case "WORK_ROOT_UNAVAILABLE", "TREE_STAGE_FAILED":
+		return StorageFix
 	case "INTERPRETER_UNPINNED", "INTERPRETER_INVALID":
 		return "use a direct interpreter shebang or name the interpreter as the policy tool"
 	case "INTERPRETER_UNAVAILABLE":

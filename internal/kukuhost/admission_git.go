@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"time"
@@ -17,6 +18,8 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/bundle"
 	"github.com/prismyard/kukunochi/internal/helpers"
+	"github.com/prismyard/kukunochi/internal/kukucheck"
+	"github.com/prismyard/kukunochi/internal/qualification"
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
@@ -90,11 +93,13 @@ func (a GitAdmission) Admission() Admission {
 }
 
 type hostCheckDigest struct {
-	ID               string   `json:"id"`
-	Argv             []string `json:"argv"`
-	ExecutableSHA256 string   `json:"executable_sha256"`
-	TimeoutNanos     int64    `json:"timeout_nanos"`
-	OutputLimit      int      `json:"output_limit"`
+	ID                string   `json:"id"`
+	Argv              []string `json:"argv"`
+	ExecutableSHA256  string   `json:"executable_sha256"`
+	InterpreterPath   string   `json:"interpreter_path,omitempty"`
+	InterpreterSHA256 string   `json:"interpreter_sha256,omitempty"`
+	TimeoutNanos      int64    `json:"timeout_nanos"`
+	OutputLimit       int      `json:"output_limit"`
 }
 
 type hostPolicySnapshot struct {
@@ -106,28 +111,77 @@ type hostPolicySnapshot struct {
 	GitDir       string            `json:"git_dir"`
 	StageRoot    string            `json:"stage_root"`
 	MaxTreeBytes int64             `json:"max_tree_bytes"`
+	Environment  []string          `json:"environment"`
 	Checks       []hostCheckDigest `json:"checks"`
 }
 
 func (a GitAdmission) PolicyIdentity() (string, []string, error) {
+	digest, ids, _, err := a.policyIdentity()
+	return digest, ids, err
+}
+
+const hostCheckPath = "/usr/bin:/bin"
+
+func hostCheckEnvironment(home, temporary string) []string {
+	return []string{
+		"HOME=" + home, "TMPDIR=" + temporary, "PATH=" + hostCheckPath,
+		"LC_ALL=C", "LANG=C", "GOTOOLCHAIN=local", "RUSTUP_AUTO_INSTALL=0",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1",
+	}
+}
+
+func measureHostCheck(check HostCheck) (hostCheckDigest, error) {
+	sha, err := hashHostExecutable(check.Argv[0])
+	if err != nil {
+		return hostCheckDigest{}, err
+	}
+	executable, err := filepath.EvalSymlinks(check.Argv[0])
+	if err != nil {
+		return hostCheckDigest{}, err
+	}
+	if err := kukucheck.ConcreteTool(check.Argv[0]); err != nil {
+		return hostCheckDigest{}, err
+	}
+	if filepath.Base(executable) == "env" {
+		return hostCheckDigest{}, errors.New("host check requires a concrete executable instead of an env dispatcher")
+	}
+	_, interpreter, code := qualification.AdviceCommand([]string{executable})
+	if code != "" {
+		return hostCheckDigest{}, fmt.Errorf("host check %q requires a concrete executable or direct interpreter: %s", check.ID, code)
+	}
+	binding := hostCheckDigest{
+		ID: check.ID, Argv: append([]string(nil), check.Argv...),
+		ExecutableSHA256: sha, TimeoutNanos: int64(check.Timeout), OutputLimit: check.OutputLimit,
+		InterpreterPath: interpreter,
+	}
+	if interpreter != "" {
+		if err := kukucheck.ConcreteTool(interpreter); err != nil {
+			return hostCheckDigest{}, err
+		}
+		if binding.InterpreterSHA256, err = hashHostExecutable(interpreter); err != nil {
+			return hostCheckDigest{}, err
+		}
+	}
+	return binding, nil
+}
+
+func (a GitAdmission) policyIdentity() (string, []string, []hostCheckDigest, error) {
 	if err := a.Validate(); err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	gitSHA, err := hashHostExecutable(a.Repository.Executable)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	checks := make([]hostCheckDigest, len(a.Checks))
 	checkIDs := make([]string, len(a.Checks))
 	for i, check := range a.Checks {
-		exeSHA, err := hashHostExecutable(check.Argv[0])
+		binding, err := measureHostCheck(check)
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
-		checks[i] = hostCheckDigest{
-			ID: check.ID, Argv: append([]string(nil), check.Argv...),
-			ExecutableSHA256: exeSHA, TimeoutNanos: int64(check.Timeout), OutputLimit: check.OutputLimit,
-		}
+		checks[i] = binding
 		checkIDs[i] = check.ID
 	}
 	raw, err := json.Marshal(hostPolicySnapshot{
@@ -139,12 +193,13 @@ func (a GitAdmission) PolicyIdentity() (string, []string, error) {
 		GitDir:       a.Repository.GitDir,
 		StageRoot:    a.StageRoot,
 		MaxTreeBytes: a.MaxTreeBytes,
+		Environment:  hostCheckEnvironment("<private-home>", "<private-tmp>"),
 		Checks:       checks,
 	})
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
-	return state.Digest(raw), checkIDs, nil
+	return state.Digest(raw), checkIDs, checks, nil
 }
 
 func hashHostExecutable(path string) (string, error) {
@@ -210,7 +265,7 @@ func (a GitAdmission) Admit(ctx context.Context, submission Submission, pack []b
 	if hex.EncodeToString(digest[:]) != submission.BundleSHA256 {
 		return errors.New("submitted pack digest differs")
 	}
-	beforePolicy, checkIDs, err := a.PolicyIdentity()
+	beforePolicy, checkIDs, bindings, err := a.policyIdentity()
 	if err != nil {
 		return err
 	}
@@ -230,6 +285,22 @@ func (a GitAdmission) Admit(ctx context.Context, submission Submission, pack []b
 	portable, err := bundle.BuildPortable(ctx, a.Repository.GitDir, submission.Candidate, a.MaxTreeBytes)
 	if err != nil {
 		return err
+	}
+	base, err := bundle.BuildPortable(ctx, a.Repository.GitDir, submission.Expected, a.MaxTreeBytes)
+	if err != nil {
+		return fmt.Errorf("cannot inspect committed host check policy: %w", err)
+	}
+	defaults := hostCheckEnvironment("<private-home>", "<private-tmp>")
+	var selected []kukucheck.Command
+	for _, binding := range bindings {
+		tool, err := filepath.EvalSymlinks(binding.Argv[0])
+		if err != nil {
+			return err
+		}
+		selected = append(selected, kukucheck.Command{Argv: append([]string{tool}, binding.Argv[1:]...), Env: defaults, Dir: "."})
+	}
+	if err := kukucheck.RequireCommittedList(base, portable, a.Line, hostCheckPath, defaults, selected); err != nil {
+		return fmt.Errorf("host check list does not cover committed policy: %w", err)
 	}
 	stageFingerprint := state.Digest([]byte(submission.Fingerprint() + ":" + beforePolicy))
 	attempt, err := newAdmissionStaging(ctx, a.StageRoot, stageFingerprint)
@@ -253,17 +324,7 @@ func (a GitAdmission) Admit(ctx context.Context, submission Submission, pack []b
 	if err := os.Mkdir(temporary, 0o700); err != nil {
 		return err
 	}
-	environment := []string{
-		"HOME=" + home,
-		"TMPDIR=" + temporary,
-		"PATH=/usr/bin:/bin",
-		"LC_ALL=C",
-		"LANG=C",
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_CONFIG_GLOBAL=/dev/null",
-		"GIT_TERMINAL_PROMPT=0",
-		"GIT_NO_REPLACE_OBJECTS=1",
-	}
+	environment := hostCheckEnvironment(home, temporary)
 	verifyUnchangedPolicy := func() error {
 		afterPolicy, _, policyErr := a.PolicyIdentity()
 		if policyErr != nil {
@@ -274,7 +335,12 @@ func (a GitAdmission) Admit(ctx context.Context, submission Submission, pack []b
 		}
 		return nil
 	}
-	for _, check := range a.Checks {
+	for i, check := range a.Checks {
+
+		binding, err := measureHostCheck(check)
+		if err != nil || !reflect.DeepEqual(binding, bindings[i]) {
+			return errors.Join(errors.New("host check policy or executable changed during admission"), err)
+		}
 		limit := check.OutputLimit
 		if limit == 0 {
 			limit = defaultCheckOutputLimit
@@ -297,7 +363,11 @@ func (a GitAdmission) Admit(ctx context.Context, submission Submission, pack []b
 				return err
 			}
 			recordAdmissionEvidence(ctx, beforePolicy, checkIDs)
-			return &checkRefusal{id: check.ID, reason: fmt.Sprintf("exited %d", result.Exit)}
+			reason := fmt.Sprintf("exited %d", result.Exit)
+			if kukucheck.StorageHint(result.Exit, string(result.Stderr)) || kukucheck.StorageHint(result.Exit, string(result.Stdout)) {
+				reason += " with a possible host storage failure. Inspect staging space, quota and file size limits"
+			}
+			return &checkRefusal{id: check.ID, reason: reason}
 		}
 		if err := portable.VerifyTracked(ctx, stage); err != nil {
 			if errors.Is(err, bundle.ErrTrackedSourceChanged) {

@@ -1,6 +1,7 @@
 package kukuleaf
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,9 +14,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/prismyard/kukunochi/internal/boughpublic"
 	"github.com/prismyard/kukunochi/internal/kukulocal"
 	"github.com/prismyard/kukunochi/internal/receipt"
 	"github.com/prismyard/kukunochi/internal/registrar"
+	"github.com/prismyard/kukunochi/internal/room"
 	"github.com/prismyard/kukunochi/internal/roommaintenance"
 	guardruntime "github.com/prismyard/kukunochi/internal/runtime"
 	"github.com/prismyard/kukunochi/internal/settings"
@@ -23,9 +26,10 @@ import (
 )
 
 type Request struct {
-	Action, Name, Revision, Purpose string
-	AckBoot                         string
-	Acknowledge                     []string
+	Action, Name, Revision, Purpose, AttachBough string
+	cardPin                                      string
+	AckBoot                                      string
+	Acknowledge                                  []string
 }
 
 type Result struct {
@@ -50,6 +54,9 @@ type Result struct {
 var leafName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 func validRequest(r Request) bool {
+	if r.AttachBough != "" && (r.Action != "open" || r.Revision != "" || !leafName.MatchString(r.AttachBough)) {
+		return false
+	}
 	if !leafName.MatchString(r.Name) || r.Name == "default" {
 		return false
 	}
@@ -145,6 +152,52 @@ func Run(ctx context.Context, reference string, request Request, asJSON bool, st
 	if request.Action == "close" {
 		return closeLeaf(ctx, bound, request, result, asJSON, streams, store, lease)
 	}
+	basis := "explicit purpose-bound leaf"
+	var membership *state.Store
+	var member boughMember
+	if request.AttachBough != "" {
+		fail := func(err error) int {
+			return refuse("LEAF_BOUGH_HELD", err, "select an exact completed local Bough with Stones off")
+		}
+		roots, snap, err := kukulocal.PublicBoughSnapshot(ctx, configuration)
+		if err != nil {
+			return fail(err)
+		}
+		var row boughpublic.Live
+		for _, r := range snap.Generations() {
+			if r.Formation.Name == request.AttachBough {
+				row = r
+				break
+			}
+		}
+		if row.Event.Phase != "complete" || !state.Hex(row.Event.Head, 40) || d.StonesMode() != settings.StonesOff || d.Mode() != settings.LandingLocal || d.Policy != "wild" || d.LeafObserver != settings.SameUIDProcObserver {
+			return fail(errors.New("completed OFF generation and process observation required"))
+		}
+
+		op, err := boughpublic.AcquireOperation(roots, row.Key)
+		if err != nil {
+			return fail(err)
+		}
+		defer op.Close()
+
+		releaseRegistrar, _, err := registrar.AcquireWithFile(ctx, filepath.Join(d.Roots.State, "registrar"), d.Roots.Repository, d.Roots.Workspaces)
+		if err != nil {
+			return fail(err)
+		}
+		releaseRegistrar()
+		membership, err = state.OpenExistingWriter(d.Roots.State, forbidden(d))
+		if err != nil {
+			return fail(err)
+		}
+		defer membership.Close()
+		member = boughMember{Schema: memberSchema, Formation: row.Key.FormationSHA256, Profile: configuration.Digest(), Name: request.Name, Source: row.Event.Head}
+		names, err := membership.List(member.prefix())
+		if err != nil || len(names) >= 256 {
+			return fail(errors.Join(err, errors.New("attachment census unavailable or full")))
+		}
+		request.Revision = "commit_id(" + member.Source + ")"
+		basis = member.basis()
+	}
 	if request.Revision == "" {
 		request.Revision = "bookmarks(exact:" + strconv.Quote(d.Lines().Primary) + ")"
 	}
@@ -179,13 +232,26 @@ func Run(ctx context.Context, reference string, request Request, asJSON bool, st
 			return refuse("LEAF_DEFAULT_CHECK_REFUSED", err, "inspect the physical default after room maintenance")
 		}
 	}
-	created, err := registrar.Create(ctx, registrar.Config{Repository: d.Roots.Repository, WorkspaceRoot: d.Roots.Workspaces, AllocatorRoot: d.AllocatorRoot(), LockRoot: filepath.Join(d.Roots.State, "registrar"), JJBinary: bound.Reader.Executable, JJSHA256: d.JJ.BinarySHA256, JJEnv: append([]string{}, bound.Reader.Env...), Cap: cap, Capacity: capacity, DefaultLifecycle: "EPHEMERAL_CARRIER", ProtectedBookmark: d.Lines().Primary, GenerationLease: lease}, registrar.Request{Name: request.Name, Revision: request.Revision, CreatedBy: "local", Lifecycle: "EPHEMERAL_CARRIER", LifecycleBasis: "explicit purpose-bound leaf", Purpose: request.Purpose})
+	created, err := registrar.Create(ctx, registrar.Config{Repository: d.Roots.Repository, WorkspaceRoot: d.Roots.Workspaces, AllocatorRoot: d.AllocatorRoot(), LockRoot: filepath.Join(d.Roots.State, "registrar"), JJBinary: bound.Reader.Executable, JJSHA256: d.JJ.BinarySHA256, JJEnv: append([]string{}, bound.Reader.Env...), Cap: cap, Capacity: capacity, DefaultLifecycle: "EPHEMERAL_CARRIER", ProtectedBookmark: d.Lines().Primary, GenerationLease: lease}, registrar.Request{Name: request.Name, Revision: request.Revision, CreatedBy: "local", Lifecycle: "EPHEMERAL_CARRIER", LifecycleBasis: basis, Purpose: request.Purpose})
 	if err != nil {
 		return refuse("LEAF_OPEN_FAILED", err, "inspect the retained card, creation receipt and any reconciliation hold; do not reuse a reserved name")
 	}
 	result.State, result.Registered, result.Revision = "OPEN", true, created.SourceCommit
 	result.Card = &state.Reference{Path: created.CardPath, SHA256: created.CardSHA256}
 	result.CreationReceipt = &state.Reference{Path: created.CreationReceiptPath, SHA256: created.CreationReceiptSHA256}
+	if membership != nil {
+		member.Card = created.CardSHA256
+		raw, err := state.Encode(member)
+		if err == nil && created.SourceCommit == member.Source {
+			err = membership.Publish(member.filename(), raw)
+		} else {
+			err = errors.Join(err, errors.New("attached source changed"))
+		}
+		if err != nil {
+			result.State = "HELD"
+			return refuse("LEAF_MEMBERSHIP_HELD", err, "preserve this registered leaf and resolve its membership before retiring")
+		}
+	}
 	return writeResult(result, asJSON, streams)
 }
 
@@ -245,5 +311,154 @@ func acquireWaiting(ctx context.Context, store *receipt.Store, diagnostics io.Wr
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
+}
+
+const memberSchema = "kuku.bough-leaf.v1"
+
+type boughMember struct{ Schema, Formation, Profile, Name, Source, Card string }
+
+func (m boughMember) prefix() string   { return "attached-" + m.Formation + "-" }
+func (m boughMember) filename() string { return m.prefix() + m.Name + ".json" }
+func (m boughMember) basis() string    { return "attached Bough " + m.Formation }
+
+func CloseAttached(ctx context.Context, cfg settings.Configuration, reference, formation string, store *receipt.Store, cascade bool) (err error) {
+	d := cfg.View()
+	if ctx == nil || store == nil || store.Root() != d.Roots.Receipts || !state.Hex(formation, 64) || d.StonesMode() != settings.StonesOff || d.Mode() != settings.LandingLocal || d.Policy != "wild" {
+		return errors.New("local OFF generation required")
+	}
+	generation, err := store.HeldFile()
+	if err != nil {
+		return err
+	}
+	records, err := state.OpenExistingWriter(d.Roots.State, forbidden(d))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, records.Close()) }()
+	names, err := records.List(boughMember{Formation: formation}.prefix())
+	if err != nil || len(names) > 256 {
+		return errors.Join(err, errors.New("attachment census unavailable or excessive"))
+	}
+	cards := filepath.Join(d.Roots.Workspaces, ".cards")
+	if err := checkAttachmentIndex(cards, formation, names); err != nil {
+		return err
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	if d.LeafObserver != settings.SameUIDProcObserver {
+		return errors.New("attached leaves require process observer")
+	}
+	bound, err := kukulocal.Open(ctx, reference)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, bound.Close()) }()
+	if bound.Configuration.Digest() != cfg.Digest() {
+		return errors.New("leaf profile changed")
+	}
+	var pending []boughMember
+	for _, filename := range names {
+		var m boughMember
+		raw, e := records.Read(filename, 4096)
+		if e != nil || state.Decode(raw, &m) != nil || m.Schema != memberSchema || m.Profile != cfg.Digest() || m.Formation != formation || !leafName.MatchString(m.Name) || m.Name == "default" || m.Name == filepath.Base(d.AllocatorRoot()) || m.filename() != filename || !state.Hex(m.Source, 40) || !state.Hex(m.Card, 64) {
+			return errors.Join(e, errors.New("invalid Bough leaf membership"))
+		}
+		root := filepath.Join(d.Roots.Workspaces, m.Name)
+		card, e := state.Read(cards, m.Name+".json", 1<<20)
+		if errors.Is(e, os.ErrNotExist) {
+			var stone retirementHeadstone
+			raw, e = state.Read(cards, m.Name+".retired", maxRetirementBytes)
+			if e != nil || state.Decode(raw, &stone) != nil || !validRetirementHeadstone(stone) || stone.State != "RETIRED" || !stone.FolderRemoved || stone.Retirement.SettingsSHA256 != m.Profile || stone.Retirement.Repository != d.Roots.Repository || stone.Retirement.Name != m.Name || stone.Retirement.Before.Root != root || stone.Retirement.Before.Card.SHA256 != m.Card {
+				return errors.Join(e, errors.New("missing exact attached retirement headstone"))
+			}
+			if _, e = os.Lstat(root); !errors.Is(e, os.ErrNotExist) {
+				return errors.New("retired leaf root reappeared")
+			}
+
+			if _, e = os.Lstat(filepath.Join(cards, m.Name+".retiring")); e == nil {
+				if !cascade {
+					return errors.New("unfinished leaf cleanup requires cascade")
+				}
+				pending = append(pending, m)
+			} else if !errors.Is(e, os.ErrNotExist) {
+				return e
+			}
+			continue
+		}
+		admitted, gate := room.AdmitCard(card, m.Name, root)
+		if e != nil || gate != "" || state.Digest(card) != m.Card || admitted.LifecycleBasis != m.basis() || admitted.Source != m.Source || admitted.Lifecycle != "EPHEMERAL_CARRIER" {
+			return errors.Join(e, errors.New("attached card differs from membership"))
+		}
+		if !cascade {
+			return errors.New("attached leaves require --cascade with the exact formation SHA256")
+		}
+		if _, e = os.Lstat(filepath.Join(cards, m.Name+".retiring")); errors.Is(e, os.ErrNotExist) {
+			before, e := observe(ctx, bound, m.Name)
+			if e != nil || before.Card.SHA256 != m.Card {
+				return errors.Join(e, fmt.Errorf("LEAF_CLASSIFICATION_HELD %s", m.Name))
+			}
+			if _, e = observeProcesses(ctx, root); e != nil {
+				return fmt.Errorf("LEAF_PROCESS_HELD %s: %w", m.Name, e)
+			}
+		} else if e != nil {
+			return e
+		}
+		pending = append(pending, m)
+	}
+	for _, m := range pending {
+		if err = bound.Recheck(ctx); err != nil {
+			return err
+		}
+		var out bytes.Buffer
+		r := Result{Schema: "kuku.leaf-result.v1", Action: "close", Name: m.Name, Root: filepath.Join(d.Roots.Workspaces, m.Name), SettingsSHA256: m.Profile, Primary: d.Lines().Primary}
+		code := closeLeaf(ctx, bound, Request{Action: "close", Name: m.Name, cardPin: m.Card}, r, true, guardruntime.Streams{Stdout: &out, Stderr: io.Discard}, store, generation)
+		var result Result
+		if state.Decode(out.Bytes(), &result) != nil || code != 0 || result.State != "RETIRED" || result.CloseReceipt == nil {
+			return fmt.Errorf("attached leaf %s held %s %s", m.Name, result.Code, result.Message)
+		}
+	}
+	return records.Recheck()
+}
+
+func checkAttachmentIndex(cards, formation string, names []string) error {
+	root, _, err := state.OpenReadRoot(cards)
+	if errors.Is(err, os.ErrNotExist) && len(names) == 0 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dir, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	files, err := dir.Readdirnames(16385)
+	if err != nil && !errors.Is(err, io.EOF) || len(files) > 16384 {
+		return errors.Join(err, errors.New("leaf card directory unavailable or excessive"))
+	}
+	known := map[string]bool{}
+	for _, name := range names {
+		known[name] = true
+	}
+	var total int
+	for _, file := range files {
+		if !strings.HasSuffix(file, ".json") {
+			continue
+		}
+		member := boughMember{Formation: formation, Name: strings.TrimSuffix(file, ".json")}
+		raw, err := state.Read(cards, file, 1<<20)
+		total += len(raw)
+		var card map[string]any
+		if err != nil || total > 16<<20 || state.Decode(raw, &card) != nil {
+			return errors.Join(err, errors.New("unreadable leaf card census"))
+		}
+		if card["lifecycle_intent_basis"] == member.basis() && !known[member.filename()] {
+			return fmt.Errorf("unindexed attached leaf %q requires explicit close", member.Name)
+		}
+	}
+	return nil
 }
 

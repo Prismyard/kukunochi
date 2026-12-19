@@ -47,7 +47,7 @@ func runPublicBoughRetire(ctx context.Context, p publicBoughArgs, cfg settings.C
 		}
 		result, err = engine.Recover(ctx, p.name, key, record)
 	} else {
-		result, err = engine.Retire(ctx, kukuretire.Request{Name: p.name, Expected: p.expected})
+		result, err = engine.Retire(ctx, kukuretire.Request{Cascade: p.cascade, Name: p.name, Expected: p.expected})
 	}
 	err = errors.Join(err, ctx.Err(), observation.Close())
 	return writePublicBoughRetireResult(p, result, streams.Stdout, err)

@@ -6,7 +6,7 @@ one protected branch reference with compare-and-swap, and returns a durable
 terminal disposition. By default, client configuration is absent and `kuku stones`
 reports `OFF` (exit `4`).
 
-Multi-machine Stones providers remain unshipped in v0.1.0; this document covers
+Multi-machine Stones providers are outside this public build; this document covers
 the single-host SSH ingress (`submit`, `query`, `reconcile`, `receive`).
 
 ---

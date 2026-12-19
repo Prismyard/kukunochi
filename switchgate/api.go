@@ -29,7 +29,10 @@ const (
 	PhaseBeforeMove
 )
 
-type Profile struct{ configuration settings.Configuration }
+type Profile struct {
+	configuration settings.Configuration
+	reference     state.Reference
+}
 
 func LoadProfile(ref string) (Profile, error) {
 	r, err := state.ParseReference(ref)
@@ -40,10 +43,12 @@ func LoadProfile(ref string) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	return ProfileFromConfiguration(c), nil
+	return Profile{configuration: c, reference: r}, nil
 }
 
-func ProfileFromConfiguration(c settings.Configuration) Profile { return Profile{c} }
+func ProfileFromConfiguration(c settings.Configuration) Profile { return Profile{configuration: c} }
+
+func (p Profile) Settings() SettingsFacts { return p.facts() }
 
 func (p Profile) facts() SettingsFacts {
 	d := p.configuration.View()
@@ -62,6 +67,40 @@ type Request struct {
 	Effect  Effect
 	Line    string
 	Hold    string
+
+	Claim DecisionFacts
+
+	Operation string
+
+	Replica ReplicaIntent
+}
+
+type ReplicaIntent struct {
+	Line, Old, Next          string
+	TargetSHA256, HeadSHA256 string
+	NodeID                   string
+}
+
+const (
+	RouteContent = "kuku.land"
+	RouteReplica = "guard.replica"
+)
+
+type RouteReader func(context.Context, Request, Project) (RouteFacts, error)
+
+type RouteFacts struct {
+	Chain         ChainFacts
+	PointerSHA256 string
+	Enrollment    *EnrollmentFacts
+	Census        *LocalCensusFacts
+	Decisions     []DecisionFacts
+	Wakes         []WakeFacts
+	Build         BuildFacts
+	CurrentWake   func(context.Context, Request, Binding) (WakeFacts, error)
+
+	VerifyTransition func(context.Context, Request, *DecisionFacts) ([]byte, error)
+
+	VerifyReplica func(context.Context, Request, ReplicaIntent) error
 }
 
 type FinishRequest struct {

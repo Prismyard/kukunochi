@@ -28,6 +28,11 @@ func WriteText(w io.Writer, r Report) error {
 	if _, err := fmt.Fprintf(w, "isolation: %s\n", r.Isolation); err != nil {
 		return err
 	}
+	if len(r.Checks) != 0 {
+		if _, err := fmt.Fprintf(w, "tools: %s\n", r.ToolClaim); err != nil {
+			return err
+		}
+	}
 	for _, check := range r.Checks {
 		code := check.Code
 		if code == "" {

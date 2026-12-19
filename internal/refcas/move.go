@@ -40,6 +40,7 @@ func (e *Failure) Diagnostic() []byte {
 }
 
 var commit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var operation = regexp.MustCompile(`^[0-9a-f]{128}$`)
 
 func (m Mutator) Move(ctx context.Context, root string, ref profile.Reference, expected, candidate string) (Result, error) {
 	if ref.Value() == "" || !commit.MatchString(expected) || !commit.MatchString(candidate) || expected == candidate {
@@ -60,6 +61,13 @@ func (m Mutator) CreateNoProjection(ctx context.Context, root string, ref profil
 		return Result{}, errors.New("invalid protected reference creation")
 	}
 	return m.noProjection(ctx, root, "bookmark", "create", ref.Value(), "-r", "commit_id("+candidate+")")
+}
+
+func (m Mutator) DeleteNoProjectionAtOperation(ctx context.Context, root string, ref profile.Reference, at string) (Result, error) {
+	if ref.Value() == "" || !operation.MatchString(at) {
+		return Result{}, errors.New("invalid protected reference deletion")
+	}
+	return m.noProjection(ctx, root, "--at-operation", at, "bookmark", "delete", ref.Value())
 }
 
 func (m Mutator) noProjection(ctx context.Context, root string, args ...string) (Result, error) {

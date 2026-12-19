@@ -17,6 +17,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/boughpublic"
 	"github.com/prismyard/kukunochi/internal/bundle"
 	"github.com/prismyard/kukunochi/internal/jj"
+	"github.com/prismyard/kukunochi/internal/kukucheck"
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/kukusetup"
 	"github.com/prismyard/kukunochi/internal/kukustate"
@@ -37,6 +38,32 @@ var ErrStonesCapability = errors.New("STONES_CAPABILITY_UNAVAILABLE")
 var ErrBoughScopeUnverified = errors.New("BOUGH_SCOPE_UNVERIFIED")
 var errExternalMain = errors.New("EXTERNAL_MAIN_UNRESOLVED")
 var errSignedQualify = errors.New("SIGNED_QUALIFY_UNAVAILABLE")
+
+type workRootError struct{ error }
+
+func (e workRootError) Unwrap() error { return e.error }
+
+type storageHint struct{ error }
+
+func (e storageHint) Unwrap() error { return e.error }
+
+type comparisonKey struct{}
+
+func WithCheckComparison(ctx context.Context, identity string) context.Context {
+	return context.WithValue(ctx, comparisonKey{}, identity)
+}
+
+func ToolRemedy(err error) string {
+	var tool untrustedToolError
+	if !errors.As(err, &tool) {
+		return ""
+	}
+	var policy *kukupolicy.Error
+	if errors.As(err, &policy) {
+		return policy.Fix
+	}
+	return "restore the intended concrete tool and interpreter bytes on this machine. For an intentional upgrade run kuku init again and use the new profile reference"
+}
 
 func LegacyPrimary(cfg settings.Configuration) (legacy bool, err error) {
 	d := cfg.View()
@@ -434,6 +461,11 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 	for _, check := range selected {
 		checks = append(checks, land.LocalCheckSpec{ID: check.ID, Argv: append([]string{}, check.Argv...), SHA256: check.SHA256})
 	}
+	if d.JJ.Provenance == settings.LocalBytePin {
+		if err := requireLocalChecks(d, baseTree, checkTree, checks); err != nil {
+			return WriteResult(land.LocalResult{}, err, asJSON, streams)
+		}
+	}
 	if len(extras) > 0 {
 		shell := "/usr/bin/zsh"
 		shellArgs := []string{"-df", "-c"}
@@ -572,6 +604,11 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 			}
 			if err == nil {
 				executedChecks = results
+				if d.JJ.Provenance == settings.LocalBytePin && streams.Stderr != nil {
+					previous, _ := ctx.Value(comparisonKey{}).(string)
+					identity := localCheckIdentity(d, portable.Tree(), results)
+					_, err = fmt.Fprintln(streams.Stderr, kukucheck.Comparison(identity, previous))
+				}
 			}
 			return results, err
 		},
@@ -635,6 +672,52 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 		err = &fixNote{error: err, note: note}
 	}
 	return writeLocalResult(result, localRecoveryError(d, reference, err), asJSON, streams, good != "")
+}
+
+func requireLocalChecks(d settings.DTO, base, candidate *bundle.PortableTree, checks []land.LocalCheckSpec) error {
+	path, err := plan.ExecutionPath(d.Qualification)
+	if err != nil {
+		return err
+	}
+	defaults := localCheckEnvironment(path, reuseHome, reuseTmp)
+	var configured []kukucheck.Command
+	for _, check := range checks {
+		argv, env, err := CheckCommand(check.Argv, append([]string(nil), defaults...))
+		if err != nil {
+			return untrustedToolError{err}
+		}
+		if err = concreteCheck(argv); err != nil {
+			return untrustedToolError{err}
+		}
+		configured = append(configured, kukucheck.Command{Argv: argv, Env: env, Isolation: d.Qualification.Qualification.Isolation.Effective()})
+	}
+	return kukucheck.RequireCommittedList(base, candidate, d.Lines().Primary, path, defaults, configured)
+}
+
+func concreteCheck(argv []string) error {
+	if err := kukucheck.ConcreteTool(argv[0]); err != nil {
+		return err
+	}
+	if _, interpreter, code := qualification.AdviceCommand(argv); code == "" && interpreter != "" {
+		return kukucheck.ConcreteTool(interpreter)
+	}
+	return nil
+}
+
+func localCheckIdentity(d settings.DTO, tree string, results []land.LocalCheckResult) string {
+	var inputs []kukucheck.Command
+	for _, check := range results {
+		argv, _, err := CheckCommand(check.Argv, nil)
+		if err != nil || len(check.ExecutedArgv) == 0 {
+			return ""
+		}
+		inputs = append(inputs, kukucheck.Command{
+			Argv: argv, Env: check.Env, Dir: ".", ToolSHA256: check.SHA256,
+			InterpreterPath: check.InterpreterPath, InterpreterSHA256: check.InterpreterSHA256,
+			Isolation: d.Qualification.Qualification.Isolation.Effective(),
+		})
+	}
+	return kukucheck.Identity(tree, inputs)
 }
 
 func CallerDirectory(cwd, repository string) (string, string, error) {
@@ -785,6 +868,9 @@ func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams g
 		}
 		var legacy legacyRootOrderFailure
 		var policyRefusal *kukupolicy.Error
+		toolFix := ToolRemedy(err)
+		var work workRootError
+		var storage storageHint
 		switch {
 		case errors.Is(err, ErrStonesCapability):
 			code, fix = "STONES_CAPABILITY_UNAVAILABLE", "use stones off for portable local landing, or an explicitly injected native trunk transaction"
@@ -792,8 +878,14 @@ func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams g
 			code, fix = "LOCAL_REPOSITORY_IDENTITY_REFUSED", "restore the original repository or explicitly freeze a new profile for the intended repository; never reuse a replaced repository's profile"
 		case errors.Is(err, ErrProfile):
 			code, fix = "LOCAL_PROFILE_REFUSED", "restore the exact immutable profile or freeze a valid profile bound to the intended repository"
-		case errors.As(err, &policyRefusal) && policyRefusal.Code == "CHECK_ARGUMENT_OUTSIDE_COMMITTED_TREE":
+		case errors.As(err, &policyRefusal):
 			code, fix = policyRefusal.Code, policyRefusal.Fix
+		case toolFix != "":
+			code, fix = "LOCAL_TOOL_UNAVAILABLE", toolFix
+		case errors.As(err, &work):
+			code, fix = "WORK_ROOT_UNAVAILABLE", kukucheck.StorageFix
+		case errors.As(err, &storage):
+			code, fix = "CHECK_FAILED", kukucheck.StorageFix
 		case errors.Is(err, ErrCommittedInput) && errors.Is(err, bundle.ErrSourceBound):
 			code, fix = "LOCAL_CANDIDATE_UNAVAILABLE", "the committed tree is larger than the "+strconv.FormatInt(bundle.DefaultPortableMaxBytes>>20, 10)+" MiB that local checks stage; the commit IDs are not at fault. Remove large tracked files from the commit; the bound is fixed"
 		case errors.Is(err, ErrCommittedInput):
@@ -896,9 +988,6 @@ func humanLocalRefusal(result land.LocalResult, err error, message, fix string) 
 		(strings.Contains(refusal.Message, "candidate does not descend") || strings.Contains(fix, "rebase the candidate")) {
 		fix = "run jj rebase -s " + result.Candidate + " -d main; then run kuku status --profile FILE@SHA256 to get the new commit IDs and land command"
 	}
-	if strings.Contains(err.Error(), "check executable bytes changed") {
-		fix = "run kuku init again to pin the current check executable, then use the new profile reference"
-	}
 	if strings.Contains(fix, "CHECK lines above") {
 		fix += "; after fixing and editing the commit, its commit ID changes: land the new one, shown by jj log --no-graph -r @- -T commit_id"
 	}
@@ -930,11 +1019,16 @@ func runLocalCommittedChecks(ctx context.Context, d settings.DTO, candidate *bun
 		runCtx = qualification.WithCheckIsolation(ctx, *d.Qualification.Qualification.Isolation)
 	}
 	results := make([]land.LocalCheckResult, 0, len(specs))
+	var problem error
 	for _, spec := range specs {
 		if err := verifyCheckInterpreters(ctx, d, []land.LocalCheckSpec{spec}, nil); err != nil {
 			return results, err
 		}
 		result, err := RunCommittedCheck(runCtx, candidate, spec, executionPath, int64(d.Qualification.Qualification.OutputCapBytes), streams)
+		var hint storageHint
+		if errors.As(err, &hint) {
+			problem, err = hint, nil
+		}
 		if err != nil {
 			return results, err
 		}
@@ -943,18 +1037,18 @@ func runLocalCommittedChecks(ctx context.Context, d settings.DTO, candidate *bun
 		}
 		results = append(results, result)
 	}
-	return results, nil
+	return results, problem
 }
 
 func RunCommittedCheck(ctx context.Context, candidate *bundle.PortableTree, spec land.LocalCheckSpec, executionPath string, outputCap int64, streams guardruntime.Streams) (result land.LocalCheckResult, err error) {
 	created, err := os.MkdirTemp("", "kuku-land-check-")
 	if err != nil {
-		return result, err
+		return result, workRootError{err}
 	}
 
 	world, err := filepath.EvalSymlinks(created)
 	if err != nil {
-		return result, errors.Join(err, os.RemoveAll(created))
+		return result, workRootError{errors.Join(err, os.RemoveAll(created))}
 	}
 
 	defer func() {
@@ -964,12 +1058,15 @@ func RunCommittedCheck(ctx context.Context, candidate *bundle.PortableTree, spec
 	}()
 	tree := filepath.Join(world, "tree")
 	if err = candidate.Stage(ctx, tree); err != nil {
+		if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EFBIG) || errors.Is(err, syscall.EDQUOT) || errors.Is(err, syscall.EROFS) {
+			return result, workRootError{err}
+		}
 		return result, err
 	}
 	home, tmp := filepath.Join(world, "home"), filepath.Join(world, "tmp")
 	for _, directory := range []string{home, tmp} {
 		if err = os.Mkdir(directory, 0700); err != nil {
-			return result, err
+			return result, workRootError{err}
 		}
 	}
 	environment := localCheckEnvironment(executionPath, home, tmp)
@@ -980,6 +1077,9 @@ func RunCommittedCheck(ctx context.Context, candidate *bundle.PortableTree, spec
 	argv, environment, err := CheckCommand(spec.Argv, environment)
 	if err != nil {
 		return result, err
+	}
+	if err = concreteCheck(argv); err != nil {
+		return result, untrustedToolError{err}
 	}
 	checks, err := qualification.RunFreshCommands(ctx, []qualification.AdviceCheck{{ID: spec.ID, Argv: argv, Env: environment, Dir: tree, SHA256: spec.SHA256}}, qualification.AdviceLimits{OutputBytes: outputCap, Timeout: 24 * time.Hour})
 	if err != nil || len(checks) != 1 {
@@ -992,6 +1092,7 @@ func RunCommittedCheck(ctx context.Context, candidate *bundle.PortableTree, spec
 			result.Code = "TREE_CHANGED_DURING_CHECK"
 		}
 	}
+	resource := result.Code == "CHECK_FAILED" && kukucheck.StorageHint(result.RC, string(check.Output))
 	if streams.Stderr != nil {
 		name := spec.ID
 		if name == "local-check" {
@@ -1009,10 +1110,21 @@ func RunCommittedCheck(ctx context.Context, candidate *bundle.PortableTree, spec
 			if len(check.Output) != 0 && check.Output[len(check.Output)-1] != '\n' {
 				separator = "\n"
 			}
-			if _, err := fmt.Fprintf(streams.Stderr, "%sfix: %s\n", separator, checkRemedy(result.Code, outputCap)); err != nil {
+			remedy := checkRemedy(result.Code, outputCap)
+			if resource {
+				remedy = kukucheck.StorageFix
+			}
+			if _, err := fmt.Fprintf(streams.Stderr, "%sfix: %s\n", separator, remedy); err != nil {
 				return result, err
 			}
 		}
+	}
+	if resource {
+		return result, storageHint{fmt.Errorf("check %s failed (rc=%d) with a possible machine storage failure", spec.ID, result.RC)}
+	}
+	switch result.Code {
+	case "TOOL_UNAVAILABLE", "TOOL_PIN_MISMATCH", "TOOL_CHANGED", "INTERPRETER_CHANGED", "INTERPRETER_UNAVAILABLE":
+		return result, untrustedToolError{fmt.Errorf("check %s: %s", spec.ID, result.Code)}
 	}
 	return result, nil
 }
@@ -1022,7 +1134,7 @@ var removeScratch = qualification.RemoveScratch
 func checkRemedy(code string, outputCap int64) string {
 	switch code {
 	case "CHECK_FAILED":
-		return "the check exited nonzero in a clean copy of the committed candidate, with a private empty HOME and the profile's PATH; fix the commit, or make the check independent of files and settings outside the commit"
+		return "the check exited nonzero in a clean copy of the committed candidate, with a private empty HOME and the profile's PATH. Inspect the check output and machine prerequisites before changing the commit"
 	case "TREE_CHANGED_DURING_CHECK":
 		return "keep tracked check inputs unchanged; write generated files or test mutations to untracked paths or to TMPDIR"
 	case "OUTPUT_LIMIT":

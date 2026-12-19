@@ -9,8 +9,6 @@ import (
 
 const enrollmentUnavailable = "enrollment is not available in this build"
 
-const switchSetupUnavailable = "the machine switch has no setup tool in this build"
-
 func Resolve(in Inputs) Decision {
 	d := Decision{Path: "none", Lines: []LineVerdict{}, Bind: Binding{SettingsSHA256: in.Settings.SHA256}}
 	off := in.RequestMode == "" || in.RequestMode == "off"
@@ -275,6 +273,78 @@ func validBinding(b Binding) bool {
 	return state.Hex(b.SwitchSHA256, 64) && b.SwitchGeneration > 0 && state.Hex(b.RequestSHA256, 64) &&
 		b.RequestEpoch > 0 && state.Hex(b.EnrollmentSHA256, 64) && state.Hex(b.SettingsSHA256, 64)
 }
+
+func resolveRoute(in Inputs, req Request) (Decision, error) {
+	d := Resolve(in)
+	if d.Code != "" {
+		return Decision{}, refused(d.Code, d.Reason, d.Fix)
+	}
+	if !d.Allowed || d.State != "ON" || d.Path != "stones" || d.Provider != "nats" || !validBinding(d.Bind) {
+		return Decision{}, refused("STONES_OFF", "no active Stones admission", "verify the exact project and request")
+	}
+	if req.Profile.configuration.NetworkRequest() == "auto" && (!in.Build.House || !in.Build.ExtensionRegistered) {
+		return Decision{}, refused("STONES_PROVIDER_NOT_SHIPPED", "automatic selection requires the registered provider selector", "use the selected provider's build")
+	}
+	if in.PointerSHA256 != d.Bind.SettingsSHA256 {
+		return Decision{}, changed("current profile pointer differs from the admitted request")
+	}
+	if in.Decisions == nil {
+		return Decision{}, refused("STONES_DECISION_UNKNOWN", "missing local decision inventory", "capture the local decision inventory")
+	}
+	if err := checkVerifiedClaim(in.Decisions, req); err != nil {
+		return Decision{}, err
+	}
+	if req.Claim != (DecisionFacts{}) && req.Claim.Binding != d.Bind {
+		return Decision{}, claimMismatch()
+	}
+	var target LineVerdict
+	for _, line := range d.Lines {
+		if line.LineID == req.Line {
+			target = line
+			break
+		}
+	}
+	if err := RequireLocalTarget(target); err != nil {
+		return Decision{}, err
+	}
+	if target.Code != "" {
+		return Decision{}, refused(target.Code, target.Reason, "verify the admitted line")
+	}
+	ref, err := RefForEnrollmentLine(in.Enrollment.Lines, req.Line)
+	if target.Sync != "SYNCED" || err != nil || ref != "refs/heads/"+target.Bookmark {
+		return Decision{}, refused("STONES_LINE_UNMAPPED", "line is not a synced enrolled target", "verify the local and enrolled line mapping")
+	}
+
+	seen := false
+	for _, wake := range in.Wakes {
+		if wake.LineID != req.Line {
+			continue
+		}
+		if seen || wake.SwitchGeneration == 0 {
+			return Decision{}, wakeRefusal("UNKNOWN")
+		}
+		seen = true
+		if wake.State == "OUT_OF_SYNC" && (req.catchUp() || req.replicaRead()) {
+			continue
+		}
+		if wake.State != "UNKNOWN" && wake.State != "CURRENT" {
+			return Decision{}, wakeRefusal(wake.State)
+		}
+	}
+	return d, nil
+}
+
+func wakeRefusal(state string) error {
+	switch state {
+	case "OUT_OF_SYNC":
+		return refused("STONES_OUT_OF_SYNC", "line requires authenticated catch-up", "complete catch-up before a new turn")
+	case "DIVERGED":
+		return refused("STONES_LINE_DIVERGED", "line diverged from the authenticated head", "reconcile the local line")
+	default:
+		return refused("STONES_WAKE_UNKNOWN", "no current authenticated wake for this operation", "verify the exact line and binding")
+	}
+}
+
 func validDecisionFacts(d DecisionFacts) bool {
 	return d.Fault == "" && validLineID(d.LineID) && d.ClaimID != "" && d.NodeID != "" && d.Fence > 0 &&
 		contains([]string{"CLAIMED", "PREPARED", "HOLD", "APPLIED", "RELEASING"}, d.Phase) &&

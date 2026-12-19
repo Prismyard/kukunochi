@@ -70,6 +70,18 @@ func existingLeaseObject(info os.FileInfo, mode os.FileMode) (existingLeaseIdent
 	return existingLeaseIdentity{id, st.Gid, st.Size, st.Mtim, st.Ctim}, true
 }
 
+func existingLockObject(info os.FileInfo) (existingLeaseIdentity, bool) {
+	if !generationlock.Safe(info) {
+		return existingLeaseIdentity{}, false
+	}
+	id, ok := identityOf(info)
+	if !ok {
+		return existingLeaseIdentity{}, false
+	}
+	st := info.Sys().(*syscall.Stat_t)
+	return existingLeaseIdentity{id, st.Gid, st.Size, st.Mtim, st.Ctim}, true
+}
+
 func sampleExistingLease(path string) (sample existingLeaseSample, err error) {
 	root, info, err := state.OpenReadRoot(path)
 	if err != nil {
@@ -84,8 +96,8 @@ func sampleExistingLease(path string) (sample existingLeaseSample, err error) {
 	if err != nil {
 		return sample, err
 	}
-	if sample.lock, ok = existingLeaseObject(lock, 0600); !ok || sample.lock.nlink != 1 {
-		return sample, errors.New("receipt lease requires a caller-owned single-link 0600 regular generation lock")
+	if sample.lock, ok = existingLockObject(lock); !ok {
+		return sample, errors.New("receipt lease requires a lawful caller-owned existing generation lock")
 	}
 	return sample, nil
 }

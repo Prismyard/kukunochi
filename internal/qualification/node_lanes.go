@@ -382,8 +382,12 @@ func (n *NodeLane) readManifest(count int) (laneManifest, error) {
 	return m, nil
 }
 
-func AcquireNodeLane(ctx context.Context, lock *os.File, lockPath string, count int) (_ *NodeLane, err error) {
-	if ctx == nil || lock == nil || count < 1 || count > maxNodeLanes || !filepath.IsAbs(lockPath) || filepath.Clean(lockPath) != lockPath || lockPath == "/" {
+func AcquireNodeLane(ctx context.Context, lock *os.File, lockPath string, count int) (*NodeLane, error) {
+	return AcquireNodeLaneLimit(ctx, lock, lockPath, count, count)
+}
+
+func AcquireNodeLaneLimit(ctx context.Context, lock *os.File, lockPath string, count, active int) (_ *NodeLane, err error) {
+	if ctx == nil || lock == nil || active < 1 || active > count || count < 1 || count > maxNodeLanes || !filepath.IsAbs(lockPath) || filepath.Clean(lockPath) != lockPath || lockPath == "/" {
 		return nil, errors.New("invalid node lane request")
 	}
 	parent, pi, err := state.OpenReadRoot(filepath.Dir(lockPath))
@@ -487,7 +491,7 @@ func AcquireNodeLane(ctx context.Context, lock *os.File, lockPath string, count 
 		if err = ctx.Err(); err != nil {
 			return nil, err
 		}
-		for i := 0; i < count; i++ {
+		for i := 0; i < active; i++ {
 			name := laneName(i)
 			before, e := n.pool.Lstat(name)
 			if e != nil {

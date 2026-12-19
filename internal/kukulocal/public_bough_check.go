@@ -473,7 +473,7 @@ func (o *PublicBoughObservation) immutable(ctx context.Context, operation string
 
 func (o *PublicBoughObservation) rooms(ctx context.Context, operation string) ([]jj.RegisteredRoom, error) {
 	d := o.configuration.View()
-	rooms, err := o.binding.Reader.RegisteredRoomsDiagnosed(ctx, d.Roots.Repository, operation)
+	rooms, err := o.publicRooms(ctx, operation)
 	if err != nil {
 		return nil, err
 	}

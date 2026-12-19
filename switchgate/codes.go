@@ -6,6 +6,8 @@ import (
 	"strconv"
 )
 
+const switchSetupUnavailable = "the machine switch has no setup tool in this build"
+
 type Refusal struct {
 	Code   string `json:"code"`
 	Reason string `json:"reason"`

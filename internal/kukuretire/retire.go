@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/prismyard/kukunochi/internal/boughpublic"
+	"github.com/prismyard/kukunochi/internal/kukuleaf"
 	"github.com/prismyard/kukunochi/internal/kukulocal"
 	"github.com/prismyard/kukunochi/internal/kukusetup"
 	"github.com/prismyard/kukunochi/internal/receipt"
@@ -18,7 +19,7 @@ import (
 
 var ErrHeld = errors.New("PUBLIC_BOUGH_RETIRE_HELD")
 
-type Request struct{ Name, Expected string }
+type Request struct{ Name, Expected, Cascade string }
 
 type Result struct {
 	Schema  string                 `json:"schema"`
@@ -131,6 +132,9 @@ func (e *Engine) Retire(ctx context.Context, request Request) (result Result, er
 	if selected.Event.Phase != "complete" || selected.Event.Head != request.Expected {
 		return result, errors.New("exact current completed Bough generation required; an incomplete retirement needs its original record")
 	}
+	if request.Cascade != "" && request.Cascade != selected.Key.FormationSHA256 {
+		return result, errors.New("cascade formation changed")
+	}
 	result.Bough, result.Head = selected.Key, selected.Event.Head
 	lock, err := boughpublic.AcquireOperation(e.roots, selected.Key)
 	if err != nil {
@@ -141,6 +145,41 @@ func (e *Engine) Retire(ctx context.Context, request Request) (result Result, er
 	if err != nil {
 		return result, err
 	}
+	if request.Cascade != "" {
+		err = e.withReceipt(ctx, func(store *receipt.Store, held *receipt.GenerationLease) error {
+			if err := lock.Recheck(); err != nil {
+				return err
+			}
+			fresh, err := e.snapshot(ctx)
+			if err != nil {
+				return err
+			}
+			if err = e.observation.RecheckRetire(ctx, fresh, selected, capture); err != nil {
+				return err
+			}
+
+			if err := e.observation.Close(); err != nil {
+				return err
+			}
+			return kukuleaf.CloseAttached(ctx, e.cfg, e.profileRef(), request.Cascade, store, true)
+		})
+		if err != nil {
+			return result, err
+		}
+
+		next, openErr := kukulocal.NewPublicBoughObservation(ctx, e.cfg, e.roots, e.duties)
+		if openErr != nil {
+			return result, openErr
+		}
+		defer func() { err = errors.Join(err, next.Close()) }()
+		resumed := *e
+		resumed.observation = next
+		e = &resumed
+		capture, err = e.observation.CaptureRetire(ctx, snapshot, selected, request.Expected)
+		if err != nil {
+			return result, err
+		}
+	}
 	err = e.withReceipt(ctx, func(store *receipt.Store, held *receipt.GenerationLease) error {
 		if err := lock.Recheck(); err != nil {
 			return err
@@ -150,6 +189,9 @@ func (e *Engine) Retire(ctx context.Context, request Request) (result Result, er
 			return err
 		}
 		if err := e.observation.RecheckRetire(ctx, s, selected, capture); err != nil {
+			return err
+		}
+		if err := kukuleaf.CloseAttached(ctx, e.cfg, e.profileRef(), selected.Key.FormationSHA256, store, false); err != nil {
 			return err
 		}
 		previous, err := state.Encode(selected.Event)

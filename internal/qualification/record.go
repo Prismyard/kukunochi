@@ -347,20 +347,31 @@ func AdmitRecordSize(scope jj.LandingScopeEvidence, selection plan.CheckSelectio
 	var envelope any = RecordInputV2{Schema: RecordSchemaV2, Qualification: body, RunnerLease: lease}
 	if lane {
 		envelope = RecordInputV4{Schema: RecordSchemaV4, Qualification: body, RunnerResults: []LaneRunnerResult{}, DeliberateRed: true}
-	} else if execution != nil {
-		measured := *execution
-
-		measured.Mode, measured.SourceQualificationSHA256 = "reused", hex
-		measured.Key = checkreuse.Key{Tree: commit, PolicySHA256: hex, InputsSHA256: hex, ToolchainSHA256: hex}
-		measured.Checks = []plan.RequiredCheck{}
-		envelope = RecordInputV3{Schema: RecordSchemaV3, Qualification: body, Execution: measured, RunnerLease: &lease}
 	}
 	raw, err := runnerCanonical(envelope)
 	if err != nil {
 		return recordError("pre-dispatch envelope encoding")
 	}
-	needed := int64(len(raw))
-	if needed > MaxBytes {
+	fresh := int64(len(raw))
+	var reuse int64
+	if execution != nil {
+		measured := *execution
+
+		measured.Mode, measured.SourceQualificationSHA256 = "reused", hex
+		measured.Key = checkreuse.Key{Tree: commit, PolicySHA256: hex, InputsSHA256: hex, ToolchainSHA256: hex}
+		measured.Checks = []plan.RequiredCheck{}
+		v3 := RecordInputV3{Schema: RecordSchemaV3, Qualification: body, Execution: measured}
+
+		if !lane {
+			v3.RunnerLease = &lease
+		}
+		encoded, err := runnerCanonical(v3)
+		if err != nil {
+			return recordError("pre-dispatch reuse envelope encoding")
+		}
+		reuse = int64(len(encoded))
+	}
+	if needed := max(fresh, reuse); needed > MaxBytes {
 		return fmt.Errorf("%w: qualification record needs at least %d bytes before dispatch; the budget is %d bytes", ErrLimit, needed, MaxBytes)
 	}
 	for _, check := range selection.Checks {
@@ -368,13 +379,14 @@ func AdmitRecordSize(scope jj.LandingScopeEvidence, selection plan.CheckSelectio
 		if err != nil {
 			return err
 		}
-		needed += int64(len(bodyRow)) + 1
+		fresh += int64(len(bodyRow)) + 1
 		if lane {
-			needed += int64(len(laneRow)) + 1
-		} else if execution != nil {
-			needed += int64(len(executionRow)) + 1
+			fresh += int64(len(laneRow)) + 1
 		}
-		if needed > MaxBytes {
+		if execution != nil {
+			reuse += int64(len(bodyRow)) + 1 + int64(len(executionRow)) + 1
+		}
+		if needed := max(fresh, reuse); needed > MaxBytes {
 			return fmt.Errorf("%w: qualification record needs at least %d bytes before dispatch; the budget is %d bytes", ErrLimit, needed, MaxBytes)
 		}
 	}

@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -280,5 +282,89 @@ func parseShebangFromBytes(head []byte) (string, []string, string) {
 		return "", nil, "INTERPRETER_UNPINNED"
 	}
 	return fields[0], fields, ""
+}
+
+func wrapRecordRootIsolation(argv []string, workDir string, scratchDirs []string, roots []string) ([]string, error) {
+	if len(roots) == 0 {
+		return argv, nil
+	}
+	if runtime.GOOS != "linux" {
+		return nil, fmt.Errorf("%w: record-root mount isolation requires Linux", ErrTransport)
+	}
+	if err := verifyRecordIsolationLauncher(offLauncherPath); err != nil {
+		return nil, fmt.Errorf("%w: record-root isolation launcher unavailable: %v", ErrTransport, err)
+	}
+
+	cleanWork := filepath.Clean(workDir)
+	cleanScratches := make([]string, 0, len(scratchDirs))
+	for _, s := range scratchDirs {
+		if s != "" {
+			cleanScratches = append(cleanScratches, filepath.Clean(s))
+		}
+	}
+
+	bwrapArgs := []string{
+		offLauncherPath,
+		"--unshare-user",
+		"--die-with-parent",
+		"--dev-bind", "/", "/",
+	}
+	masked := 0
+	for _, root := range roots {
+		cleanRoot := filepath.Clean(root)
+		if !filepath.IsAbs(cleanRoot) || cleanRoot == "/" || cleanRoot != root {
+			return nil, fmt.Errorf("%w: invalid protected record root %q", ErrTransport, root)
+		}
+		if pathOverlapsAncestor(cleanRoot, cleanWork) {
+			return nil, fmt.Errorf("%w: protected record root %q overlaps candidate tree %q", ErrTransport, cleanRoot, cleanWork)
+		}
+		for _, s := range cleanScratches {
+			if pathOverlapsAncestor(cleanRoot, s) {
+				return nil, fmt.Errorf("%w: protected record root %q overlaps check scratch %q", ErrTransport, cleanRoot, s)
+			}
+		}
+		info, statErr := os.Lstat(cleanRoot)
+		if os.IsNotExist(statErr) {
+			continue
+		}
+		if statErr != nil {
+			return nil, fmt.Errorf("%w: stat protected record root %q: %v", ErrTransport, cleanRoot, statErr)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("%w: protected record root %q is not a directory", ErrTransport, cleanRoot)
+		}
+		bwrapArgs = append(bwrapArgs, "--perms", "0000", "--tmpfs", cleanRoot)
+		masked++
+	}
+	if masked == 0 {
+		return argv, nil
+	}
+	bwrapArgs = append(bwrapArgs, "--")
+	bwrapArgs = append(bwrapArgs, argv...)
+	return bwrapArgs, nil
+}
+
+func verifyRecordIsolationLauncher(path string) error {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return fmt.Errorf("invalid launcher path %q", path)
+	}
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeSetuid|os.ModeSetgid) != 0 || info.Mode().Perm()&0022 != 0 {
+			return fmt.Errorf("unsafe launcher directory %q", dir)
+		}
+		if dir == "/" {
+			break
+		}
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&(os.ModeSymlink|os.ModeSetuid|os.ModeSetgid) != 0 || info.Mode().Perm()&0111 == 0 || info.Mode().Perm()&0022 != 0 {
+		return fmt.Errorf("unsafe launcher file %q", path)
+	}
+	return nil
+}
+
+func pathOverlapsAncestor(root, target string) bool {
+	return target == root || strings.HasPrefix(target, root+"/")
 }
 

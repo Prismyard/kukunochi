@@ -82,11 +82,16 @@ func (p ValidationPolicy) normalized(snapshot RootSnapshot) ValidationPolicy {
 }
 
 type ValidatedPair struct {
-	Family        Family
-	Transaction   string
-	SchemaVersion int
-	TerminalState string
-	projection    pairProjection
+	Family              Family
+	Transaction         string
+	SchemaVersion       int
+	TerminalState       string
+	projection          pairProjection
+	generationCandidate string
+}
+
+func (p ValidatedPair) GenerationCandidate() string {
+	return p.generationCandidate
 }
 
 type ValidationReport struct {

@@ -1,7 +1,12 @@
 package switchgate
 
 import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -9,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/prismyard/kukunochi/internal/state"
 )
 
 const pathOnly = 0x200000
@@ -310,5 +317,173 @@ func parentCustody(info os.FileInfo, uid uint32) bool {
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	return ok && stat.Uid == uid && stat.Mode&0022 == 0 && stat.Mode&0001 != 0
+}
+
+type routeFiles struct {
+	varRoot  string
+	uid, gid uint32
+	open     func(string, bool) (*os.File, error)
+	lock     func() (Lock, string, error)
+}
+
+func (r routeFiles) providerPin(ctx context.Context, tool Tool) (pin PinResult) {
+	bad := PinResult{State: "CUSTODY"}
+	dir, err := r.open(filepath.Dir(tool.Path), false)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return PinResult{State: "ENOENT"}
+		}
+		return bad
+	}
+	defer func() {
+		if dir.Close() != nil {
+			pin = bad
+		}
+	}()
+	name := filepath.Base(tool.Path)
+	before, err := namedStat(dir, name)
+	if errors.Is(err, os.ErrNotExist) {
+		return PinResult{State: "ENOENT"}
+	}
+	if err != nil || !before.Mode().IsRegular() || before.Size() == 0 {
+		return bad
+	}
+	s, ok := before.Sys().(*syscall.Stat_t)
+	if !ok || s.Uid != r.uid || s.Mode&0022 != 0 || s.Nlink != 1 {
+		return bad
+	}
+	f, err := openedFile(dir, name)
+	if err != nil {
+		return bad
+	}
+	defer func() {
+		if f.Close() != nil {
+			pin = bad
+		}
+	}()
+	opened, err := f.Stat()
+	if err != nil || !sameSnapshot(before, opened) {
+		return bad
+	}
+	h := sha256.New()
+	for remaining := before.Size(); remaining > 0; {
+		if ctx.Err() != nil {
+			return bad
+		}
+		n, err := io.CopyN(h, f, min(remaining, 1<<20))
+		if err != nil {
+			return bad
+		}
+		remaining -= n
+	}
+	after, statErr := f.Stat()
+	named, nameErr := namedStat(dir, name)
+	absolute, pathErr := os.Lstat(tool.Path)
+	if statErr != nil || nameErr != nil || pathErr != nil || !sameSnapshot(before, after) ||
+		!sameSnapshot(before, named) || !sameSnapshot(before, absolute) {
+		return bad
+	}
+	if hex.EncodeToString(h.Sum(nil)) != tool.SHA256 {
+		return PinResult{State: "DIGEST"}
+	}
+	return PinResult{State: "OK"}
+}
+
+const networkRecordLimit = 4 << 10
+
+type networkCompletion struct {
+	Schema       string `json:"schema"`
+	Generation   uint64 `json:"generation"`
+	SwitchSHA256 string `json:"switch_sha256"`
+}
+
+type networkIntent struct {
+	Schema                   string `json:"schema"`
+	Scope                    string `json:"scope" enum:"machine|project"`
+	RepositoryIdentitySHA256 string `json:"repository_identity_sha256"`
+	Class                    string `json:"class" enum:"stop|narrow|abandon|uninstall"`
+	BaseGeneration           uint64 `json:"base_generation"`
+	BaseSHA256               string `json:"base_sha256"`
+	Nonce                    string `json:"nonce"`
+}
+
+func (r routeFiles) withRecords(path, fault string, read func(*os.File) error) (err error) {
+	dir, err := r.open(path, true)
+	if err != nil {
+		return invalid(fault)
+	}
+	defer func() {
+		if dir.Close() != nil {
+			err = invalid(fault)
+		}
+	}()
+	info, err := dir.Stat()
+	if err != nil || !parentCustody(info, r.uid) || info.Mode() != os.ModeDir|0755 {
+		return invalid(fault)
+	}
+	if err := read(dir); err != nil {
+		return err
+	}
+	again, err := r.open(path, true)
+	if err != nil {
+		return invalid(fault)
+	}
+	named, nameErr := again.Stat()
+	held, heldErr := dir.Stat()
+	if again.Close() != nil || nameErr != nil || heldErr != nil || !sameSnapshot(info, named) || !sameSnapshot(info, held) {
+		return invalid(fault)
+	}
+	return nil
+}
+
+func (r routeFiles) checkBarriers(generation uint64, digest, project string) error {
+	const fault = "GENERATION_COMPLETION_INVALID"
+	path := filepath.Join(r.varRoot, "stones-switch")
+	return r.withRecords(path, fault, func(dir *os.File) error {
+		name := fmt.Sprintf("%020d-%s.durable", generation, digest)
+		raw, err := ReadOwned(dir, name, networkRecordLimit, r.uid)
+		if errors.Is(err, os.ErrNotExist) {
+			return refused("STONES_GENERATION_INCOMPLETE", "missing switch completion", "finish the current machine switch generation")
+		}
+
+		want, encodeErr := state.Encode(networkCompletion{
+			Schema: "kukunochi.stones-generation-complete.v1", Generation: generation, SwitchSHA256: digest,
+		})
+		if err != nil || encodeErr != nil || !bytes.Equal(raw, want) {
+			return invalid(fault)
+		}
+
+		return r.withRecords(filepath.Join(path, "disable-intents"), "INTENT_INVALID", func(intents *os.File) error {
+			if project != "" {
+				if err := r.checkIntent(intents, project); err != nil {
+					return err
+				}
+			}
+			return r.checkIntent(intents, "")
+		})
+	})
+}
+
+func (r routeFiles) checkIntent(dir *os.File, project string) error {
+	name, scope, reason := "machine.json", "machine", "MACHINE_INTENT"
+	if project != "" {
+		name, scope, reason = "project."+project+".json", "project", "PROJECT_INTENT"
+	}
+	raw, err := ReadOwned(dir, name, networkRecordLimit, r.uid)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	var intent networkIntent
+	if err != nil || state.Decode(raw, &intent) != nil ||
+		intent.Schema != "kukunochi.stones-disable-intent.v1" || intent.Scope != scope || intent.RepositoryIdentitySHA256 != project ||
+		intent.BaseGeneration == 0 || !state.Hex(intent.BaseSHA256, 64) || !state.Hex(intent.Nonce, 32) ||
+		scope == "machine" && intent.Class == "abandon" || scope == "project" && intent.Class == "uninstall" {
+		return invalid("INTENT_INVALID")
+	}
+	encoded, err := state.Encode(intent)
+	if err != nil || !bytes.Equal(raw, encoded) {
+		return invalid("INTENT_INVALID")
+	}
+	return refused("STONES_DISABLE_PENDING", reason, "wait for the pending switch change to complete")
 }
 

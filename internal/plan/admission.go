@@ -138,6 +138,8 @@ func LaneRun(profile Profile, train bool, checks []RequiredCheck) bool {
 }
 
 func WorstCaseRecordBytes(selection CheckSelection, lane, reuse bool) (int64, error) {
+
+	var laneBytes, reuseBytes int64
 	total := int64(RecordEnvelopeReserveBytes)
 	for _, class := range selection.Classes {
 		raw, err := json.Marshal(class)
@@ -153,12 +155,13 @@ func WorstCaseRecordBytes(selection CheckSelection, lane, reuse bool) (int64, er
 		}
 		total = addSize(total, addSize(int64(len(body)), 1))
 		if lane {
-			total = addSize(total, addSize(int64(len(laneRow)), 1))
-		} else if reuse {
-			total = addSize(total, addSize(int64(len(execution)), 1))
+			laneBytes = addSize(laneBytes, addSize(int64(len(laneRow)), 1))
+		}
+		if reuse {
+			reuseBytes = addSize(reuseBytes, addSize(int64(len(execution)), 1))
 		}
 	}
-	return total, nil
+	return addSize(total, max(laneBytes, reuseBytes)), nil
 }
 
 func admitSelection(selection CheckSelection, profile Profile, train bool) error {

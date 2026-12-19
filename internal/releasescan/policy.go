@@ -180,17 +180,24 @@ func PolicyForPreset(preset string) (Policy, error) {
 	}
 }
 
+func validatePreset(preset string, apiVerify bool) error {
+	switch preset {
+	case "", PresetRecommended, PresetStrict, PresetOffline, PresetCustom:
+	default:
+		return fmt.Errorf("%w: unknown preset %q", ErrPolicyInvalid, preset)
+	}
+	if preset == PresetOffline && apiVerify {
+		return fmt.Errorf("%w: offline preset cannot enable api_verify", ErrPolicyInvalid)
+	}
+	return nil
+}
+
 func (p Policy) Validate() error {
 	if p.Schema != PolicySchema {
 		return fmt.Errorf("%w: unexpected schema %q", ErrPolicyInvalid, p.Schema)
 	}
-	switch p.Preset {
-	case "", PresetRecommended, PresetStrict, PresetOffline, PresetCustom:
-	default:
-		return fmt.Errorf("%w: unknown preset %q", ErrPolicyInvalid, p.Preset)
-	}
-	if p.Preset == PresetOffline && p.APIVerify {
-		return fmt.Errorf("%w: offline preset cannot enable api_verify", ErrPolicyInvalid)
+	if err := validatePreset(p.Preset, p.APIVerify); err != nil {
+		return err
 	}
 	if p.TimeoutSeconds < 0 || p.TimeoutSeconds > maxTimeoutSeconds {
 		return fmt.Errorf("%w: timeout_seconds must be between 1 and %d", ErrPolicyInvalid, maxTimeoutSeconds)
@@ -364,7 +371,10 @@ func OverrideScanners(p Policy, names []string) (Policy, error) {
 		out = append(out, existing[k])
 	}
 	p.Scanners = out
-	p.Preset = PresetCustom
+
+	if p.Preset != PresetOffline {
+		p.Preset = PresetCustom
+	}
 	return p, p.Validate()
 }
 

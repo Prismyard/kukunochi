@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/prismyard/kukunochi/internal/kukucheck"
 	"github.com/prismyard/kukunochi/internal/kukulocal"
 	"github.com/prismyard/kukunochi/internal/kukuproject"
+	"github.com/prismyard/kukunochi/internal/land"
 	guardruntime "github.com/prismyard/kukunochi/internal/runtime"
 	"github.com/prismyard/kukunochi/internal/settings"
 	"github.com/prismyard/kukunochi/internal/state"
@@ -43,7 +45,7 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 			continue
 		}
 		switch arg {
-		case "--profile", "--expected", "--actor", "--check", "--to":
+		case "--profile", "--expected", "--actor", "--check", "--to", "--compare-check":
 			if len(args) == 0 || (arg == "--to" && !isRollback) {
 				return usageRefusal(diag, "invalid or incomplete profile command option: "+arg, "run kuku --help")
 			}
@@ -62,6 +64,11 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 				actor = value
 			case "--check":
 				checks = append(checks, value)
+			case "--compare-check":
+				if isQualify || isRollback || !kukucheck.ValidIdentity(value) {
+					return usageRefusal(diag, "invalid --compare-check", "use an exact CHECK_IDENTITY value TREE@SHA256 with local land")
+				}
+				ctx = kukulocal.WithCheckComparison(ctx, value)
 			case "--to":
 				restore = value
 			}
@@ -92,6 +99,13 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 	if _, err := state.ParseReference(reference); err != nil {
 		return usageRefusal(diag, "invalid --profile: "+err.Error(), "use an immutable settings FILE@SHA256 reference")
 	}
+	if seen["--compare-check"] {
+		ref, _ := state.ParseReference(reference)
+		configuration, err := settings.Load(ref)
+		if err != nil || configuration.View().JJ.Provenance != settings.LocalBytePin {
+			return usageRefusal(diag, "--compare-check requires a native local profile", "select the local profile or omit the comparison")
+		}
+	}
 	streams := guardruntime.Streams{Stdin: nil, Stdout: out, Stderr: diag}
 	if !state.Hex(expected, 40) || !isRollback && !isQualify && !state.Hex(candidate, 40) || isRollback && !state.Hex(restore, 40) {
 		if expected == "" {
@@ -115,6 +129,9 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 			}
 			values, err := resolveProfileNames(ctx, reference, d.Roots.Repository, names, diag)
 			if err != nil {
+				if kukulocal.ToolRemedy(err) != "" {
+					return kukulocal.WriteResult(land.LocalResult{}, err, json, streams)
+				}
 				fmt.Fprintf(diag, "kuku: REVISION_REFUSED: %q\n", diagnosticError(err))
 				return 1
 			}
@@ -221,57 +238,86 @@ func resolveProfileNames(ctx context.Context, reference, repository string, name
 	return result, nil
 }
 
-func inferCheckInputs(ctx context.Context, gitDir, commit, base string, diag io.Writer) (string, string, string, error) {
-	workspace, err := projectDirectory()
-	if err != nil {
-		return "", "", "", errors.Join(errNoCheckProject, err)
-	}
-	if _, err = os.Lstat(filepath.Join(workspace, kukuproject.Name)); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", "", "", errNoCheckProject
+func inferCheckInputs(ctx context.Context, req *kukucheck.Request, reference string, diag io.Writer) error {
+	explicit := reference != ""
+	if !explicit {
+		workspace, err := projectDirectory()
+		if err != nil {
+			return errors.Join(errNoCheckProject, err)
 		}
-		return "", "", "", err
-	}
-	reference, err := projectReference(ctx, os.Stdin, initTerminal(os.Stdin), diag)
-	if err != nil {
-		return "", "", "", err
+		if _, err = os.Lstat(filepath.Join(workspace, kukuproject.Name)); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return errNoCheckProject
+			}
+			return err
+		}
+		reference, err = projectReference(ctx, os.Stdin, initTerminal(os.Stdin), diag)
+		if err != nil {
+			return err
+		}
 	}
 	ref, err := state.ParseReference(reference)
 	if err != nil {
-		return "", "", "", err
+		return err
 	}
 	configuration, err := settings.Load(ref)
 	if err != nil {
-		return "", "", "", err
+		return err
 	}
 	d := configuration.View()
-	if d.JJ.Provenance != settings.LocalBytePin {
-		return "", "", "", errors.New("project inference requires a native local-byte-pin profile")
+	if d.JJ.Provenance != settings.LocalBytePin || d.RepositoryIdentity == nil {
+		return errors.New("project inference requires a repository-bound native local-byte-pin profile")
 	}
-	if gitDir == "" {
-		gitDir = filepath.Join(d.Roots.Repository, ".git")
+	if err := settings.VerifyRepositoryIdentity(d.Roots.Repository, *d.RepositoryIdentity); err != nil {
+		return err
+	}
+	req.ProfileGitDir = filepath.Join(d.Roots.Repository, ".git")
+	if req.GitDir == "" {
+		req.GitDir = req.ProfileGitDir
+	}
+	req.PATH, err = configuration.ExecutionPath()
+	if err != nil {
+		return err
+	}
+
+	if explicit || req.Policy == "" {
+		req.Pins = map[string]kukucheck.ToolPin{}
+		for _, set := range d.Qualification.CheckSets {
+			for _, check := range set.Checks {
+				argv, _, err := kukulocal.CheckCommand(check.Argv, nil)
+				if err != nil {
+					return err
+				}
+				interpreter := d.CheckInterpreters[check.ID]
+				pin := kukucheck.ToolPin{SHA256: check.SHA256, InterpreterPath: interpreter.Path, InterpreterSHA256: interpreter.SHA256}
+				if previous, ok := req.Pins[argv[0]]; ok && previous != pin {
+					return errors.New("the profile selects conflicting check tool pins")
+				}
+				req.Pins[argv[0]] = pin
+			}
+		}
 	}
 	var names []string
-	if base == "" {
+	if req.Base == "" {
 		names = append(names, "main")
 	}
-	if commit == "" {
+	if req.Commit == "" {
 		names = append(names, "@-")
 	}
-	{
+	if len(names) > 0 || !explicit {
 		values, e := resolveProfileNames(ctx, reference, d.Roots.Repository, names, diag)
 		if e != nil {
-			return "", "", "", e
+			return e
 		}
 		i := 0
-		if base == "" {
-			base = values[i]
+		if req.Base == "" {
+			req.Base = values[i]
 			i++
 		}
-		if commit == "" {
-			commit = values[i]
+		if req.Commit == "" {
+			req.Commit = values[i]
 		}
 	}
-	return gitDir, commit, base, nil
+	return nil
 }
 

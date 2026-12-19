@@ -209,6 +209,9 @@ func Decode(raw []byte) (Policy, error) {
 			if !envPattern.MatchString(key) || reservedEnv(key) || !portableValue(w.Env[key]) {
 				return Policy{}, invalid("check " + id + " has an invalid, reserved, or nonportable environment value: " + key)
 			}
+			if err := toolchainOverride(key, w.Env[key]); err != nil {
+				return Policy{}, err
+			}
 		}
 		if count := len(ExecutionEnvironment(w.Env, "", "", "")); count > MaxEnvironmentEntries {
 			return Policy{}, &Error{PolicyEnvLimit, fmt.Sprintf("check %s needs %d environment entries including private defaults; at most %d are supported", id, count, MaxEnvironmentEntries), "remove check env entries until at most 256 remain including private defaults; overriding an allowed default does not add an entry"}
@@ -237,8 +240,15 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
+func toolchainOverride(key, value string) error {
+	if key == "GOTOOLCHAIN" && value != "local" || key == "RUSTUP_AUTO_INSTALL" && value != "0" {
+		return &Error{Code: "CHECK_TOOLCHAIN_UNAVAILABLE", Message: "automatic compiler selection is unavailable. Use GOTOOLCHAIN=local and RUSTUP_AUTO_INSTALL=0", Fix: "use a concrete installed compiler and remove toolchain download overrides"}
+	}
+	return nil
+}
+
 func ExecutionEnvironment(overrides map[string]string, pathValue, home, tmp string) []string {
-	env := map[string]string{"PATH": pathValue, "HOME": home, "TMPDIR": tmp, "TMP": tmp, "TEMP": tmp, "LC_ALL": "C", "TZ": "UTC", "GOTOOLCHAIN": "local", "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "XDG_CACHE_HOME": filepath.Join(home, ".cache"), "XDG_DATA_HOME": filepath.Join(home, ".local", "share")}
+	env := map[string]string{"PATH": pathValue, "HOME": home, "TMPDIR": tmp, "TMP": tmp, "TEMP": tmp, "LC_ALL": "C", "TZ": "UTC", "GOTOOLCHAIN": "local", "RUSTUP_AUTO_INSTALL": "0", "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "XDG_CACHE_HOME": filepath.Join(home, ".cache"), "XDG_DATA_HOME": filepath.Join(home, ".local", "share")}
 	for key, value := range overrides {
 		env[key] = value
 	}
@@ -389,6 +399,9 @@ func CheckCommand(input, environment []string) ([]string, []string, error) {
 			}
 			if !checkEnvironmentKey(key) || strings.ContainsRune(value, 0) || reservedEnv(key) {
 				return nil, nil, errors.New("configured env wrapper has an invalid assignment")
+			}
+			if err := toolchainOverride(key, value); err != nil {
+				return nil, nil, err
 			}
 			replaced := false
 			for i, row := range environment {

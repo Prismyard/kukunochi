@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/prismyard/kukunochi/internal/kukucheck"
 	"github.com/prismyard/kukunochi/internal/kukulocal"
 	"github.com/prismyard/kukunochi/internal/kukuproject"
 	"github.com/prismyard/kukunochi/internal/kukusetup"
@@ -117,6 +118,19 @@ func projectRunnerSelected(request kukusetup.Request, selected kukusetup.ToolSel
 	return kukusetup.ProjectRunner(request, selected)
 }
 
+func checkProjectTools(selected kukusetup.ToolSelection, request kukusetup.Request) error {
+	if err := kukucheck.ConcreteTool(selected.CheckExecutable.Path); err != nil {
+		return fmt.Errorf("check executable: %w", err)
+	}
+	if selected.CheckInterpreter != nil {
+		if err := kukucheck.ConcreteTool(selected.CheckInterpreter.Path); err != nil {
+			return fmt.Errorf("check interpreter: %w", err)
+		}
+	}
+	_, _, err := kukulocal.CheckCommand(append([]string{request.CheckTool}, request.CheckArgs...), nil)
+	return err
+}
+
 func showProjectTools(diag io.Writer, config kukuproject.Config, selected kukusetup.ToolSelection, request kukusetup.Request) error {
 	_, err := fmt.Fprintf(diag, "Portable settings:\nProtected line: %s\nExact check command: %s\ngreen_reuse: %t\njj_guards: %t\nThis machine's actual tools:\nJujutsu: %q SHA256=%s\nGit: %q SHA256=%s\nCheck tool: %q SHA256=%s\nCheck executable: %q SHA256=%s\nExecution home: %q\n", config.Line, config.Command(), config.GreenReuse, config.JJGuards, selected.JJ.Path, selected.JJ.SHA256, selected.Git.Path, selected.Git.SHA256, selected.CheckTool.Path, selected.CheckTool.SHA256, selected.CheckExecutable.Path, selected.CheckExecutable.SHA256, request.Home)
 	if err == nil && config.DirectMode != "" {
@@ -195,6 +209,9 @@ func initializeProject(ctx context.Context, request *kukusetup.Request, command 
 	request.ProjectCheck = strings.ContainsRune(kukuproject.FromRequest(portableSelection).CheckTool, '/')
 	selected, err := kukusetup.PrepareTools(request)
 	if err != nil {
+		return result, err
+	}
+	if err := checkProjectTools(selected, *request); err != nil {
 		return result, err
 	}
 	portable := *request

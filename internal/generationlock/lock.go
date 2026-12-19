@@ -57,12 +57,22 @@ func acquireFile(root *os.Root, create bool, mode int) (*os.File, bool, os.FileI
 	return f, created, info, nil
 }
 
-func safe(info os.FileInfo) bool {
-	if info == nil || !info.Mode().IsRegular() {
+func SafeMode(mode os.FileMode) bool {
+	return mode.IsRegular() &&
+		mode&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) == 0 &&
+		mode.Perm()&0022 == 0
+}
+
+func Safe(info os.FileInfo) bool {
+	if info == nil || !SafeMode(info.Mode()) || info.Size() < 0 {
 		return false
 	}
 	s, ok := info.Sys().(*syscall.Stat_t)
 	return ok && s.Nlink == 1 && s.Uid == uint32(os.Geteuid())
+}
+
+func safe(info os.FileInfo) bool {
+	return Safe(info)
 }
 
 type Lease struct {

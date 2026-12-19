@@ -64,6 +64,9 @@ func projectReference(ctx context.Context, input io.Reader, terminal bool, diag 
 	if err != nil {
 		return "", err
 	}
+	if err := checkProjectTools(selected, request); err != nil {
+		return "", err
+	}
 	if _, err = fmt.Fprintf(diag, "kuku: untrusted project config %q\n", path); err != nil {
 		return "", err
 	}
