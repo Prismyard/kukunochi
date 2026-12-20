@@ -6,9 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"unicode/utf8"
 
+	"github.com/prismyard/kukunochi/internal/sysport"
 	"github.com/prismyard/kukunochi/internal/zshcompat"
 )
 
@@ -29,7 +29,7 @@ func shellDirectory(cwd string) (string, bool) {
 		return "", false
 	}
 
-	if syscall.Faccessat(-100, cwd, 1, 0x200) != nil {
+	if sysport.Faccessat(-100, cwd, 1, 0x200) != nil {
 		return "", false
 	}
 	return cwd, true

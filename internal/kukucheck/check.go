@@ -694,6 +694,43 @@ func RequireCommittedList(base, candidate *bundle.PortableTree, line, path strin
 	return nil
 }
 
+func RequireCommittedReview(base, candidate *bundle.PortableTree, actor string, classes []string, approval string) error {
+	var priorDigest string
+	for _, tree := range []*bundle.PortableTree{base, candidate} {
+		if tree == nil {
+			continue
+		}
+		raw, err := tree.ReadFile(PolicyPath, kukupolicy.MaxPolicyBytes)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return &kukupolicy.Error{
+				Code:    "COMMITTED_POLICY_UNREADABLE",
+				Message: "committed review policy is unreadable: " + err.Error(),
+				Fix:     "restore a supported regular .kuku/policy.json before landing",
+			}
+		}
+		digest := hash(raw)
+		if priorDigest != "" && digest == priorDigest {
+			continue
+		}
+		priorDigest = digest
+		p, err := kukupolicy.Decode(raw)
+		if err != nil {
+			return err
+		}
+		if rule, required := p.Review.Match(actor, classes); required && strings.TrimSpace(approval) == "" {
+			return &kukupolicy.Error{
+				Code:    "HUMAN_REVIEW_REQUIRED",
+				Message: fmt.Sprintf("human review is required by review.required_for rule %q", rule),
+				Fix:     fmt.Sprintf("obtain human approval and rerun with --review-approval <reviewer>:<ref> (recorded, not verified; or remove %q from review.required_for)", rule),
+			}
+		}
+	}
+	return nil
+}
+
 func environmentMap(env []string) map[string]string {
 	values := make(map[string]string, len(env))
 	for _, row := range env {

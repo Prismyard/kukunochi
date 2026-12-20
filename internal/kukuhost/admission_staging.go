@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 const (
@@ -353,7 +354,7 @@ func (c *admissionCreation) rollback() error {
 		if !os.SameFile(leaseID, owner) {
 			return fail("verify owner link", errors.New("owner link is not the created lease"))
 		}
-		if err := syscall.Unlinkat(int(c.dir.Fd()), admissionOwnerName); err != nil {
+		if err := sysport.Unlinkat(int(c.dir.Fd()), admissionOwnerName); err != nil {
 			return fail("unlink owner link", err)
 		}
 	}
@@ -388,7 +389,7 @@ func (c *admissionCreation) rollback() error {
 	if !namedLease.Mode().IsRegular() || !os.SameFile(leaseID, namedLease) {
 		return fail("verify created lease", errors.New("lease name no longer is the created lease"))
 	}
-	if err := syscall.Unlinkat(int(c.parent.dir.Fd()), leaseName); err != nil {
+	if err := sysport.Unlinkat(int(c.parent.dir.Fd()), leaseName); err != nil {
 		return fail("unlink created lease", err)
 	}
 	if err := c.parent.dir.Sync(); err != nil {
@@ -527,7 +528,7 @@ func sameLeaseInfo(a, b os.FileInfo) bool {
 	x, xOK := a.Sys().(*syscall.Stat_t)
 	y, yOK := b.Sys().(*syscall.Stat_t)
 	return xOK && yOK && x.Dev == y.Dev && x.Ino == y.Ino && x.Mode == y.Mode && x.Uid == y.Uid &&
-		x.Gid == y.Gid && x.Nlink == y.Nlink && x.Size == y.Size && x.Mtim == y.Mtim && x.Ctim == y.Ctim
+		x.Gid == y.Gid && x.Nlink == y.Nlink && x.Size == y.Size && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
 
 func readAdmissionLease(lease *os.File) ([]byte, error) {
@@ -795,7 +796,7 @@ func (l *admissionLeftover) remove() error {
 	if err := l.recheck(false); err != nil {
 		return fail("recheck leftover before unlinking its lease", err)
 	}
-	if err := syscall.Unlinkat(int(l.parent.dir.Fd()), l.name+admissionLeaseSuffix); err != nil {
+	if err := sysport.Unlinkat(int(l.parent.dir.Fd()), l.name+admissionLeaseSuffix); err != nil {
 		return fail("unlink leftover lease", err)
 	}
 	if err := syncAdmission(l.parent.dir, l.name, "sync root after unlinking leftover lease"); err != nil {
@@ -827,7 +828,7 @@ func (l *admissionLeftover) close() error {
 }
 
 func openAdmissionAt(dir *os.File, name string, flags int) (*os.File, error) {
-	fd, err := syscall.Openat(int(dir.Fd()), name, flags|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	fd, err := sysport.Openat(int(dir.Fd()), name, flags|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -885,7 +886,7 @@ func (a *admissionStaging) recheck() error {
 }
 
 func (a *admissionStaging) ownerMatches() (bool, error) {
-	fd, err := syscall.Openat(int(a.dir.Fd()), admissionOwnerName, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	fd, err := sysport.Openat(int(a.dir.Fd()), admissionOwnerName, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
 		return false, nil
 	}
@@ -910,7 +911,7 @@ func (a *admissionStaging) remove() error {
 	if err := a.recheck(); err != nil {
 		return fail("recheck before unlinking owner link", err)
 	}
-	if err := syscall.Unlinkat(int(a.dir.Fd()), admissionOwnerName); err != nil {
+	if err := sysport.Unlinkat(int(a.dir.Fd()), admissionOwnerName); err != nil {
 		return fail("unlink owner link", err)
 	}
 
@@ -1017,7 +1018,7 @@ func removeAdmissionContents(stage, name string, dir *os.File, device uint64, de
 			continue
 		}
 		if !entry.IsDir() {
-			if err := syscall.Unlinkat(int(dir.Fd()), entry.Name()); err != nil {
+			if err := sysport.Unlinkat(int(dir.Fd()), entry.Name()); err != nil {
 				return denied(stageDebtUnlinkRefused, "unlink", entry.Name(), err)
 			}
 			continue

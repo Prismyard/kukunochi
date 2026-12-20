@@ -49,6 +49,8 @@ type sealedExec struct {
 	interpPath string
 	interpSHA  string
 	owned      []*offSealedTool
+
+	copies []*isoCopiedTool
 }
 
 func (s *sealedExec) close() {
@@ -58,9 +60,20 @@ func (s *sealedExec) close() {
 	for _, tool := range s.owned {
 		tool.close()
 	}
+	for _, tool := range s.copies {
+		tool.close()
+	}
 }
 
 func (s *sealedExec) verify() error {
+	if s != nil && len(s.owned) == 0 && len(s.copies) != 0 {
+		for _, tool := range s.copies {
+			if err := tool.verify(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if s == nil || len(s.owned) == 0 {
 		return errors.New("sealed execution descriptors unavailable")
 	}
@@ -79,6 +92,9 @@ func runIsolatedCheck(parent context.Context, policy kukupolicy.CheckIsolationPo
 	}
 	if eff.Mode == kukupolicy.IsolationOff {
 		return runAdviceCheck(parent, check, limits), nil
+	}
+	if runtime.GOOS != "linux" && (eff.Mode == kukupolicy.IsolationUnshare || eff.Mode == kukupolicy.IsolationBwrap) {
+		return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, errors.New(eff.Mode+" isolation needs Linux namespaces and is not available on "+runtime.GOOS+"; use isolation off or env"))
 	}
 	if eff.Mode == kukupolicy.IsolationBwrap {
 		return isoRunBwrap(parent, eff, check, limits)
@@ -124,7 +140,15 @@ func runIsolatedCheck(parent context.Context, policy kukupolicy.CheckIsolationPo
 		return result, nil
 	}
 
-	sealed, code, sealErr := isoSealCommand(check.Argv, check.SHA256, 3)
+	var sealed *sealedExec
+	var code string
+	var sealErr error
+	if runtime.GOOS == "darwin" {
+
+		sealed, code, sealErr = isoCopyCommand(check.Argv, check.SHA256)
+	} else {
+		sealed, code, sealErr = isoSealCommand(check.Argv, check.SHA256, 3)
+	}
 	if sealErr != nil {
 		if errors.Is(sealErr, ErrCheckIsolationUnavailable) {
 			return AdviceResult{}, sealErr

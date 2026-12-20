@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type PairState string
@@ -129,7 +131,7 @@ func EvidenceName(name string) bool {
 }
 
 func readRootRecord(rootFD int, name string, maxRecordBytes int64) ([]byte, error) {
-	fd, err := syscall.Openat(rootFD, name, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0)
+	fd, err := sysport.Openat(rootFD, name, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %v", ErrReceiptRecordUnsafe, name, err)
 	}
@@ -177,8 +179,8 @@ func stableRecordSample(before, after os.FileInfo) bool {
 		beforeStat.Mode == afterStat.Mode && beforeStat.Nlink == afterStat.Nlink &&
 		beforeStat.Uid == afterStat.Uid && beforeStat.Gid == afterStat.Gid &&
 		beforeStat.Size == afterStat.Size &&
-		beforeStat.Mtim.Sec == afterStat.Mtim.Sec && beforeStat.Mtim.Nsec == afterStat.Mtim.Nsec &&
-		beforeStat.Ctim.Sec == afterStat.Ctim.Sec && beforeStat.Ctim.Nsec == afterStat.Ctim.Nsec
+		sysport.Mtim(beforeStat).Sec == sysport.Mtim(afterStat).Sec && sysport.Mtim(beforeStat).Nsec == sysport.Mtim(afterStat).Nsec &&
+		sysport.Ctim(beforeStat).Sec == sysport.Ctim(afterStat).Sec && sysport.Ctim(beforeStat).Nsec == sysport.Ctim(afterStat).Nsec
 }
 
 func ClassifyPairs(snapshot RootSnapshot) ([]Pair, error) {

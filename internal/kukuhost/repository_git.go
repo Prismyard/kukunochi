@@ -15,6 +15,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/helpers"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type RepositoryOutcome uint8
@@ -701,7 +702,7 @@ func (r GitRepository) physicalIdentity() (identity string, resultErr error) {
 	if err != nil || !after.IsDir() || !os.SameFile(named, after) {
 		return "", errors.Join(errors.New("Git directory changed while reading identity"), err)
 	}
-	return fmt.Sprintf("git-dir-v1:%08x%08x:%d", uint32(filesystem.Fsid.X__val[0]), uint32(filesystem.Fsid.X__val[1]), stat.Ino), nil
+	return fmt.Sprintf("git-dir-v1:%08x%08x:%d", uint32(sysport.FsidVal(&filesystem)[0]), uint32(sysport.FsidVal(&filesystem)[1]), stat.Ino), nil
 }
 
 func (r GitRepository) observeDurable(ctx context.Context) (repositoryObservation, error) {

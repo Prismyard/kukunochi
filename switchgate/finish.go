@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 func ResolveFinish(in Inputs, request FinishRequest) Decision {
@@ -208,7 +209,7 @@ func ReadDecision(row Project, line string) (result *DecisionFacts, err error) {
 	if e != nil || !privateStateDir(base, row.OwnerUID) {
 		return nil, unknownClaim()
 	}
-	fd, e := syscall.Openat(int(dir.Fd()), "decisions", syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	fd, e := sysport.Openat(int(dir.Fd()), "decisions", syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
 	if errors.Is(e, os.ErrNotExist) {
 		if named, err := os.Lstat(row.StateDir); err != nil || !sameSnapshot(base, named) {
 			return nil, unknownClaim()
@@ -560,9 +561,9 @@ func publishDecision(row Project, before, after Request, recheck func() error) (
 		if e != nil || !bytes.Equal(staged, raw) {
 			return claimMismatch()
 		}
-		err = syscall.Renameat(int(dir.Fd()), tmp, int(dir.Fd()), name)
+		err = sysport.Renameat(int(dir.Fd()), tmp, int(dir.Fd()), name)
 	} else {
-		err = syscall.Unlinkat(int(dir.Fd()), name)
+		err = sysport.Unlinkat(int(dir.Fd()), name)
 	}
 	if err != nil {
 		return err

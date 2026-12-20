@@ -215,7 +215,7 @@ func (a NodeAdapter) checkRole(role NodeAdapterRole) error {
 		return err
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || st.Dev != role.Identity.Device || st.Ino != role.Identity.Inode || st.Uid != uint32(a.Root.UID) || st.Gid != uint32(a.Root.GID) || uint32(info.Mode().Perm()) != role.Mode || role.Type == "directory" && !info.IsDir() || role.Type == "regular" && (!info.Mode().IsRegular() || st.Nlink != 1) {
+	if !ok || uint64(st.Dev) != role.Identity.Device || st.Ino != role.Identity.Inode || st.Uid != uint32(a.Root.UID) || st.Gid != uint32(a.Root.GID) || uint32(info.Mode().Perm()) != role.Mode || role.Type == "directory" && !info.IsDir() || role.Type == "regular" && (!info.Mode().IsRegular() || st.Nlink != 1) {
 		return ErrTransport
 	}
 	id, ro, fs, err := ObserveTransportMount(role.Identity.Path)

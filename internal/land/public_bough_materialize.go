@@ -19,6 +19,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/bundle"
 	"github.com/prismyard/kukunochi/internal/gitobject"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type foldImportRef struct{ Target, Symbolic string }
@@ -457,6 +458,6 @@ func publicBoughSameFile(a, b os.FileInfo) bool {
 	}
 	x, ok := a.Sys().(*syscall.Stat_t)
 	y, other := b.Sys().(*syscall.Stat_t)
-	return ok && other && x.Uid == y.Uid && x.Nlink == y.Nlink && x.Ctim == y.Ctim
+	return ok && other && x.Uid == y.Uid && x.Nlink == y.Nlink && sysport.Ctim(x) == sysport.Ctim(y)
 }
 

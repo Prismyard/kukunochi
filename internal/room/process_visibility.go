@@ -18,6 +18,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/procview"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 const (
@@ -366,7 +367,7 @@ collectTasks:
 				break collectTasks
 			}
 			tid, _ := strconv.Atoi(tidName)
-			fd, err := syscall.Openat(int(directory.Fd()), "task/"+tidName, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+			fd, err := sysport.Openat(int(directory.Fd()), "task/"+tidName, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 			if err != nil {
 				out.Processes = append(out.Processes, ProcessState{PID: tid, State: ProcessUnknown, Reason: "identity unavailable", Uninspectable: errors.Is(err, os.ErrPermission)})
 				out.count("identity")

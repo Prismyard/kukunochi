@@ -19,6 +19,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/qualification"
 	"github.com/prismyard/kukunochi/internal/settings"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type Config struct {
@@ -978,7 +979,7 @@ func clearOwnHold(cards *state.Store, name string, expected []byte) error {
 			return false
 		}
 		s, ok := info.Sys().(*syscall.Stat_t)
-		return ok && s.Uid == st.Uid && s.Gid == st.Gid && s.Nlink == st.Nlink && s.Ctim == st.Ctim && s.Mtim == st.Mtim
+		return ok && s.Uid == st.Uid && s.Gid == st.Gid && s.Nlink == st.Nlink && sysport.Ctim(s) == sysport.Ctim(st) && sysport.Mtim(s) == sysport.Mtim(st)
 	}
 	opened, err := file.Stat()
 	if err != nil || !same(opened) {

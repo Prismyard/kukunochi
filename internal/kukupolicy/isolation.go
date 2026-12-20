@@ -3,6 +3,7 @@ package kukupolicy
 import (
 	"errors"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -148,6 +149,13 @@ func (p *CheckIsolationPolicy) Describe() string {
 	case IsolationOff:
 		return "none (same uid)"
 	case IsolationEnv:
+		if runtime.GOOS == "darwin" {
+
+			if eff.ROTree {
+				return "env (clean environment, private-copy or sealed-system exec, ro-tree, same uid)"
+			}
+			return "env (clean environment, private-copy or sealed-system exec, same uid)"
+		}
 		desc := "env (clean environment, sealed exec, same uid)"
 		if eff.ROTree {
 			desc = "env (clean environment, sealed exec, ro-tree, same uid)"

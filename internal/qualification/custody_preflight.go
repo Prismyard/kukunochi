@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type custodyPopulationEntry struct {
@@ -90,7 +91,7 @@ func (p *CustodyPreflight) Observation() (CustodyTopologyObservation, error) {
 	source := TransportRoot{Path: child.Path, Device: child.Dev, Inode: child.Ino, UID: child.UID, GID: child.GID}
 	return CustodyTopologyObservation{Schema: "bifrost.guard-custody-topology-observation.v1", Source: source,
 		SourceMountID: child.MountID, Target: source, TargetMountID: p.targetMountID,
-		TargetParent:        TransportRoot{Path: filepath.Dir(child.Path), Device: parent.Dev, Inode: parent.Ino, UID: int(parent.Uid), GID: int(parent.Gid)},
+		TargetParent:        TransportRoot{Path: filepath.Dir(child.Path), Device: uint64(parent.Dev), Inode: parent.Ino, UID: int(parent.Uid), GID: int(parent.Gid)},
 		TargetParentMountID: p.parentMountID, MountinfoSHA256: p.mountinfoSHA,
 		CreationSHA256: p.manifest.CustodyCreation.SHA256, PopulationSHA256: p.manifest.CustodyPopulation.SHA256,
 		ManifestSHA256: p.manifestSHA, ParentMaskProven: false}, nil
@@ -348,7 +349,7 @@ func (p *CustodyPreflight) recheck(compare bool) error {
 		if depth > 32 {
 			return ErrTransport
 		}
-		copyfd, e := syscall.Openat(int(dir.Fd()), ".", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		copyfd, e := sysport.Openat(int(dir.Fd()), ".", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		if e != nil {
 			return ErrTransport
 		}
@@ -379,7 +380,7 @@ func (p *CustodyPreflight) recheck(compare bool) error {
 			if known && want.Type == "directory" {
 				flags |= syscall.O_DIRECTORY
 			}
-			fd, e := syscall.Openat(int(dir.Fd()), name, flags, 0)
+			fd, e := sysport.Openat(int(dir.Fd()), name, flags, 0)
 			if e != nil {
 				return ErrTransport
 			}
@@ -395,11 +396,11 @@ func (p *CustodyPreflight) recheck(compare bool) error {
 				return ErrTransport
 			}
 			id, e := transportDescriptorMountID(f)
-			if e != nil || id != rm || st.Dev != p.creation.Child.Dev || st.Uid != uint32(p.manifest.UID) || st.Gid != uint32(p.manifest.GID) {
+			if e != nil || id != rm || uint64(st.Dev) != p.creation.Child.Dev || st.Uid != uint32(p.manifest.UID) || st.Gid != uint32(p.manifest.GID) {
 				f.Close()
 				return ErrTransport
 			}
-			fact := custodyFact{Dev: st.Dev, Ino: st.Ino, UID: st.Uid, GID: st.Gid, Mode: info.Mode(), Size: info.Size(), MountID: id}
+			fact := custodyFact{Dev: uint64(st.Dev), Ino: st.Ino, UID: st.Uid, GID: st.Gid, Mode: info.Mode(), Size: info.Size(), MountID: id}
 			if known && want.Type == "directory" {
 				if !info.IsDir() || info.Mode().Perm() != 0700 || st.Ino != want.Ino {
 					f.Close()
@@ -433,7 +434,7 @@ func (p *CustodyPreflight) recheck(compare bool) error {
 				fact.SHA256 = sha
 				facts[rel] = fact
 			}
-			reopenedFD, e := syscall.Openat(int(dir.Fd()), name, flags, 0)
+			reopenedFD, e := sysport.Openat(int(dir.Fd()), name, flags, 0)
 			if e != nil {
 				f.Close()
 				return ErrTransport
@@ -453,7 +454,7 @@ func (p *CustodyPreflight) recheck(compare bool) error {
 				p.inputs = append(p.inputs, f)
 			}
 		}
-		againFD, e := syscall.Openat(int(dir.Fd()), ".", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		againFD, e := sysport.Openat(int(dir.Fd()), ".", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		if e != nil {
 			return ErrTransport
 		}

@@ -7,6 +7,7 @@ import (
 	"syscall"
 
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 func EnsurePrivateRoot(path string, forbidden []string) error {
@@ -18,9 +19,9 @@ func EnsurePrivateRoot(path string, forbidden []string) error {
 		return err
 	}
 	for _, part := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
-		next, e := syscall.Openat(fd, part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		next, e := sysport.Openat(fd, part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		if errors.Is(e, syscall.ENOENT) {
-			if e = syscall.Mkdirat(fd, part, 0700); e != nil && !errors.Is(e, syscall.EEXIST) {
+			if e = sysport.Mkdirat(fd, part, 0700); e != nil && !errors.Is(e, syscall.EEXIST) {
 				syscall.Close(fd)
 				return e
 			}
@@ -28,7 +29,7 @@ func EnsurePrivateRoot(path string, forbidden []string) error {
 				syscall.Close(fd)
 				return e
 			}
-			next, e = syscall.Openat(fd, part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+			next, e = sysport.Openat(fd, part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		}
 		syscall.Close(fd)
 		if e != nil {

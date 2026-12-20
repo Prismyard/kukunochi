@@ -34,7 +34,7 @@ func CheckTransportRoot(expected TransportRoot, private bool) error {
 		info = observed
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.IsDir() || st.Dev != expected.Device || st.Ino != expected.Inode || st.Uid != uint32(expected.UID) || st.Gid != uint32(expected.GID) || private && info.Mode().Perm() != 0700 {
+	if !ok || !info.IsDir() || uint64(st.Dev) != expected.Device || st.Ino != expected.Inode || st.Uid != uint32(expected.UID) || st.Gid != uint32(expected.GID) || private && info.Mode().Perm() != 0700 {
 		return errors.New("qualification transport root identity")
 	}
 	return nil

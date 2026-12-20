@@ -22,6 +22,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/qualification"
 	"github.com/prismyard/kukunochi/internal/settings"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type diagnosticLine struct {
@@ -259,13 +260,13 @@ func checkStorage(root string) diagnosticLine {
 	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
 		return problem(err)
 	}
-	return storageCapacity(root, disk, limit.Cur)
+	return storageCapacity(root, disk, storageFileSizeLimit(limit.Cur))
 }
 
 func storageCapacity(root string, disk syscall.Statfs_t, limit uint64) diagnosticLine {
-	block := disk.Frsize
+	block := sysport.FragmentSize(&disk)
 	if block <= 0 {
-		block = disk.Bsize
+		block = int64(disk.Bsize)
 	}
 	line := diagnosticLine{Name: "temporary storage", Status: "OK", Message: "TMPDIR " + root}
 	if block <= 0 || disk.Bavail > ^uint64(0)/uint64(block) {

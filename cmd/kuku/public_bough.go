@@ -51,6 +51,7 @@ the command may exit 4.
 type publicBoughArgs struct {
 	action, name, profile, output, wall, record string
 	cascade, commit, expected, main, base       string
+	actor, reviewApproval                       string
 	scopes, checks                              []string
 	json                                        bool
 }
@@ -65,7 +66,7 @@ func publicBoughTarget(args []string) bool {
 		switch args[i] {
 		case "--bough":
 			return true
-		case "--profile", "--expected", "--actor", "--check", "--to", "--git-dir", "--commit", "--base", "--policy":
+		case "--profile", "--expected", "--actor", "--review-approval", "--check", "--to", "--git-dir", "--commit", "--base", "--policy":
 			i++
 		}
 	}
@@ -103,7 +104,7 @@ func parsePublicBough(args []string) (p publicBoughArgs, err error) {
 	}
 	allowed := map[string]string{
 		"wall": "--scope --check --output", "create": "--wall --scope --expected-main",
-		"land": "--bough --expected", "check": "--bough --commit --base",
+		"land": "--bough --expected --actor --review-approval", "check": "--bough --commit --base",
 		"fold": "--expected --expected-main", "retire": "--expected --cascade", "recover": "--record",
 	}
 	options := strings.Fields(allowed[p.action] + " --profile --json")
@@ -149,6 +150,13 @@ func parsePublicBough(args []string) (p publicBoughArgs, err error) {
 			p.cascade = value
 		case "--expected":
 			p.expected = value
+		case "--actor":
+			p.actor = value
+		case "--review-approval":
+			if !kukulocal.ValidReviewApproval(value) {
+				return p, errors.New("invalid --review-approval value")
+			}
+			p.reviewApproval = value
 		case "--expected-main":
 			p.main = value
 		case "--commit":

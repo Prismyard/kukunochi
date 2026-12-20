@@ -18,6 +18,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/jqjson"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 const versionBinaryLimit = 256 << 20
@@ -83,17 +84,25 @@ func runVersion(args []string, out, diag io.Writer) int {
 		buildInfo, selected = value, true
 		return nil
 	})
+	verifyReceipt, verifyReceiptSelected := "", false
+	fs.Func("verify-landing-receipt", "optional local LANDED .terminal.json FILE@SHA256 to verify", func(value string) error {
+		if verifyReceiptSelected {
+			return errors.New("--verify-landing-receipt may be supplied only once")
+		}
+		verifyReceipt, verifyReceiptSelected = value, true
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
-			if _, err := fmt.Fprintln(out, "Usage: kuku version [--json] [--buildinfo FILE@SHA256]"); err != nil {
+			if _, err := fmt.Fprintln(out, "Usage: kuku version [--json] [--buildinfo FILE@SHA256] [--verify-landing-receipt FILE@SHA256]"); err != nil {
 				return reportWriteFailure(diag, err)
 			}
 			return 0
 		}
-		return usageRefusal(diag, err.Error(), "run kuku version [--json] [--buildinfo FILE@SHA256]")
+		return usageRefusal(diag, err.Error(), "run kuku version [--json] [--buildinfo FILE@SHA256] [--verify-landing-receipt FILE@SHA256]")
 	}
 	if fs.NArg() != 0 {
-		return usageRefusal(diag, "version accepts no positional arguments", "use only --json and an optional --buildinfo FILE@SHA256")
+		return usageRefusal(diag, "version accepts no positional arguments", "use only --json, --buildinfo FILE@SHA256, and --verify-landing-receipt FILE@SHA256")
 	}
 	var explicit *state.Reference
 	if selected {
@@ -106,7 +115,21 @@ func runVersion(args []string, out, diag io.Writer) int {
 		}
 		explicit = &ref
 	}
+	var receiptPin *state.Reference
+	if verifyReceiptSelected {
+		ref, err := state.ParseReference(verifyReceipt)
+		if err == nil && (!filepath.IsAbs(ref.Path) || filepath.Clean(ref.Path) != ref.Path || !utf8.ValidString(ref.Path) || len(ref.Path) > 4096 || strings.ContainsRune(ref.Path, 0)) {
+			err = errors.New("landing receipt path must be a canonical absolute path")
+		}
+		if err != nil {
+			return usageRefusal(diag, err.Error(), "supply a canonical absolute LANDED .terminal.json FILE@SHA256")
+		}
+		receiptPin = &ref
+	}
 	report := collectVersionReport(explicit)
+	if receiptPin != nil {
+		verifyVersionLandingReceipt(&report, *receiptPin)
+	}
 	var err error
 	if *asJSON {
 		err = json.NewEncoder(out).Encode(report)
@@ -150,7 +173,7 @@ func collectVersionReport(explicit *state.Reference) (r versionReport) {
 	}
 	self, err := openVersionSelf()
 	if err != nil {
-		r.Problems = append(r.Problems, versionProblem{"VERSION_BINARY_UNAVAILABLE", err.Error(), "run the Linux executable with readable /proc/self/exe"})
+		r.Problems = append(r.Problems, versionProblem{"VERSION_BINARY_UNAVAILABLE", err.Error(), versionSelfUnavailableFix})
 		return r
 	}
 	defer self.file.Close()
@@ -160,7 +183,7 @@ func collectVersionReport(explicit *state.Reference) (r versionReport) {
 			r.BuildInfo.Status, r.BuildInfo.Reason = "unavailable", "running binary changed or became unreadable"
 			r.BuildInfo.SourceManifestSHA256, r.BuildInfo.SourceOnlyGitCommit = "", ""
 			r.LandingReceipt = versionLandingReceipt{Status: "unavailable", Verification: "not-performed"}
-			r.Problems = append(r.Problems, versionProblem{"VERSION_BINARY_UNAVAILABLE", err.Error(), "run a stable Linux executable and retry the informational command"})
+			r.Problems = append(r.Problems, versionProblem{"VERSION_BINARY_UNAVAILABLE", err.Error(), versionSelfChangedFix})
 			return
 		}
 		if explicit == nil && !self.named() {
@@ -226,24 +249,6 @@ type versionSelf struct {
 	sha256, path string
 }
 
-func openRunningVersionSelf() (*versionSelf, error) {
-	if runtime.GOOS != "linux" {
-		return nil, errors.New("running-file measurement is implemented only on Linux")
-	}
-
-	f, err := os.Open("/proc/self/exe")
-	if err != nil {
-		return nil, err
-	}
-	digest, info, err := hashVersionFile(f)
-	if err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	path, _ := os.Readlink("/proc/self/exe")
-	return &versionSelf{file: f, info: info, sha256: digest, path: path}, nil
-}
-
 func hashVersionFile(f *os.File) (string, os.FileInfo, error) {
 	before, err := f.Stat()
 	if err != nil || !before.Mode().IsRegular() || before.Size() <= 0 || before.Size() > versionBinaryLimit {
@@ -267,7 +272,7 @@ func sameVersionFile(a, b os.FileInfo) bool {
 	}
 	x, ok := a.Sys().(*syscall.Stat_t)
 	y, other := b.Sys().(*syscall.Stat_t)
-	return ok && other && x != nil && y != nil && x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && x.Mtim == y.Mtim && x.Ctim == y.Ctim
+	return ok && other && x != nil && y != nil && x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
 
 func (s *versionSelf) verify() error {
@@ -531,7 +536,8 @@ func writeVersionBuildInfoText(out io.Writer, r versionReport) error {
 
 func writeVersionLandingReceiptText(out io.Writer, r versionReport) error {
 	if r.LandingReceipt.Reference != nil {
-		_, err := fmt.Fprintln(out, "landing-receipt", strconv.QuoteToGraphic(r.LandingReceipt.Reference.Path)+"@"+r.LandingReceipt.Reference.SHA256+" supplied-reference; verification not-performed")
+		statusNote := "supplied-reference; verification " + r.LandingReceipt.Verification
+		_, err := fmt.Fprintln(out, "landing-receipt", strconv.QuoteToGraphic(r.LandingReceipt.Reference.Path)+"@"+r.LandingReceipt.Reference.SHA256+" "+statusNote)
 		return err
 	}
 	if r.BuildInfo.Status == "unavailable" {
@@ -544,6 +550,76 @@ func writeVersionLandingReceiptText(out io.Writer, r versionReport) error {
 	}
 	_, err := fmt.Fprintln(out, "landing-receipt unavailable")
 	return err
+}
+
+func verifyVersionLandingReceipt(r *versionReport, pin state.Reference) {
+
+	if r.SourceCommit == "" {
+		r.Problems = append(r.Problems, versionProblem{
+			Code:    "VERSION_LANDING_RECEIPT_UNBOUND",
+			Message: "this build embeds no source commit, so no landing receipt can be bound to it; nothing was verified",
+			Fix:     "use --verify-landing-receipt only with a build that embeds its source commit",
+		})
+		return
+	}
+	raw, err := os.ReadFile(pin.Path)
+	if err != nil {
+		r.LandingReceipt.Verification = "verification-failed"
+		r.Problems = append(r.Problems, versionProblem{
+			Code:    "VERSION_LANDING_RECEIPT_UNAVAILABLE",
+			Message: "could not read supplied landing receipt file",
+			Fix:     "pass a readable local LANDED .terminal.json FILE@SHA256",
+		})
+		return
+	}
+	sum := sha256.Sum256(raw)
+	gotSHA := hex.EncodeToString(sum[:])
+	if gotSHA != pin.SHA256 {
+		r.LandingReceipt.Verification = "verification-failed"
+		r.Problems = append(r.Problems, versionProblem{
+			Code:    "VERSION_LANDING_RECEIPT_DIGEST_MISMATCH",
+			Message: "supplied landing receipt file digest does not match pin",
+			Fix:     "verify the receipt file SHA-256 and pass the exact FILE@SHA256",
+		})
+		return
+	}
+	var fields map[string]json.RawMessage
+	var stateStr, candidate string
+	if state.Decode(raw, &fields) != nil ||
+		json.Unmarshal(fields["state"], &stateStr) != nil || stateStr != "LANDED" ||
+		json.Unmarshal(fields["candidate"], &candidate) != nil || !state.Hex(candidate, 40) {
+		r.LandingReceipt.Verification = "verification-failed"
+		r.Problems = append(r.Problems, versionProblem{
+			Code:    "VERSION_LANDING_RECEIPT_INVALID",
+			Message: "supplied landing receipt is not a valid LANDED generation receipt",
+			Fix:     "supply a guard LANDED .terminal.json receipt matching this release",
+		})
+		return
+	}
+	if candidate != r.SourceCommit {
+		r.LandingReceipt.Verification = "verification-failed"
+		r.Problems = append(r.Problems, versionProblem{
+			Code:    "VERSION_LANDING_RECEIPT_CANDIDATE_MISMATCH",
+			Message: "supplied landing receipt candidate differs from binary source commit",
+			Fix:     "supply the LANDED receipt for commit " + r.SourceCommit,
+		})
+		return
+	}
+	if r.LandingReceipt.Reference != nil && r.LandingReceipt.Reference.SHA256 != pin.SHA256 {
+		r.LandingReceipt.Verification = "verification-failed"
+		r.Problems = append(r.Problems, versionProblem{
+			Code:    "VERSION_LANDING_RECEIPT_BUILDINFO_MISMATCH",
+			Message: "supplied landing receipt digest differs from BUILDINFO landing_receipt",
+			Fix:     "supply the exact LANDED receipt referenced in BUILDINFO.json",
+		})
+		return
+	}
+	if r.LandingReceipt.Reference == nil {
+		ref := pin
+		r.LandingReceipt.Reference = &ref
+		r.LandingReceipt.Status = "verified"
+	}
+	r.LandingReceipt.Verification = "verified-local-receipt"
 }
 
 func availableVersionText(value string) string {

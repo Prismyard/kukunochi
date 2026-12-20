@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/prismyard/kukunochi/internal/gitobject"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 const maxWorkers = 16
@@ -259,7 +260,7 @@ func fileFacts(info os.FileInfo) (regularFacts, bool) {
 	if !ok {
 		return regularFacts{}, false
 	}
-	return regularFacts{dev: uint64(value.Dev), ino: value.Ino, mode: value.Mode & (syscall.S_IFMT | 0o7111), size: value.Size, mtime: value.Mtim}, true
+	return regularFacts{dev: uint64(value.Dev), ino: value.Ino, mode: uint32(value.Mode) & (syscall.S_IFMT | 0o7111), size: value.Size, mtime: sysport.Mtim(value)}, true
 }
 
 func compareRegular(path, relative string, entry treeEntry, before os.FileInfo, blobs *blobReader) (uint64, error) {

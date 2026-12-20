@@ -11,6 +11,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/settings"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 func openPhysicalDirectory(path string) (*os.File, error) {
@@ -22,7 +23,7 @@ func openPhysicalDirectory(path string) (*os.File, error) {
 		return nil, err
 	}
 	for _, part := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
-		fd, openErr := syscall.Openat(int(current.Fd()), part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		fd, openErr := sysport.Openat(int(current.Fd()), part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		closeErr := current.Close()
 		if openErr != nil || closeErr != nil {
 			if openErr == nil {
@@ -42,12 +43,12 @@ func repositoryDirectory(root *os.File) (*os.File, error) {
 		if !info.IsDir() {
 			return nil, errors.New("JJ control directory is not physical")
 		}
-		jjFD, err := syscall.Openat(int(root.Fd()), ".jj", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		jjFD, err := sysport.Openat(int(root.Fd()), ".jj", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		if err != nil {
 			return nil, err
 		}
 		jj := os.NewFile(uintptr(jjFD), ".jj")
-		fd, openErr := syscall.Openat(int(jj.Fd()), "repo", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		fd, openErr := sysport.Openat(int(jj.Fd()), "repo", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		closeErr := jj.Close()
 		if openErr != nil || closeErr != nil {
 			if openErr == nil {
@@ -60,7 +61,7 @@ func repositoryDirectory(root *os.File) (*os.File, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	fd, err := syscall.Openat(int(root.Fd()), name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	fd, err := sysport.Openat(int(root.Fd()), name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}

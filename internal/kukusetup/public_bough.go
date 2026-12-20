@@ -17,6 +17,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/kukustate"
 	"github.com/prismyard/kukunochi/internal/settings"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 	"github.com/prismyard/kukunochi/switchgate"
 )
 
@@ -95,7 +96,7 @@ func sameJournal(a, b os.FileInfo) bool {
 	}
 	x, ok1 := a.Sys().(*syscall.Stat_t)
 	y, ok2 := b.Sys().(*syscall.Stat_t)
-	return ok1 && ok2 && x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && x.Ctim == y.Ctim
+	return ok1 && ok2 && x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && sysport.Ctim(x) == sysport.Ctim(y)
 }
 
 func (j *publicJournal) recheck() error {
@@ -401,7 +402,7 @@ type publicSetup struct {
 
 func preparePublicSetup(ctx context.Context, d settings.DTO, identity settings.RepositoryIdentity, result Result, main, operation string, hadCurrent bool, services publicBoughServices) (p *publicSetup, err error) {
 	path := filepath.Join(d.Roots.State, publicAttemptName)
-	if services.platform != "linux" {
+	if services.platform != "linux" && services.platform != "darwin" {
 		return nil, publicHold(path, "PLATFORM_UNAVAILABLE", true, boughpublic.ErrPublicBoughsUnavailable)
 	}
 	idRaw, e := state.Encode(identity)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/room"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type Failure struct{ Kind, Code, Detail string }
@@ -203,7 +204,7 @@ func Inspect(root string) (Inspection, error) {
 		} else if !i.Mode().IsRegular() {
 			return mismatch("POOL_TYPE", "unsupported file type")
 		}
-		fields := []string{filepath.ToSlash(rel), kind, strconv.FormatUint(uint64(s.Mode&07777), 10), strconv.FormatUint(uint64(s.Uid), 10), strconv.FormatInt(s.Size, 10), strconv.FormatInt(s.Mtim.Sec*1e9+s.Mtim.Nsec, 10), strconv.FormatInt(s.Ctim.Sec*1e9+s.Ctim.Nsec, 10), strconv.FormatUint(s.Ino, 10)}
+		fields := []string{filepath.ToSlash(rel), kind, strconv.FormatUint(uint64(s.Mode&07777), 10), strconv.FormatUint(uint64(s.Uid), 10), strconv.FormatInt(s.Size, 10), strconv.FormatInt(sysport.Mtim(s).Sec*1e9+sysport.Mtim(s).Nsec, 10), strconv.FormatInt(sysport.Ctim(s).Sec*1e9+sysport.Ctim(s).Nsec, 10), strconv.FormatUint(s.Ino, 10)}
 		rows = append(rows, fields)
 		out.Entries++
 		out.Bytes += s.Blocks * 512

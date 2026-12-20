@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 var ErrHeld = errors.New("generation lock held")
@@ -155,7 +156,7 @@ func same(a, b os.FileInfo) bool {
 	}
 	x, ok := a.Sys().(*syscall.Stat_t)
 	y, other := b.Sys().(*syscall.Stat_t)
-	return ok && other && x.Uid == y.Uid && x.Nlink == y.Nlink
+	return ok && other && x.Uid == y.Uid && sysport.SameLinks(a.IsDir(), uint64(x.Nlink), uint64(y.Nlink))
 }
 
 func (l *Lease) Recheck() error {

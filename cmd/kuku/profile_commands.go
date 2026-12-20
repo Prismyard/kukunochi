@@ -45,8 +45,8 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 			continue
 		}
 		switch arg {
-		case "--profile", "--expected", "--actor", "--check", "--to", "--compare-check":
-			if len(args) == 0 || (arg == "--to" && !isRollback) {
+		case "--profile", "--expected", "--actor", "--review-approval", "--check", "--to", "--compare-check":
+			if len(args) == 0 || (arg == "--to" && !isRollback) || (arg == "--review-approval" && isQualify) {
 				return usageRefusal(diag, "invalid or incomplete profile command option: "+arg, "run kuku --help")
 			}
 			value := args[0]
@@ -62,6 +62,11 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 				expected = value
 			case "--actor":
 				actor = value
+			case "--review-approval":
+				if !kukulocal.ValidReviewApproval(value) {
+					return usageRefusal(diag, "invalid --review-approval value", "supply a bounded printable --review-approval <reviewer>:<ref> without control characters")
+				}
+				ctx = kukulocal.WithReviewApproval(ctx, value)
 			case "--check":
 				checks = append(checks, value)
 			case "--compare-check":

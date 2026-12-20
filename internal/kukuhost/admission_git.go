@@ -21,6 +21,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/kukucheck"
 	"github.com/prismyard/kukunochi/internal/qualification"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 const (
@@ -239,7 +240,7 @@ func sameExecutableStat(a, b os.FileInfo) bool {
 	}
 	x, xOK := a.Sys().(*syscall.Stat_t)
 	y, yOK := b.Sys().(*syscall.Stat_t)
-	return xOK && yOK && x.Uid == y.Uid && x.Gid == y.Gid && x.Mtim == y.Mtim
+	return xOK && yOK && x.Uid == y.Uid && x.Gid == y.Gid && sysport.Mtim(x) == sysport.Mtim(y)
 }
 
 func (a GitAdmission) Admit(ctx context.Context, submission Submission, pack []byte) (resultErr error) {

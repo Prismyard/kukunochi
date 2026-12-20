@@ -15,6 +15,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/jj"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type QueueEntry struct {
@@ -123,7 +124,7 @@ func sameExistingQueueLock(before, after os.FileInfo) bool {
 		return false
 	}
 	a, b := before.Sys().(*syscall.Stat_t), after.Sys().(*syscall.Stat_t)
-	return a.Gid == b.Gid && a.Size == b.Size && a.Mtim == b.Mtim && a.Ctim == b.Ctim
+	return a.Gid == b.Gid && a.Size == b.Size && sysport.Mtim(a) == sysport.Mtim(b) && sysport.Ctim(a) == sysport.Ctim(b)
 }
 func (q *Queue) Close() error {
 	var unlock, root error

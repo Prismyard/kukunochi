@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type NeverEnrolledError struct{ Path, Check, Reason string }
@@ -66,12 +67,12 @@ func neverResidueFile(info os.FileInfo, rule neverResidueRule, uid, gid uint32) 
 		return false
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && stat.Uid == uid && stat.Gid == gid && stat.Nlink == 1 && stat.Mode&07777 == uint32(rule.mode) &&
+	return ok && stat.Uid == uid && stat.Gid == gid && stat.Nlink == 1 && uint32(stat.Mode)&07777 == uint32(rule.mode) &&
 		info.Size() >= 1 && info.Size() <= rule.max
 }
 
 func neverResidueOpen(dir *os.File, name string) (*os.File, error) {
-	fd, err := syscall.Openat(int(dir.Fd()), name, pathOnly|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	fd, err := sysport.Openat(int(dir.Fd()), name, pathOnly|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +83,7 @@ func neverDirectoryNames(dir *os.File, limit int) ([]string, error) {
 	if limit < 0 || limit > 256 {
 		return nil, errors.New("directory enumeration bound")
 	}
-	fd, err := syscall.Openat(int(dir.Fd()), ".", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	fd, err := sysport.Openat(int(dir.Fd()), ".", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +180,7 @@ type neverReader struct {
 }
 
 func CaptureNeverEnrolled(ctx context.Context, repositorySHA256 string) (*NeverEnrolledWitness, error) {
-	return (neverReader{etcParent: "/etc/kukunochi", varParent: "/var/lib/kukunochi", uid: 0, gid: 0, open: openRootOwned, root: "/", residue: classifyNeverObserverResidue}).capture(ctx, repositorySHA256)
+	return (neverReader{etcParent: sysport.PhysicalSystemPath("/etc/kukunochi"), varParent: sysport.PhysicalSystemPath("/var/lib/kukunochi"), uid: 0, gid: 0, open: openRootOwned, root: "/", residue: classifyNeverObserverResidue}).capture(ctx, repositorySHA256)
 }
 
 var neverLogName = regexp.MustCompile(`^[0-9]{20}-[0-9a-f]{64}\.(json|aborted|durable)$`)

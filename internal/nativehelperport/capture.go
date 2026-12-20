@@ -151,7 +151,7 @@ func (c ConfigSource) locations(b *captureBuilder) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, x := range [][3]string{{"system", "system-config", "/etc/jj/config.toml"}, {"system", "system-conf-d", "/etc/jj/conf.d"}, {"user", "user-jjconfig", strings.TrimRight(home, "/") + "/.jjconfig.toml"}, {"user", "user-config", strings.TrimRight(cfg, "/") + "/jj/config.toml"}, {"user", "user-conf-d", strings.TrimRight(cfg, "/") + "/jj/conf.d"}} {
+	for _, x := range [][3]string{{"system", "system-config", systemJJDir + "/config.toml"}, {"system", "system-conf-d", systemJJDir + "/conf.d"}, {"user", "user-jjconfig", strings.TrimRight(home, "/") + "/.jjconfig.toml"}, {"user", "user-config", strings.TrimRight(cfg, "/") + "/jj/config.toml"}, {"user", "user-conf-d", strings.TrimRight(cfg, "/") + "/jj/conf.d"}} {
 		if err := b.location(x[0], x[1], x[2], false); err != nil {
 			return "", err
 		}

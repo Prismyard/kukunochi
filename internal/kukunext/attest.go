@@ -326,6 +326,17 @@ func attestPublicGo(dest string) bool {
 	return true
 }
 
+const attestVendoredUnix = "vendor/golang.org/x/sys/unix/"
+
+func attestVendored(dest string) bool {
+	switch dest {
+	case "vendor/modules.txt", "vendor/golang.org/x/sys/LICENSE", "vendor/golang.org/x/sys/PATENTS":
+		return true
+	}
+	base, ok := strings.CutPrefix(dest, attestVendoredUnix)
+	return ok && base != "" && !strings.Contains(base, "/")
+}
+
 func (f attestSourceFile) valid() bool {
 	const prefix = "native/trunk-guard/"
 	if !attestPath(f.Source) || !attestPath(f.Export) || !attestHex(f.SourceSHA256, 64) || !attestHex(f.ExportSHA256, 64) {
@@ -336,6 +347,12 @@ func (f attestSourceFile) valid() bool {
 	}
 	if f.Source != prefix+f.Export {
 		return false
+	}
+	switch {
+	case f.Export == "go.sum":
+		return f.Transform == "module-sum-exact-bytes" && f.SourceSHA256 == f.ExportSHA256
+	case attestVendored(f.Export):
+		return f.Transform == "vendored-exact-bytes" && f.SourceSHA256 == f.ExportSHA256
 	}
 	switch f.Export {
 	case "go.mod":
@@ -358,7 +375,7 @@ func (f attestReleaseFile) valid() bool {
 	}
 	root, _, _ := strings.Cut(f.Export, "/")
 	switch root {
-	case "SOURCE_MANIFEST.json", "BUILDINFO.json", "SHA256SUMS", "SHA256SUMS.sig.json":
+	case "SOURCE_MANIFEST.json", "BUILDINFO.json", "SHA256SUMS", "SHA256SUMS.sig.json", "vendor":
 		return false
 	}
 
@@ -415,6 +432,14 @@ func (m attestManifest) valid() bool {
 			if !seen["internal/qualification/"+file] {
 				return false
 			}
+		}
+	}
+
+	vendorAnchors := []string{"internal/sysport/sysport_darwin.go", "go.sum", "vendor/modules.txt", "vendor/golang.org/x/sys/LICENSE", "vendor/golang.org/x/sys/PATENTS"}
+	vendored := slices.ContainsFunc(destinations, attestVendored) || seen["go.sum"] || seen["internal/sysport/sysport_darwin.go"]
+	for _, name := range vendorAnchors {
+		if vendored != seen[name] {
+			return false
 		}
 	}
 	for _, f := range m.ReleaseFiles {

@@ -7,9 +7,10 @@
 A fail-closed local CI/CD gate for colocated Jujutsu/Git repositories.<br>
 Like a protected branch, with the required checks running on your own machine.
 
-![release 0.2.0](https://img.shields.io/badge/release-0.2.0-c23a2c?labelColor=1c2220)
+![release 0.3.1](https://img.shields.io/badge/release-0.3.1-c23a2c?labelColor=1c2220)
 ![license Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2e5c4f?labelColor=1c2220)
 ![linux amd64 and arm64](https://img.shields.io/badge/linux-amd64_%C2%B7_arm64-2e5c4f?labelColor=1c2220)
+![macOS arm64 and amd64](https://img.shields.io/badge/macOS-arm64_%C2%B7_amd64-2e5c4f?labelColor=1c2220)
 ![jj 0.45.1 qualified](https://img.shields.io/badge/jj-0.45.1_qualified-2e5c4f?labelColor=1c2220)
 
 **[Install](#install)** &nbsp;·&nbsp; **[Set up and land](#set-up-and-land)** &nbsp;·&nbsp; **[Try it in a throwaway folder](#explicit-setup-and-acceptance)** &nbsp;·&nbsp; **[Release notes](RELEASE_NOTES.md)** &nbsp;·&nbsp; **[AI at the keyboard](#if-an-ai-is-at-the-keyboard)**
@@ -21,6 +22,8 @@ Like a protected branch, with the required checks running on your own machine.
 `kuku` checks committed trees in clean private copies and advances protected `main` (plus its colocated Git projection) only when every pinned check is green. Original workspaces and uncommitted files stay untouched, and `kuku rollback` restores an earlier green tree via a checked forward descendant rather than rewriting history. It also includes local content-scoped sub-lines (`kuku bough`) and explicit 1:1 submission to a designated bare-Git SSH host (`kuku stones`).
 
 > [!NOTE]
+> **0.3.1:** Kukunochi runs on macOS. See [Kukunochi on macOS](#kukunochi-on-macos) for what has been run there and what differs.
+>
 > **0.3.0:** Everything in 0.2.0, plus: landing requires the committed check list, setup refuses rustup dispatchers in place of concrete tools, `--compare-check` compares the inputs behind two green results, `kuku doctor` explains storage failures, a signed-checksum first-install path, and `kuku next attest|verify|compare` for unsigned build statements offline.
 >
 > **0.2.0:** Local protected-line landing, local Boughs (`stones = off`), explicit 1:1 SSH submission to a designated bare-Git host (`kuku stones submit`/`receive`), opt-in Linux check isolation (`--isolation env|unshare|bwrap`), opt-in `PATH` shims (`kuku shim`), pre-publish secret/leak checks (`kuku scan`), and offline Ed25519 release verification (`kuku verify-release`). Nothing here configures a remote implicitly, pushes automatically, installs a background service, or grants authority to another installation. Multi-machine Stones providers, multi-machine Boughs, and projected multi-line bookmark creation are not shipped in 0.2.0; [RELEASE_NOTES](RELEASE_NOTES.md#changed) names the deferred slices. The trust root and custody model they will rest on ships as a document: [TRUST_ROOT](TRUST_ROOT.md).
@@ -154,20 +157,25 @@ fresh and never substitutes for landing evidence.
 
 ### Verify the release before you run it
 
-For **v0.2.0**, put both Linux binaries, `SHA256SUMS` and
-`SHA256SUMS.sig.json` in a new private directory. The verifier reads every
-listed file, including the binary for the other architecture. Run the
-following commands from that directory.
+Put every file attached to the release in a new private directory. The
+verifier reads every listed file, including the binaries for other systems.
+Run the following commands from that directory.
 
 Set `KUKU_VERIFIER` to the absolute path of a **trusted** copy of Kuku with
-`verify-release`. For a first install, you can build that verifier from a
-source checkout you already trust using the next section. Keep it separate
-from the download. Set `KUKU_PUBLIC_KEY` to the publisher's Ed25519 public
-key (64 lowercase hex characters) obtained independently of the bundle.
-Check its key ID against the [release notes](RELEASE_NOTES.md). Set
-`KUKU_RELEASE_TAG` to the exact tag you intended to install, such as
-`v0.3.0`. Reading a key or a tag from the downloaded signature would let
-the download choose its own identity.
+`verify-release`. For a first install, build that verifier from a source
+checkout you trust, as the next section shows. Keep it separate from the
+download. Set `KUKU_PUBLIC_KEY` to the publisher's Ed25519 public key. It has
+been the same since 0.2.0:
+
+```text
+key ID      fe0b369d651dd064
+public key  f5f464ce893ab1ea54fbb709104a97dce2eda770eeec41bb331eb13d6120da40
+```
+
+Take it from this page or the [release notes](RELEASE_NOTES.md), not from the
+download: a key or a tag read from the downloaded signature would let the
+download choose its own identity. Set `KUKU_RELEASE_TAG` to the exact tag you
+want to install, such as `v0.3.1`.
 
 This example is for a fresh install. If you already have a binary or a
 BUILDINFO companion in the destination, it stops so you can keep the pair
@@ -185,9 +193,15 @@ together for rollback.
   case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) file=kuku-linux-amd64 ;;
     Linux-aarch64|Linux-arm64) file=kuku-linux-arm64 ;;
-    *) echo 'No matching Linux binary' >&2; exit 1 ;;
+    Darwin-arm64) file=kuku-darwin-arm64 ;;
+    Darwin-x86_64) file=kuku-darwin-amd64 ;;
+    *) echo 'No matching binary' >&2; exit 1 ;;
   esac
-  sum=$(sha256sum < "$file")
+  if command -v sha256sum >/dev/null; then
+    sum=$(sha256sum < "$file")
+  else
+    sum=$(shasum -a 256 < "$file")
+  fi
   grep -Fqx "${sum%% *}  $file" SHA256SUMS
   dest="$HOME/.local/bin/kuku"
   for existing in "$dest" "$dest.BUILDINFO.json"; do
@@ -196,7 +210,8 @@ together for rollback.
       exit 1
     fi
   done
-  install -Dm755 "$file" "$dest"
+  mkdir -p "${dest%/*}"
+  install -m 755 "$file" "$dest"
   cmp "$file" "$dest"
   "$dest" version
 )
@@ -204,7 +219,7 @@ together for rollback.
 
 After success, run `export PATH="$HOME/.local/bin:$PATH"` and check
 `command -v kuku`. Unrelated PyPI and npm packages also provide this command.
-For a packaged 0.2.0 binary, `kuku version` prints `kuku 0.2.0`, the public
+For a packaged 0.3.1 binary, `kuku version` prints `kuku 0.3.1`, the public
 source commit and the binary SHA-256. Check the digest against the signed
 list. A binary-only install has no adjacent `kuku.BUILDINFO.json`.
 A supplied landing receipt reference identifies a record. Checking that
@@ -213,12 +228,15 @@ record requires the original evidence.
 ### Build a local verifier from trusted source
 
 From the root of a trusted public source tree, with Go 1.27.1 or newer
-already available, build a development copy in a fresh directory.
+already available, build a development copy in a fresh directory. This
+works on Linux and macOS. The source carries its one dependency,
+golang.org/x/sys/unix (used only on macOS), in `vendor/`, so the build
+needs no network.
 
 ```sh
 verifier_dir=$(mktemp -d)
 GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 \
-  go build -trimpath -buildvcs=false -mod=readonly -o "$verifier_dir/kuku" ./cmd/kuku
+  go build -trimpath -buildvcs=false -mod=vendor -o "$verifier_dir/kuku" ./cmd/kuku
 export KUKU_VERIFIER="$verifier_dir/kuku"
 "$KUKU_VERIFIER" version
 ```
@@ -226,13 +244,13 @@ export KUKU_VERIFIER="$verifier_dir/kuku"
 A local build reports `development build`. Its version number alone does
 not identify a published binary. You can also use this local copy directly.
 
-### Reproduce the published 0.3.0 binaries
+### Reproduce the published 0.3.1 binaries
 
-Use the **0.3.0 public source** in an unmodified checkout on Linux x86_64.
+Use the **0.3.1 public source** in an unmodified checkout on Linux x86_64.
 Later development sources produce different bytes. Set `GO_RELEASE` to the
 absolute Go 1.27.4 executable and `KUKU_PUBLIC_COMMIT` to the full 40-character
 commit ID of the public release tag from your trusted record. The commands
-check the checkout, then build both architectures offline.
+check the checkout, then build all four binaries offline.
 
 ```sh
 (
@@ -246,22 +264,24 @@ check the checkout, then build both architectures offline.
   test "$(GOTOOLCHAIN=local "$GO_RELEASE" version)" = 'go version go1.27.4 linux/amd64'
   work=$(mktemp -d)
   mkdir "$work/cache" "$work/modcache" "$work/gopath" "$work/dist"
-  for arch in amd64 arm64; do
+  for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
     env -i PATH=/usr/bin:/bin HOME=/ LC_ALL=C TZ=UTC \
       GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOFLAGS= \
-      CGO_ENABLED=0 GOAMD64=v1 GOARM64=v8.0 GOOS=linux GOARCH="$arch" \
+      CGO_ENABLED=0 GOAMD64=v1 GOARM64=v8.0 \
+      GOOS="${target%-*}" GOARCH="${target#*-}" \
       GOCACHE="$work/cache" GOMODCACHE="$work/modcache" GOPATH="$work/gopath" \
-      "$GO_RELEASE" build -trimpath -buildvcs=false -mod=readonly \
-      -ldflags "-s -w -X main.version=0.3.0 -X main.buildChannel=release -X main.publicSourceCommit=$public_source_commit" \
-      -o "$work/dist/kuku-linux-$arch" ./cmd/kuku
+      "$GO_RELEASE" build -trimpath -buildvcs=false -mod=vendor \
+      -ldflags "-s -w -X main.version=0.3.1 -X main.buildChannel=release -X main.publicSourceCommit=$public_source_commit" \
+      -o "$work/dist/kuku-$target" ./cmd/kuku
   done
-  sha256sum "$work/dist/kuku-linux-amd64" "$work/dist/kuku-linux-arm64"
+  cd "$work/dist"
+  sha256sum kuku-*
 )
 ```
 
-Compare both digests with the authenticated `SHA256SUMS`. A cross-build
-checks compilation for arm64. Native execution needs arm64 hardware.
-The public module has no external dependencies. These binaries omit
+Compare the four digests with the authenticated `SHA256SUMS`. A cross-build
+checks compilation only. Running a binary needs its own system.
+The one dependency is in `vendor/`. These binaries omit
 symbols and DWARF data. `go version -m` still shows build settings.
 Omit `-s -w` for debugging and expect a different digest.
 
@@ -283,6 +303,8 @@ so `main` appears immutable after `kuku land`:
 jj config set --user user.name "Your Name"
 jj config set --user user.email "you@example.com"
 # If starting from a plain Git repo: jj git init --colocate .
+# `main` must exist before `kuku init`. If it does not, put it on your last finished change:
+#   jj bookmark create main -r @-
 jj config set --repo 'revset-aliases."trunk()"' 'bookmarks(exact:"main")'
 ```
 
@@ -847,7 +869,7 @@ recover that exact record explicitly rather than re-creating or resetting refs:
 kuku bough recover docs --record /absolute/path/to/record.json@SHA256 --profile "$profile" --json
 ```
 
-### Retire attached leaves with a Bough (unreleased)
+### Retire attached leaves with a Bough
 
 Attach only the disposable workspaces that should close with this generation.
 Use the `bough.formation_sha256` returned by `bough create --json`. Keep the
@@ -870,7 +892,7 @@ intent, repeat the same pinned command. It checks existing headstones before
 continuing. After reservation use the exact retained recovery record as above.
 Rolling back content does not recreate a retired workspace.
 
-Current Bough ceilings and limits in 0.2.0:
+Current Bough ceilings and limits:
 
 - **Qualified OFF ceiling (local-only):** Public Boughs run only on local
   profiles with `stones = off`. They are not synchronized across machines in
@@ -918,7 +940,7 @@ Git host and queries or reconciles host-side outcomes. It defaults to `off`
 - Serving two simultaneous lines requires two independently provisioned OS
   accounts, each with its own forced-command SSH key entry and its own
   `~/.config/kuku/stones-host.json`. A multi-destination host map is not
-  included in 0.2.0.
+  included yet.
 - The client reads `.config/kuku/stones-client.json` under the invoking
   account's home directory as the system account database gives it, not under
   `$HOME` (or `--config FILE`), to select the pinned SSH host, key,
@@ -1255,10 +1277,28 @@ You are welcome to land here. The same rules hold for you as for anyone.
 A complete run you can execute in a disposable directory is in
 [Explicit Setup And Acceptance](#explicit-setup-and-acceptance).
 
+## Kukunochi on macOS
+
+- **What has been run:** the 30-step end-to-end run (`version`, `init`,
+  `check`, `land`) passes on an Apple M4 with macOS 26.7, for both builds. The
+  `amd64` build ran there under translation. It has not been run on an Intel
+  Mac. `kuku bough`, `kuku stones` and `kuku shim` have not been tried on
+  macOS yet.
+- **Git:** `/usr/bin/git` on macOS is a launcher that cannot run as a private
+  copy. Pass the real Git, at the path printed by `xcrun -f git`.
+- **Isolation:** `off` and `env` work. `unshare` and `bwrap` need Linux
+  namespaces, so they refuse. `env` is weaker than on Linux: it runs a
+  hash-verified private copy of the tool, which another process of the same
+  user could still rewrite.
+- **Not notarized:** the binaries carry no Apple Developer ID. macOS may block
+  a file downloaded with a browser. [Verify the release](#verify-the-release-before-you-run-it)
+  first. If the signature holds, remove the mark from the installed file with
+  `xattr -d com.apple.quarantine "$HOME/.local/bin/kuku"`.
+
 ## Boundaries
 
-- Kukunochi runs on Linux only (it relies on Linux `/proc` and filesystem
-  syscalls).
+- Kukunochi runs on Linux and macOS. Some guarantees are weaker on macOS;
+  [Kukunochi on macOS](#kukunochi-on-macos) names them.
 - This public projection exports no tests: `*_test.go` files are omitted from
   the source tree, so `go test` has nothing to run here. See
   [How to Verify](RELEASE_NOTES.md#how-to-verify) for what was tested and how
@@ -1297,14 +1337,14 @@ A complete run you can execute in a disposable directory is in
   SSH host is included via `kuku stones submit`/`receive` (one OS account per
   `(repository, line)`). Multi-machine Stones providers, multi-machine Boughs, remote check execution, signed
   installation adapters, projected multi-bookmark sub-line creation, and
-  service activation are not shipped in 0.2.0.
-- In guard settings profiles, `stones` may be omitted or set to `off` in 0.2.0;
+  service activation are not shipped yet.
+- In guard settings profiles, `stones` may be omitted or set to `off`;
   multi-machine provider settings are rejected rather than silently ignored.
   Joining another machine's group through multi-machine `stones` is not yet
   available.
 - The next Guard generation (parallel landing through a new install, adaptive
   room capacity, guarded room closing) is built in the maintainers' source and
-  not enabled in 0.2.0; see the Release Notes.
+  not enabled yet; see the Release Notes.
 - A different invoking JJ project, changed repository identity, drifted tool
   bytes, conflicting selected refs, or an uncertain earlier mutation refuses.
 - Do not automatically retry an unknown mutation outcome. Inspect its named
@@ -1323,7 +1363,9 @@ A complete run you can execute in a disposable directory is in
 The public projection is licensed under [Apache 2.0](LICENSE); see [NOTICE](NOTICE).
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) retains one third-party
 notice (go-toml, MIT) as provenance for test inputs that are excluded from
-this projection; no go-toml code is included. See
+this projection; no go-toml code is included. The macOS build uses
+golang.org/x/sys (BSD-3-Clause), carried in `vendor/golang.org/x/sys` with
+its `LICENSE` and `PATENTS` files; Linux builds do not compile it. See
 [CONTRIBUTING](CONTRIBUTING.md) for attribution and contribution guidance.
 
 Claude, Codex, OpenAI and Gemini are trademarks of their respective owners.

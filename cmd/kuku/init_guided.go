@@ -138,11 +138,11 @@ func prepareInit(ctx context.Context, request *kukusetup.Request, workspace, com
 	if request.CheckTool == "" {
 		if command == "" {
 			if !terminal {
-				return errors.New("--check is required when stdin is not a terminal; supply --check 'sh check.sh'")
+				return errors.New("--check is required when stdin is not a terminal; supply --check 'COMMAND', the command that proves a change is good, such as --check 'make test'")
 			}
 			command, err = askInit(scanner, terminal, diag, "What command proves a change is good? It runs in a clean copy of the commit.", initPolicyCheck(ctx, *request))
 			if err != nil {
-				return fmt.Errorf("--check: %w; supply --check 'sh check.sh'", err)
+				return fmt.Errorf("--check: %w; supply --check 'COMMAND', the command that proves a change is good, such as --check 'make test'", err)
 			}
 		}
 		words, err := splitInitCommand(command)

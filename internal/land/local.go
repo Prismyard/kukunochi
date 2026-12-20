@@ -52,6 +52,7 @@ type LocalResult struct {
 	TransactionID     string            `json:"transaction_id"`
 	IntentPath        string            `json:"intent_path"`
 	TerminalPath      string            `json:"terminal_path"`
+	TerminalSHA256    string            `json:"terminal_sha256,omitempty"`
 	Candidate         string            `json:"candidate"`
 	Before            LocalObservation  `json:"before"`
 	After             *LocalObservation `json:"after"`
@@ -535,6 +536,7 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 			return errors.Join(cause, err)
 		}
 		result.TerminalPublished = true
+		result.TerminalSHA256 = state.Digest(raw)
 		if completed {
 			if err := store.ConfirmDurableRecords(map[string][]byte{result.TransactionID + ".intent.json": intentRaw, result.TransactionID + ".terminal.json": raw}); err != nil {
 				result.State = "UNKNOWN_AFTER_INTENT_PUBLICATION"

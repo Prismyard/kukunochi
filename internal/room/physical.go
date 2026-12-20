@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type Tracked struct {
@@ -74,7 +75,7 @@ func sameMetadata(a, b os.FileInfo) bool {
 	}
 	x, xok := a.Sys().(*syscall.Stat_t)
 	y, yok := b.Sys().(*syscall.Stat_t)
-	return xok && yok && x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && x.Ctim == y.Ctim && x.Mtim == y.Mtim
+	return xok && yok && x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && sysport.Ctim(x) == sysport.Ctim(y) && sysport.Mtim(x) == sysport.Mtim(y)
 }
 func InspectPhysical(path string, expected map[string]Tracked, bare bool) (Physical, error) {
 	if err := validateTracked(expected); err != nil {

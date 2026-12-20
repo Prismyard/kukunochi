@@ -25,6 +25,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/receipt"
 	"github.com/prismyard/kukunochi/internal/settings"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type Request struct {
@@ -666,6 +667,13 @@ func Run(ctx context.Context, request Request) (result Result, err error) {
 	if request.Git != "" {
 		if d.JJGuards == nil {
 			d.JJGuards = &settings.JJGuards{}
+		}
+		if source, openErr := os.Open(request.Git); openErr == nil {
+			sealed := sysport.OnSealedSystemVolume(source)
+			_ = source.Close()
+			if sealed {
+				return result, errors.New("the Git executable is a system launcher that this system will not run as a private copy; pass the real Git instead (on macOS: the path printed by `xcrun -f git`)")
+			}
 		}
 		raw := request.prepared.gitBytes
 		sha := state.Digest(raw)

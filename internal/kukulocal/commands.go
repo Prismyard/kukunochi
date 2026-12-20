@@ -30,6 +30,8 @@ import (
 	guardruntime "github.com/prismyard/kukunochi/internal/runtime"
 	"github.com/prismyard/kukunochi/internal/settings"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
+	"github.com/prismyard/kukunochi/internal/zshcompat"
 )
 
 var ErrProfile = errors.New("immutable local profile refused")
@@ -48,9 +50,79 @@ type storageHint struct{ error }
 func (e storageHint) Unwrap() error { return e.error }
 
 type comparisonKey struct{}
+type reviewApprovalKey struct{}
 
 func WithCheckComparison(ctx context.Context, identity string) context.Context {
 	return context.WithValue(ctx, comparisonKey{}, identity)
+}
+
+func WithReviewApproval(ctx context.Context, approval string) context.Context {
+	return context.WithValue(ctx, reviewApprovalKey{}, approval)
+}
+
+func ReviewApprovalFrom(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	v, _ := ctx.Value(reviewApprovalKey{}).(string)
+	return v
+}
+
+func ValidReviewApproval(approval string) bool {
+	return strings.TrimSpace(approval) != "" && len(approval) <= 256 && utf8.ValidString(approval) && !strings.ContainsAny(approval, "\x00\r\n\t")
+}
+
+func CheckCommittedReview(ctx context.Context, gitDir, baseCommit string, candidate *bundle.PortableTree, actor string, classes []string, approval string) error {
+	var baseTree *bundle.PortableTree
+	if gitDir != "" && state.Hex(baseCommit, 40) {
+		if info, err := os.Stat(gitDir); err == nil && info.IsDir() {
+			if built, err := buildLocalPortable(ctx, gitDir, baseCommit, 0); err == nil {
+				baseTree = built
+			}
+		}
+	}
+	err := kukucheck.RequireCommittedReview(baseTree, candidate, actor, classes, approval)
+	var policyErr *kukupolicy.Error
+	if errors.As(err, &policyErr) {
+		return fmt.Errorf("%s\nfix: %s", policyErr.Message, policyErr.Fix)
+	}
+	return err
+}
+
+func localReviewClasses(d settings.DTO, paths []string) []string {
+	classes := []string{d.Lines().Primary}
+	seen := map[string]bool{d.Lines().Primary: true}
+	for _, class := range d.Qualification.Classes {
+		if seen[class.Name] || class.Name == "" {
+			continue
+		}
+		matched := false
+		for _, p := range paths {
+			for _, exact := range class.Paths {
+				if p == exact {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				for _, prefix := range class.Prefixes {
+					trimmed := strings.TrimSuffix(prefix, "/")
+					if p == trimmed || strings.HasPrefix(p, trimmed+"/") {
+						matched = true
+						break
+					}
+				}
+			}
+			if matched {
+				break
+			}
+		}
+		if matched {
+			seen[class.Name] = true
+			classes = append(classes, class.Name)
+		}
+	}
+	return classes
 }
 
 func ToolRemedy(err error) string {
@@ -85,7 +157,7 @@ func LegacyPrimary(cfg settings.Configuration) (legacy bool, err error) {
 			named, after, e := state.OpenReadRoot(probe.path)
 			if e == nil {
 				e = named.Close()
-				if !os.SameFile(before, after) || before.Sys().(*syscall.Stat_t).Ctim != after.Sys().(*syscall.Stat_t).Ctim {
+				if !os.SameFile(before, after) || sysport.Ctim(before.Sys().(*syscall.Stat_t)) != sysport.Ctim(after.Sys().(*syscall.Stat_t)) {
 					e = errors.Join(e, errors.New("public setup custody changed"))
 				}
 			}
@@ -464,6 +536,30 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 	if d.JJ.Provenance == settings.LocalBytePin {
 		if err := requireLocalChecks(d, baseTree, checkTree, checks); err != nil {
 			return WriteResult(land.LocalResult{}, err, asJSON, streams)
+		}
+	}
+	if !qualify {
+		approval := ReviewApprovalFrom(ctx)
+		if approval != "" && !ValidReviewApproval(approval) {
+			return WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate, Before: tip}, &kukupolicy.Error{
+				Code:    "HUMAN_REVIEW_REQUIRED",
+				Message: "invalid --review-approval value",
+				Fix:     "supply a bounded printable --review-approval <reviewer>:<ref> without control characters",
+			}, asJSON, streams)
+		}
+		reviewClasses := localReviewClasses(d, paths)
+		if rule, required := d.Review.Match(actor, reviewClasses); required && strings.TrimSpace(approval) == "" {
+			return WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate, Before: tip}, &kukupolicy.Error{
+				Code:    "HUMAN_REVIEW_REQUIRED",
+				Message: fmt.Sprintf("human review is required by review.required_for rule %q", rule),
+				Fix:     fmt.Sprintf("obtain human approval and rerun with --review-approval <reviewer>:<ref> (recorded, not verified; or remove %q from review.required_for)", rule),
+			}, asJSON, streams)
+		}
+		if err := kukucheck.RequireCommittedReview(baseTree, checkTree, actor, reviewClasses, approval); err != nil {
+			return WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate, Before: tip}, err, asJSON, streams)
+		}
+		if approval != "" && streams.Stderr != nil {
+			_, _ = fmt.Fprintf(streams.Stderr, "kuku: review_approval=%q (recorded, not verified)\n", approval)
 		}
 	}
 	if len(extras) > 0 {
@@ -846,6 +942,11 @@ func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams g
 		code = "LOCAL_LINE_QUALIFIED"
 	}
 	message := ""
+
+	landingReceipt := ""
+	if err == nil && result.State == "LANDED" && result.TerminalPublished && result.TerminalPath != "" && state.Hex(result.TerminalSHA256, 64) {
+		landingReceipt = result.TerminalPath + "@" + result.TerminalSHA256
+	}
 	if err != nil {
 		message = err.Error()
 		code, fix = "LOCAL_LAND_REFUSED", "inspect the exact expected tip, configured checks and retained receipt hold; prepare a fresh candidate only after resolving the named refusal"
@@ -949,6 +1050,11 @@ func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams g
 		}
 		if _, writeErr := fmt.Fprintf(streams.Stdout, "%s. main is now %s.\n", label, result.Candidate); writeErr != nil {
 			return WriteResult(result, fmt.Errorf("local result output failed: %w", writeErr), false, streams)
+		}
+		if landingReceipt != "" {
+			if _, writeErr := fmt.Fprintf(streams.Stdout, "Receipt: %s\n", zshcompat.PasteWord(landingReceipt)); writeErr != nil {
+				return WriteResult(result, fmt.Errorf("local result output failed: %w", writeErr), false, streams)
+			}
 		}
 		if rollback {
 			if _, writeErr := fmt.Fprintln(streams.Stdout, "To move your working copy onto it: jj rebase -s @ -d main"); writeErr != nil {

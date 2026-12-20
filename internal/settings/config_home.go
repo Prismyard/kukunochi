@@ -38,7 +38,7 @@ func configHomeFacts(home string, info os.FileInfo) (ConfigHomeIdentity, error) 
 	if !ok || !info.IsDir() || s.Uid != uint32(os.Geteuid()) || s.Mode&0022 != 0 || s.Mode&07000 != 0 || s.Dev == 0 || s.Ino == 0 {
 		return ConfigHomeIdentity{}, fmt.Errorf("%w: config_home must be caller-owned and not group/world writable, with no special mode bits", ErrConfigHome)
 	}
-	return ConfigHomeIdentity{Directory: DirectoryIdentity{Path: home, Device: uint64(s.Dev), Inode: s.Ino}, Owner: s.Uid, Group: s.Gid, Mode: s.Mode & 07777}, nil
+	return ConfigHomeIdentity{Directory: DirectoryIdentity{Path: home, Device: uint64(s.Dev), Inode: s.Ino}, Owner: s.Uid, Group: s.Gid, Mode: uint32(s.Mode) & 07777}, nil
 }
 
 func CaptureConfigHomeIdentity(home string) (pin ConfigHomeIdentity, err error) {

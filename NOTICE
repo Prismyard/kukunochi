@@ -4,8 +4,13 @@ Copyright 2026 Prismyard contributors
 Licensed under the Apache License, Version 2.0. See LICENSE.
 
 Developed by the Prismyard family. See CREDITS.md for acknowledgments.
-This public projection has no external Go module dependencies and includes
-no go-toml implementation or runtime code. THIRD_PARTY_NOTICES.md retains the
+This public projection has one external Go module dependency,
+golang.org/x/sys v0.44.0 (BSD-3-Clause, Copyright 2009 The Go Authors). Its
+source is carried in vendor/golang.org/x/sys with its LICENSE and PATENTS
+files. Only the macOS build compiles it; Linux builds do not.
+
+This projection includes no go-toml implementation or runtime code.
+THIRD_PARTY_NOTICES.md retains the
 go-toml v2 MIT license and copyright notice as provenance: tests in the
 originating repository use inputs copied from the go-toml v2.4.3 test suite.
 Those tests and inputs are excluded from this projection.

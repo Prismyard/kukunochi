@@ -16,9 +16,10 @@ import (
 	"time"
 
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
-const pathOnly = 0x200000
+const pathOnly = sysport.OpenPathOnly
 
 type ownedReader struct {
 	stat    func(*os.File, string) (os.FileInfo, error)
@@ -28,8 +29,12 @@ type ownedReader struct {
 }
 
 func namedStat(dir *os.File, name string) (os.FileInfo, error) {
-	fd, err := syscall.Openat(int(dir.Fd()), name, pathOnly|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	fd, err := sysport.Openat(int(dir.Fd()), name, pathOnly|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if err != nil {
+
+		if errors.Is(err, syscall.ELOOP) {
+			return nil, invalid("CUSTODY_TYPE")
+		}
 		return nil, err
 	}
 	f := os.NewFile(uintptr(fd), name)
@@ -37,7 +42,7 @@ func namedStat(dir *os.File, name string) (os.FileInfo, error) {
 	return info, errors.Join(statErr, f.Close())
 }
 func openedFile(dir *os.File, name string) (*os.File, error) {
-	fd, err := syscall.Openat(int(dir.Fd()), name, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	fd, err := sysport.Openat(int(dir.Fd()), name, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +158,7 @@ func sameSnapshot(a, b os.FileInfo) bool {
 	x, ok := a.Sys().(*syscall.Stat_t)
 	y, other := b.Sys().(*syscall.Stat_t)
 	return ok && other && x.Dev == y.Dev && x.Ino == y.Ino && x.Mode == y.Mode && x.Uid == y.Uid &&
-		x.Gid == y.Gid && x.Nlink == y.Nlink && x.Size == y.Size && x.Mtim == y.Mtim && x.Ctim == y.Ctim
+		x.Gid == y.Gid && x.Nlink == y.Nlink && x.Size == y.Size && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
 
 func openRootOwned(path string, searchable bool) (*os.File, error) {
@@ -169,7 +174,7 @@ func openRootOwned(path string, searchable bool) (*os.File, error) {
 		parts = strings.Split(strings.TrimPrefix(path, "/"), "/")
 	}
 	for _, part := range parts {
-		fd, openErr := syscall.Openat(int(current.Fd()), part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		fd, openErr := sysport.Openat(int(current.Fd()), part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		closeErr := current.Close()
 		if openErr != nil || closeErr != nil {
 			if openErr == nil {
@@ -227,7 +232,7 @@ func toolCustody(tool Tool, uid uint32, openDir func(string, bool) (*os.File, er
 
 func ReadLock() (lock Lock, digest string, err error) {
 	r := lockReader{statPath: os.Lstat, openDir: openRootOwned, owned: standardOwnedReader(), checkTool: checkToolCustody}
-	return r.read("/etc/kukunochi/stones.json", 0)
+	return r.read(sysport.PhysicalSystemPath("/etc/kukunochi/stones.json"), 0)
 }
 
 type lockReader struct {

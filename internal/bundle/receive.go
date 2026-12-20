@@ -17,6 +17,7 @@ import (
 	"syscall"
 
 	"github.com/prismyard/kukunochi/internal/readwork"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 func safeLink(name, target string) bool {
@@ -433,6 +434,6 @@ func sameTreeGeneration(a, b os.FileInfo) bool {
 	}
 	x := a.Sys().(*syscall.Stat_t)
 	y := b.Sys().(*syscall.Stat_t)
-	return x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && x.Mtim == y.Mtim && x.Ctim == y.Ctim
+	return x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type runnerRequestLock struct {
@@ -31,7 +32,7 @@ func requestIdentity(a, b os.FileInfo) bool {
 	}
 	x, xok := a.Sys().(*syscall.Stat_t)
 	y, yok := b.Sys().(*syscall.Stat_t)
-	return xok && yok && x.Uid == uint32(os.Geteuid()) && y.Uid == x.Uid && y.Gid == x.Gid && x.Nlink == 1 && y.Nlink == 1 && x.Ctim == y.Ctim
+	return xok && yok && x.Uid == uint32(os.Geteuid()) && y.Uid == x.Uid && y.Gid == x.Gid && x.Nlink == 1 && y.Nlink == 1 && sysport.Ctim(x) == sysport.Ctim(y)
 }
 
 func lockRunnerRequest(path, sha string) (*runnerRequestLock, error) {

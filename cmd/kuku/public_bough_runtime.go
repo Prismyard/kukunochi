@@ -208,7 +208,7 @@ func writeHeldProjectDiagnostic(diag io.Writer, retained *retainedPublicBoughHol
 	if observed.finished {
 		message = "Setup is complete, and this copy is ready for Boughs.\nThe main line works: \"kuku land\" lands as before.\nThe last step of this run did not finish. Run \"kuku init\" again to complete it. It is safe, and it never makes a second project.\n"
 	} else if observed.mainUsable {
-		message = "Setup is complete. Boughs are waiting on this copy.\n\nThe main line works: \"kuku land\" lands as before.\nBoughs cannot be created on this copy yet. Nothing was shared.\nkuku begins making a copy ready for Boughs only when it first sets the copy up. Running \"kuku init\" again is safe, never makes a second project, and tells you whether this copy can still get them. If it cannot, the way to Boughs is a fresh copy of the repository in another folder, unless the reason below says a fresh copy does not change it.\n"
+		message = "Setup is complete for the main line, not for Boughs: they are waiting on this copy.\n\nThe main line works: \"kuku land\" lands as before.\nBoughs cannot be created on this copy yet. Nothing was shared.\nkuku begins making a copy ready for Boughs only when it first sets the copy up. Running \"kuku init\" again is safe, never makes a second project, and tells you whether this copy can still get them. If it cannot, the way to Boughs is a fresh copy of the repository in another folder, unless the reason below says a fresh copy does not change it.\n"
 	}
 	if _, err := fmt.Fprint(diag, message); err != nil {
 		return err

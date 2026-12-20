@@ -9,6 +9,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/generationlock"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 func AcquireExistingGenerationLease(ctx context.Context, path string) (*GenerationLease, func() error, error) {
@@ -67,7 +68,7 @@ func existingLeaseObject(info os.FileInfo, mode os.FileMode) (existingLeaseIdent
 		return existingLeaseIdentity{}, false
 	}
 	st := info.Sys().(*syscall.Stat_t)
-	return existingLeaseIdentity{id, st.Gid, st.Size, st.Mtim, st.Ctim}, true
+	return existingLeaseIdentity{id, st.Gid, st.Size, sysport.Mtim(st), sysport.Ctim(st)}, true
 }
 
 func existingLockObject(info os.FileInfo) (existingLeaseIdentity, bool) {
@@ -79,7 +80,7 @@ func existingLockObject(info os.FileInfo) (existingLeaseIdentity, bool) {
 		return existingLeaseIdentity{}, false
 	}
 	st := info.Sys().(*syscall.Stat_t)
-	return existingLeaseIdentity{id, st.Gid, st.Size, st.Mtim, st.Ctim}, true
+	return existingLeaseIdentity{id, st.Gid, st.Size, sysport.Mtim(st), sysport.Ctim(st)}, true
 }
 
 func sampleExistingLease(path string) (sample existingLeaseSample, err error) {

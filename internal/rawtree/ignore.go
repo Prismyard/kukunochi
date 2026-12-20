@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/prismyard/kukunochi/internal/gitobject"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type ignoreMatch struct{ source, pattern string }
@@ -96,7 +97,7 @@ func (reader gitReader) assertExtrasWithStore(ctx context.Context, store *gitobj
 func sameDirectory(before, after os.FileInfo) bool {
 	first, ok1 := before.Sys().(*syscall.Stat_t)
 	second, ok2 := after.Sys().(*syscall.Stat_t)
-	return ok1 && ok2 && first.Dev == second.Dev && first.Ino == second.Ino && first.Mode == second.Mode && first.Mtim == second.Mtim
+	return ok1 && ok2 && first.Dev == second.Dev && first.Ino == second.Ino && first.Mode == second.Mode && sysport.Mtim(first) == sysport.Mtim(second)
 }
 
 func loadIgnoreRules(ctx context.Context, store *gitobject.Store, entries map[string]treeEntry, ignorePaths []string) ([]ignoreRule, error) {

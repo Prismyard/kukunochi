@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package boughpublic
 
@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 const (
@@ -37,7 +39,7 @@ func openWriterDir(path string) (*writerDir, error) {
 		return nil, err
 	}
 	for _, part := range strings.Split(path[1:], "/") {
-		next, e := syscall.Openat(fd, part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		next, e := sysport.Openat(fd, part, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		ce := syscall.Close(fd)
 		if e != nil {
 			return nil, errors.Join(e, ce)
@@ -81,7 +83,7 @@ func (d *writerDir) sync() error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(f.Sync(), f.Close(), d.recheck())
+	return errors.Join(sysport.FullSync(f), f.Close(), d.recheck())
 }
 func (d *writerDir) child(name string, create bool) (*writerDir, error) {
 	if create {
@@ -112,7 +114,7 @@ func safeFile(info os.FileInfo, mode os.FileMode) bool {
 }
 func fileStamp(info os.FileInfo) Stamp {
 	st := info.Sys().(*syscall.Stat_t)
-	return Stamp{st.Ctim.Nano(), uint64(st.Dev), st.Ino, uint64(info.Size()), st.Mtim.Nano()}
+	return Stamp{sysport.CtimNano(st), uint64(st.Dev), st.Ino, uint64(info.Size()), sysport.MtimNano(st)}
 }
 func (d *writerDir) open(name string, flags int, mode os.FileMode) (*os.File, error) {
 	before, err := d.root.Lstat(name)
@@ -200,7 +202,7 @@ func (d *writerDir) publish(name string, raw []byte, mode os.FileMode, replace b
 		e = f.Chmod(mode)
 	}
 	if e == nil {
-		e = f.Sync()
+		e = sysport.FullSync(f)
 	}
 	if e != nil {
 		return e
@@ -289,7 +291,7 @@ func (w *writer) openPack(create bool) error {
 	if create {
 		f, e := w.pack.root.OpenFile("history", os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
 		if e == nil {
-			e = errors.Join(f.Sync(), f.Close(), w.pack.sync())
+			e = errors.Join(sysport.FullSync(f), f.Close(), w.pack.sync())
 		} else if errors.Is(e, os.ErrExist) {
 			e = nil
 		}
@@ -455,7 +457,7 @@ func (w *writer) commit(b *batch, index Span, seq uint64, genesisSHA, old string
 	if n, e := w.history.Write(b.data.Bytes()); e != nil || n != b.data.Len() {
 		return errors.Join(errors.New("history append incomplete"), e)
 	}
-	if err = w.history.Sync(); err != nil {
+	if err = sysport.FullSync(w.history); err != nil {
 		return err
 	}
 	st, err = w.stamp()
@@ -571,7 +573,7 @@ func Initialize(r Roots, h Held, g Genesis) (err error) {
 		if e = w.checkHandles(existing); e != nil {
 			return e
 		}
-		return errors.Join(w.history.Sync(), w.state.sync(), w.recheck())
+		return errors.Join(sysport.FullSync(w.history), w.state.sync(), w.recheck())
 	}
 	if !errors.Is(e, os.ErrNotExist) {
 		return e
@@ -587,7 +589,7 @@ func Initialize(r Roots, h Held, g Genesis) (err error) {
 	if _, e = w.history.ReadAt(retained, 0); e != nil || !bytes.Equal(retained, b.data.Bytes()) {
 		return errors.New("unrecognized genesis suffix")
 	}
-	if e = w.history.Sync(); e != nil {
+	if e = sysport.FullSync(w.history); e != nil {
 		return e
 	}
 	a := Anchor{gs.SHA256, st, is, r.RepositorySHA256, schema("anchor"), 0}

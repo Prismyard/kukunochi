@@ -51,7 +51,7 @@ func runPublicBoughLand(ctx context.Context, p publicBoughArgs, cfg settings.Con
 		if candidate == "" {
 			candidate = "@-"
 		}
-		result, err = engine.Land(ctx, kukuland.Request{Name: p.name, Candidate: candidate, Expected: p.expected}, streams)
+		result, err = engine.Land(ctx, kukuland.Request{Name: p.name, Candidate: candidate, Expected: p.expected, Actor: p.actor, ReviewApproval: p.reviewApproval}, streams)
 	}
 	err = errors.Join(err, ctx.Err(), observation.Close())
 	return writePublicBoughLandResult(p, result, streams.Stdout, err)

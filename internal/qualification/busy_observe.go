@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 const (
@@ -31,7 +32,7 @@ func stableBusyDir(a, b os.FileInfo) bool {
 	}
 	x, xok := a.Sys().(*syscall.Stat_t)
 	y, yok := b.Sys().(*syscall.Stat_t)
-	return xok && yok && x.Uid == uint32(os.Geteuid()) && x.Uid == y.Uid && x.Gid == y.Gid && x.Mtim == y.Mtim && x.Ctim == y.Ctim
+	return xok && yok && x.Uid == uint32(os.Geteuid()) && x.Uid == y.Uid && x.Gid == y.Gid && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
 
 func busyPin(ctx context.Context, root *os.Root, limit int64) (*busyDirectory, error) {

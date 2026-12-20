@@ -21,6 +21,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/gitobject"
 	"github.com/prismyard/kukunochi/internal/readwork"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 const PortableSchema = "kukucheck.portable-tree.v1"
@@ -541,7 +542,7 @@ func portableDirectoryMode(r *os.Root, name string, mode os.FileMode) error {
 func portableSameFile(a, b os.FileInfo) bool {
 	x, ok := a.Sys().(*syscall.Stat_t)
 	y, ok2 := b.Sys().(*syscall.Stat_t)
-	return ok && ok2 && x.Dev == y.Dev && x.Ino == y.Ino && x.Mode == y.Mode && x.Size == y.Size && x.Mtim == y.Mtim && x.Ctim == y.Ctim
+	return ok && ok2 && x.Dev == y.Dev && x.Ino == y.Ino && x.Mode == y.Mode && x.Size == y.Size && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
 
 func (t *PortableTree) Verify(ctx context.Context, directory string) error {

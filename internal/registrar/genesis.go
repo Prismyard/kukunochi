@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type checkoutPart struct {
@@ -80,7 +81,7 @@ func checkoutState(repository string) (checkoutFrame, error) {
 		if !ok {
 			return result, errors.New("default checkout file identity unavailable")
 		}
-		result.Parts = append(result.Parts, checkoutPart{entry.Name(), before.Mode(), before.Size(), uint64(fileStat.Dev), fileStat.Ino, fileStat.Mtim, fileStat.Ctim, hex.EncodeToString(h.Sum(nil))})
+		result.Parts = append(result.Parts, checkoutPart{entry.Name(), before.Mode(), before.Size(), uint64(fileStat.Dev), fileStat.Ino, sysport.Mtim(fileStat), sysport.Ctim(fileStat), hex.EncodeToString(h.Sum(nil))})
 	}
 
 	sortCheckout(result.Parts)

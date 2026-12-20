@@ -22,7 +22,7 @@ const usage = `Usage:
   kuku init [--repo DIR] [--home DIR] [--jj FILE] [--check COMMAND | --check-tool FILE [--check-arg ARG ...]] [--green-reuse | --no-green-reuse] [--jj-guards | --no-jj-guards] [--direct-mode routed|shim] [--isolation off|env|unshare|bwrap] [--git FILE] [--json]
   kuku check [--git-dir DIR] [--commit COMMIT] [--base BASE] [--profile FILE@SHA256] [--compare-check TREE@SHA256] [--policy FILE@SHA256] [--isolation off|env|unshare|bwrap] [--json]
   kuku check --bough NAME [--commit COMMIT] [--base TIP] [--profile PROFILE] [--json]
-  kuku land [COMMIT_OR_JJ_NAME] --bough NAME --expected FULL_BOUGH_HEAD [--profile PROFILE] [--json]
+  kuku land [COMMIT_OR_JJ_NAME] --bough NAME --expected FULL_BOUGH_HEAD [--actor NAME] [--review-approval REF] [--profile PROFILE] [--json]
   kuku bough wall new NAME --scope PATH [--scope PATH ...] --check CHECK_SET [--check CHECK_SET ...] --output FILE [--profile PROFILE] [--json]
   kuku bough create NAME --wall WALL [--scope PATH ...] [--expected-main MAIN_TIP] [--profile PROFILE] [--json]
   kuku bough list [--profile PROFILE] [--json]
@@ -30,7 +30,7 @@ const usage = `Usage:
   kuku bough fold NAME [--expected BOUGH_TIP] [--expected-main MAIN_TIP] [--profile PROFILE] [--json]
   kuku bough retire NAME --expected BOUGH_TIP [--cascade FORMATION_SHA256] [--profile PROFILE] [--json]
   kuku bough recover NAME --record RECORD [--profile PROFILE] [--json]
-  kuku land [COMMIT_OR_JJ_NAME] [--expected BASE_OR_JJ_NAME] [--profile FILE@SHA256] [--actor NAME] [--check EXTRA ...] [--compare-check TREE@SHA256] [--json]
+  kuku land [COMMIT_OR_JJ_NAME] [--expected BASE_OR_JJ_NAME] [--profile FILE@SHA256] [--actor NAME] [--review-approval REF] [--check EXTRA ...] [--compare-check TREE@SHA256] [--json]
   kuku qualify [--profile FILE@SHA256] [--expected TIP_OR_JJ_NAME] [--actor NAME] [--check EXTRA ...] [--json]
   kuku config export
   kuku config import FILE

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 const maxObject = 512 << 20
@@ -164,7 +166,7 @@ func physicalIndexIdentity(info os.FileInfo) (indexIdentity, error) {
 	if !ok {
 		return indexIdentity{}, errors.New("pack index physical identity unavailable")
 	}
-	return indexIdentity{uint64(stat.Dev), stat.Ino, stat.Size, stat.Mtim, stat.Ctim}, nil
+	return indexIdentity{uint64(stat.Dev), stat.Ino, stat.Size, sysport.Mtim(stat), sysport.Ctim(stat)}, nil
 }
 
 func (s *Store) loadIndex(name string) (packIndex, error) {
@@ -343,7 +345,7 @@ func (s *Store) Close() error {
 func sameFile(a, b os.FileInfo) bool {
 	x, ok := a.Sys().(*syscall.Stat_t)
 	y, ok2 := b.Sys().(*syscall.Stat_t)
-	return ok && ok2 && x.Dev == y.Dev && x.Ino == y.Ino && x.Mode == y.Mode && x.Size == y.Size && x.Mtim == y.Mtim && x.Ctim == y.Ctim
+	return ok && ok2 && x.Dev == y.Dev && x.Ino == y.Ino && x.Mode == y.Mode && x.Size == y.Size && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
 
 func (s *Store) openFile(name string) (*os.File, os.FileInfo, error) {

@@ -491,7 +491,7 @@ func (kingfisherAdapter) Scan(ctx context.Context, targetDir string, cfg Scanner
 	if err != nil {
 		return nil, bin, sha, err
 	}
-	args := []string{"scan", targetDir, "--format", "json", "--quiet"}
+	args := []string{"scan", targetDir, "--format", "json", "--quiet", "--no-update-check"}
 	if !opts.APIVerify {
 		args = append(args, "--no-validate")
 	}
@@ -500,11 +500,18 @@ func (kingfisherAdapter) Scan(ctx context.Context, targetDir string, cfg Scanner
 	if err != nil {
 		return nil, bin, sha, err
 	}
-	if rc != 0 && rc != 1 && rc != 200 && len(bytes.TrimSpace(stdout)) == 0 {
+
+	if rc != 0 && rc != 200 && rc != 205 {
 		return nil, bin, sha, formatScannerExitError(ScannerKingfisher, rc, stderr)
 	}
-	findings, err := parseGenericJSONFindings(ScannerKingfisher, stdout, opts.FingerprintKey)
-	return findings, bin, sha, err
+	findings, err := parseKingfisherFindings(stdout, opts.FingerprintKey)
+	if err == nil && (len(findings) != 0) != (rc != 0) {
+		err = fmt.Errorf("%s exit code %d disagrees with %d reported findings", ScannerKingfisher, rc, len(findings))
+	}
+	if err != nil {
+		return nil, bin, sha, err
+	}
+	return findings, bin, sha, nil
 }
 
 type betterleaksAdapter struct{}
@@ -560,7 +567,7 @@ func (titusAdapter) Scan(ctx context.Context, targetDir string, cfg ScannerConfi
 	}
 	defer os.RemoveAll(tmpDir)
 
-	args := []string{"scan", targetDir, "--format", "json"}
+	args := []string{"scan", targetDir, "--format", "json", "--output", ":memory:"}
 	if cfg.TemplatePath != "" {
 		args = append(args, "--rules", cfg.TemplatePath)
 	} else if len(cfg.CustomTerms) > 0 {
@@ -579,25 +586,27 @@ func (titusAdapter) Scan(ctx context.Context, targetDir string, cfg ScannerConfi
 	if err != nil {
 		return nil, bin, sha, err
 	}
-	if rc != 0 && rc != 1 && len(bytes.TrimSpace(stdout)) == 0 {
+	if rc != 0 {
 		return nil, bin, sha, formatScannerExitError(ScannerTitus, rc, stderr)
 	}
-	findings, err := parseGenericJSONFindings(ScannerTitus, stdout, opts.FingerprintKey)
+	findings, err := parseTitusFindings(stdout, opts.FingerprintKey)
 	return findings, bin, sha, err
 }
 
 func buildTitusWordTemplate(terms []string) ([]byte, error) {
 	type rule struct {
-		ID      string `json:"id"`
-		Name    string `json:"name"`
-		Pattern string `json:"pattern"`
+		ID        string  `json:"id"`
+		Name      string  `json:"name"`
+		Pattern   string  `json:"pattern"`
+		BaseScore float64 `json:"base_score"`
 	}
 	rules := make([]rule, 0, len(terms))
 	for i, t := range terms {
 		rules = append(rules, rule{
-			ID:      fmt.Sprintf("custom-term-%03d", i+1),
-			Name:    "Custom release filter term",
-			Pattern: "(?i)" + regexp.QuoteMeta(strings.TrimSpace(t)),
+			ID:        fmt.Sprintf("custom-term-%03d", i+1),
+			Name:      "Custom release filter term",
+			Pattern:   "(?i)(" + regexp.QuoteMeta(strings.TrimSpace(t)) + ")",
+			BaseScore: 1,
 		})
 	}
 	return json.MarshalIndent(map[string]any{"rules": rules}, "", "  ")
@@ -856,103 +865,83 @@ func parseLeaksArray(scannerName string, raw []byte, key []byte) ([]Finding, err
 	return out, nil
 }
 
-func parseGenericJSONFindings(scannerName string, raw []byte, key []byte) ([]Finding, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil, nil
+func parseKingfisherFindings(raw, key []byte) ([]Finding, error) {
+	var report struct {
+		Findings *[]struct {
+			Rule struct {
+				ID string `json:"id"`
+			} `json:"rule"`
+			Finding struct {
+				Path       string `json:"path"`
+				Line       int    `json:"line"`
+				Snippet    string `json:"snippet"`
+				Validation struct {
+					Outcome string `json:"outcome"`
+				} `json:"validation"`
+			} `json:"finding"`
+		} `json:"findings"`
 	}
-	type entry struct {
-		RuleID      string `json:"rule_id"`
-		Rule        string `json:"rule"`
-		File        string `json:"file"`
-		Path        string `json:"path"`
-		Line        int    `json:"line"`
-		Secret      string `json:"secret"`
-		Match       string `json:"match"`
-		Verified    bool   `json:"verified"`
-		Description string `json:"description"`
-	}
-	convert := func(e entry) (Finding, error) {
-		rid := e.RuleID
-		if rid == "" {
-			rid = e.Rule
-		}
-		file := e.File
-		if file == "" {
-			file = e.Path
-		}
-		secret := e.Secret
-		if secret == "" {
-			secret = e.Match
-		}
-		redacted, lengthClass, fp, err := RedactSecret(key, secret)
-		if err != nil {
-			return Finding{}, err
-		}
-		return Finding{
-			Scanner:           scannerName,
-			RuleID:            rid,
-			Severity:          severityForVerified(e.Verified),
-			File:              file,
-			Line:              e.Line,
-			LengthClass:       lengthClass,
-			SnippetRedacted:   redacted,
-			SecretFingerprint: fp,
-			Verified:          e.Verified,
-			Description:       e.Description,
-		}, nil
-	}
-	if trimmed[0] == '[' {
-		var list []entry
-		if err := json.Unmarshal(trimmed, &list); err != nil {
-			return nil, fmt.Errorf("parse %s JSON array failed (%d bytes)", scannerName, len(trimmed))
-		}
-		out := make([]Finding, 0, len(list))
-		for _, e := range list {
-			f, err := convert(e)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, f)
-		}
-		return out, nil
-	}
-
-	var wrapper struct {
-		Findings []entry `json:"findings"`
-	}
-	if json.Unmarshal(trimmed, &wrapper) == nil && wrapper.Findings != nil {
-		out := make([]Finding, 0, len(wrapper.Findings))
-		for _, e := range wrapper.Findings {
-			f, err := convert(e)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, f)
-		}
-		return out, nil
+	if json.Unmarshal(raw, &report) != nil || report.Findings == nil {
+		return nil, fmt.Errorf("%s report is not in a known format (%d bytes)", ScannerKingfisher, len(raw))
 	}
 	var out []Finding
-	sc := bufio.NewScanner(bytes.NewReader(trimmed))
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 || line[0] != '{' {
-			continue
-		}
-		var e entry
-		if err := json.Unmarshal(line, &e); err != nil {
-			return nil, fmt.Errorf("parse %s NDJSON finding failed (%d bytes)", scannerName, len(line))
-		}
-		if e.RuleID == "" && e.Rule == "" && e.Secret == "" && e.Match == "" {
-			continue
-		}
-		f, err := convert(e)
+	for _, row := range *report.Findings {
+		f, err := externalFinding(ScannerKingfisher, row.Rule.ID, row.Finding.Path, row.Finding.Line, row.Finding.Snippet, key)
 		if err != nil {
 			return nil, err
 		}
+		f.Verified = row.Finding.Validation.Outcome == "verified_active"
+		f.Severity = severityForVerified(f.Verified)
 		out = append(out, f)
 	}
-	return out, sc.Err()
+	return out, nil
+}
+
+func parseTitusFindings(raw, key []byte) ([]Finding, error) {
+	var matches []struct {
+		RuleID   string `json:"RuleID"`
+		RuleName string `json:"RuleName"`
+		Snippet  struct {
+			Matching []byte `json:"Matching"`
+		} `json:"Snippet"`
+		Locations []struct {
+			Path  string `json:"path"`
+			Range struct {
+				Start struct {
+					Line int `json:"line"`
+				} `json:"start"`
+			} `json:"range"`
+		} `json:"locations"`
+	}
+	if json.Unmarshal(raw, &matches) != nil {
+		return nil, fmt.Errorf("%s report is not in a known format (%d bytes)", ScannerTitus, len(raw))
+	}
+	var out []Finding
+	for _, match := range matches {
+		if len(match.Locations) == 0 {
+			return nil, fmt.Errorf("%s reported a finding without a file", ScannerTitus)
+		}
+		for _, at := range match.Locations {
+			f, err := externalFinding(ScannerTitus, match.RuleID, at.Path, at.Range.Start.Line, string(match.Snippet.Matching), key)
+			if err != nil {
+				return nil, err
+			}
+			f.Description = match.RuleName
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+func externalFinding(scanner, rule, file string, line int, secret string, key []byte) (Finding, error) {
+	if rule == "" || file == "" || secret == "" {
+		return Finding{}, fmt.Errorf("%s reported a finding without its rule, file or match", scanner)
+	}
+	redacted, lengthClass, fp, err := RedactSecret(key, secret)
+	if err != nil {
+		return Finding{}, err
+	}
+	return Finding{Scanner: scanner, RuleID: rule, Severity: severityForVerified(false), File: file, Line: line,
+		LengthClass: lengthClass, SnippetRedacted: redacted, SecretFingerprint: fp}, nil
 }
 

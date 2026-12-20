@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/prismyard/kukunochi/internal/generationlock"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 var (
@@ -53,7 +54,7 @@ func identityOf(info os.FileInfo) (storeIdentity, bool) {
 	if !ok {
 		return storeIdentity{}, false
 	}
-	return storeIdentity{uint64(stat.Dev), stat.Ino, stat.Mode, uint64(stat.Nlink), stat.Uid}, true
+	return storeIdentity{uint64(stat.Dev), stat.Ino, uint32(stat.Mode), sysport.IdentityNlink(info.IsDir(), uint64(stat.Nlink)), stat.Uid}, true
 }
 
 type Store struct {
@@ -630,11 +631,11 @@ func physicalStoreDirectory(path string, create bool) (os.FileInfo, error) {
 	}
 	components := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	for index, component := range components {
-		next, openErr := syscall.Openat(fd, component, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		next, openErr := sysport.Openat(fd, component, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		if create && index == len(components)-1 && errors.Is(openErr, syscall.ENOENT) {
-			makeErr := syscall.Mkdirat(fd, component, 0o700)
+			makeErr := sysport.Mkdirat(fd, component, 0o700)
 			if makeErr == nil || errors.Is(makeErr, syscall.EEXIST) {
-				next, openErr = syscall.Openat(fd, component, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+				next, openErr = sysport.Openat(fd, component, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 			} else {
 				openErr = makeErr
 			}

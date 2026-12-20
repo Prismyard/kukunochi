@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type PublicationError struct {
@@ -276,9 +278,9 @@ func physical(path string, create bool) (*os.Root, os.FileInfo, error) {
 	}
 	parts := strings.Split(path[1:], "/")
 	for i, p := range parts {
-		next, err := syscall.Openat(fd, p, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		next, err := sysport.Openat(fd, p, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		if create && i == len(parts)-1 && errors.Is(err, syscall.ENOENT) {
-			if me := syscall.Mkdirat(fd, p, 0700); me == nil {
+			if me := sysport.Mkdirat(fd, p, 0700); me == nil {
 				if se := syscall.Fsync(fd); se != nil {
 					syscall.Close(fd)
 					return nil, nil, se
@@ -287,7 +289,7 @@ func physical(path string, create bool) (*os.Root, os.FileInfo, error) {
 				syscall.Close(fd)
 				return nil, nil, me
 			}
-			next, err = syscall.Openat(fd, p, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+			next, err = sysport.Openat(fd, p, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 		}
 		syscall.Close(fd)
 		if err != nil {
@@ -437,7 +439,7 @@ func openWriterWithChildren(path string, children, forbidden []string, classify 
 	newStat, newOK := opened.Sys().(*syscall.Stat_t)
 	if !oldOK || !newOK || !os.SameFile(s.identity, opened) || s.identity.Mode() != opened.Mode() ||
 		oldStat.Uid != newStat.Uid || oldStat.Gid != newStat.Gid ||
-		uint64(newStat.Nlink) < uint64(oldStat.Nlink) || uint64(newStat.Nlink)-uint64(oldStat.Nlink) != created {
+		!sysport.DirLinksGrewBy(uint64(oldStat.Nlink), uint64(newStat.Nlink), uint64(created)) {
 		return fail(ErrRootIdentityChanged)
 	}
 	s.identity = opened
@@ -547,7 +549,7 @@ func sameOwnerMode(a, b os.FileInfo) bool {
 	}
 	x, xok := a.Sys().(*syscall.Stat_t)
 	y, yok := b.Sys().(*syscall.Stat_t)
-	return xok && yok && x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink
+	return xok && yok && x.Uid == y.Uid && x.Gid == y.Gid && sysport.SameLinks(a.IsDir(), uint64(x.Nlink), uint64(y.Nlink))
 }
 func stableRecord(a, b os.FileInfo) bool {
 	if !sameOwnerMode(a, b) || a.Size() != b.Size() {
@@ -555,7 +557,7 @@ func stableRecord(a, b os.FileInfo) bool {
 	}
 	x := a.Sys().(*syscall.Stat_t)
 	y := b.Sys().(*syscall.Stat_t)
-	return x.Mtim == y.Mtim && x.Ctim == y.Ctim
+	return sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
 func (s *Store) Publish(name string, data []byte) error {
 	return s.publishMode(name, data, 0444)
@@ -722,8 +724,8 @@ func DigestExecutable(path, name string, max int64) (string, error) {
 			ino:   st.Ino,
 			mode:  before.Mode(),
 			size:  before.Size(),
-			mtim:  st.Mtim,
-			ctim:  st.Ctim,
+			mtim:  sysport.Mtim(st),
+			ctim:  sysport.Ctim(st),
 			uid:   st.Uid,
 			nlink: uint64(st.Nlink),
 		}

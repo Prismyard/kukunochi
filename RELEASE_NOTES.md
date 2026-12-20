@@ -1,6 +1,37 @@
-# Kukunochi 0.3.0
+# Kukunochi 0.3.1
 
-## Changes since 0.2.0
+## Changes since 0.3.0
+
+- Kukunochi runs on macOS. The release carries `kuku-darwin-arm64` and
+  `kuku-darwin-amd64` beside the Linux binaries. The end-to-end run passes on
+  an Apple M4 with macOS 26.7, for both builds (`amd64` under translation). No
+  Intel Mac has run it. See
+  [Kukunochi on macOS](README.md#kukunochi-on-macos) for what has not been
+  tried there and which guarantees are weaker.
+- The source tree carries its first dependency, golang.org/x/sys v0.44.0
+  (BSD-3-Clause), in `vendor/`. Only macOS builds compile it. Its license and
+  patent files ship beside the binaries.
+- Fixed: `kuku scan` could not read Kingfisher's report and counted it as
+  clean. It also lost the rule and file of Titus findings, and repeated
+  findings from an earlier Titus scan. If you scanned with either through
+  kuku 0.2.0 or 0.3.0, scan again. A report kuku cannot read now stops the
+  scan. Checked with Betterleaks 1.10.1, Kingfisher 2.20.0 and Titus 1.3.1.
+- Builds use `-mod=vendor` and still need no network.
+- After a landing, `kuku land` and `kuku rollback` print the receipt as
+  FILE@SHA256.
+- Optional human-review landing gate (`review.required_for` in
+  `.kuku/policy.json`, off by default for agents) is enforced on `kuku land`
+  and `kuku land --bough`; pass `--review-approval <ref>` when required (the
+  approval text is recorded and not verified).
+- The install commands in the [README](README.md#install) work on both
+  systems.
+
+The release files, `SHA256SUMS` and `SHA256SUMS.sig.json` (Ed25519, the same
+publisher key `fe0b369d651dd064`) are attached to the `v0.3.1` release.
+
+## Kukunochi 0.3.0 Release Notes
+
+### Changes since 0.2.0
 
 - Local landing requires the committed check list. Keep additional checks
   local and configure all checks required by the project.

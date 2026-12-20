@@ -128,7 +128,7 @@ func observePublicBoughDisposition(ctx context.Context, cfg settings.Configurati
 		return fail("CONFIGURATION", "BINDING", e)
 	}
 
-	if services.platform != "linux" {
+	if services.platform != "linux" && services.platform != "darwin" {
 		_, packErr := os.Lstat(filepath.Join(d.Roots.Boughs, "public-v1"))
 		if publicMetadataPresent(d.Roots) || !errors.Is(packErr, os.ErrNotExist) {
 			return fail("PLATFORM_UNAVAILABLE", "PLATFORM_UNAVAILABLE", boughpublic.ErrPublicBoughsUnavailable)

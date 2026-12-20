@@ -16,6 +16,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/procview"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 const processOPath = 0x200000
@@ -40,7 +41,7 @@ func processObjectID(info os.FileInfo) (processObjectKey, error) {
 	if !ok || s.Ino == 0 {
 		return processObjectKey{}, errors.New("object identity unavailable")
 	}
-	return processObjectKey{uint64(s.Dev), s.Ino, s.Mode & syscall.S_IFMT}, nil
+	return processObjectKey{uint64(s.Dev), s.Ino, uint32(s.Mode) & syscall.S_IFMT}, nil
 }
 
 type processFDInfo struct {
@@ -183,7 +184,7 @@ func captureProcessObjectCensus(ctx context.Context, target string, limit int) (
 			out.Objects[key] = path
 		}
 		s := info.Sys().(*syscall.Stat_t)
-		fmt.Fprintf(hash, "%d:%s:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d\n", len(path), path, key.Dev, key.Ino, s.Mode, s.Uid, s.Gid, s.Nlink, s.Size, s.Mtim.Sec, s.Mtim.Nsec, s.Ctim.Sec, s.Ctim.Nsec)
+		fmt.Fprintf(hash, "%d:%s:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d\n", len(path), path, key.Dev, key.Ino, s.Mode, s.Uid, s.Gid, s.Nlink, s.Size, sysport.Mtim(s).Sec, sysport.Mtim(s).Nsec, sysport.Ctim(s).Sec, sysport.Ctim(s).Nsec)
 		return nil
 	}
 	var walk func(*os.File, string, int) error
@@ -207,14 +208,14 @@ func captureProcessObjectCensus(ctx context.Context, target string, limit int) (
 			if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00\n\r") {
 				return errors.New("object census malformed name")
 			}
-			fd, err := syscall.Openat(int(dir.Fd()), name, processOPath|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+			fd, err := sysport.Openat(int(dir.Fd()), name, processOPath|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 			if err != nil {
 				return err
 			}
 			object := os.NewFile(uintptr(fd), filepath.Join(path, name))
 			info, statErr := object.Stat()
 			if statErr == nil && info.IsDir() {
-				childFD, openErr := syscall.Openat(int(dir.Fd()), name, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+				childFD, openErr := sysport.Openat(int(dir.Fd()), name, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 				if openErr != nil {
 					object.Close()
 					return openErr
@@ -522,7 +523,7 @@ func (v *processTaskSnapshot) Reference(leaf, descriptor string) (processReferen
 		return reference, err
 	}
 
-	fd, err := syscall.Openat(int(v.Directory.Fd()), leaf, processOPath|syscall.O_CLOEXEC, 0)
+	fd, err := sysport.Openat(int(v.Directory.Fd()), leaf, processOPath|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return reference, err
 	}
@@ -551,7 +552,7 @@ func (v *processTaskSnapshot) Reference(leaf, descriptor string) (processReferen
 		}
 		flags = before.Flags
 	}
-	againFD, err := syscall.Openat(int(v.Directory.Fd()), leaf, processOPath|syscall.O_CLOEXEC, 0)
+	againFD, err := sysport.Openat(int(v.Directory.Fd()), leaf, processOPath|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return reference, err
 	}
@@ -654,7 +655,7 @@ func (v *processTaskSnapshot) MountLeases(ctx context.Context, index processObje
 			continue
 		}
 		leaf := filepath.Join("root", strings.TrimPrefix(mount.Point, "/"))
-		fd, err := syscall.Openat(int(v.Directory.Fd()), leaf, processOPath|syscall.O_CLOEXEC, 0)
+		fd, err := sysport.Openat(int(v.Directory.Fd()), leaf, processOPath|syscall.O_CLOEXEC, 0)
 		if err != nil {
 			faults = append(faults, errors.New("mount root object unavailable"))
 			continue
@@ -668,7 +669,7 @@ func (v *processTaskSnapshot) MountLeases(ctx context.Context, index processObje
 			faults = append(faults, errors.New("exact visible mount root unavailable"))
 			continue
 		}
-		againFD, err := syscall.Openat(int(v.Directory.Fd()), leaf, processOPath|syscall.O_CLOEXEC, 0)
+		againFD, err := sysport.Openat(int(v.Directory.Fd()), leaf, processOPath|syscall.O_CLOEXEC, 0)
 		if err != nil {
 			file.Close()
 			faults = append(faults, errors.New("mount root changed"))

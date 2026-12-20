@@ -16,6 +16,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/jj"
 	"github.com/prismyard/kukunochi/internal/receipt"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 type StandaloneProfile struct {
@@ -113,7 +114,7 @@ func fileIdentity(info os.FileInfo) (FileIdentity, error) {
 	if !ok {
 		return FileIdentity{}, errors.New("physical identity unavailable")
 	}
-	return FileIdentity{Device: uint64(st.Dev), Inode: st.Ino, Mode: st.Mode, UID: st.Uid, GID: st.Gid, Links: uint64(st.Nlink), Size: st.Size, MTimeNS: st.Mtim.Sec*1e9 + st.Mtim.Nsec, CTimeNS: st.Ctim.Sec*1e9 + st.Ctim.Nsec}, nil
+	return FileIdentity{Device: uint64(st.Dev), Inode: st.Ino, Mode: uint32(st.Mode), UID: st.Uid, GID: st.Gid, Links: uint64(st.Nlink), Size: st.Size, MTimeNS: sysport.Mtim(st).Sec*1e9 + sysport.Mtim(st).Nsec, CTimeNS: sysport.Ctim(st).Sec*1e9 + sysport.Ctim(st).Nsec}, nil
 }
 func (b *Standalone) retain(path string) (*os.Root, FileIdentity, error) {
 	root, info, err := state.OpenReadRoot(path)

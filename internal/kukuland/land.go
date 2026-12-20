@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/prismyard/kukunochi/internal/boughpublic"
 	"github.com/prismyard/kukunochi/internal/kukulocal"
@@ -21,8 +22,9 @@ import (
 
 var ErrLandHeld = errors.New("PUBLIC_BOUGH_LAND_HELD")
 var ErrLandCurrentOnly = errors.New("CURRENT_ONLY_RECOVERY_HOLD: original land is no longer current")
+var ErrHumanReviewRequired = errors.New("HUMAN_REVIEW_REQUIRED")
 
-type Request struct{ Name, Candidate, Expected string }
+type Request struct{ Name, Candidate, Expected, Actor, ReviewApproval string }
 type Result struct {
 	Schema  string                 `json:"schema"`
 	State   string                 `json:"state"`
@@ -151,6 +153,17 @@ func (e *Engine) Land(ctx context.Context, request Request, streams guardruntime
 		return result, err
 	}
 	result = e.result(request.Name)
+	actor := request.Actor
+	if actor == "" {
+		actor = "local"
+	}
+	if request.ReviewApproval != "" && !kukulocal.ValidReviewApproval(request.ReviewApproval) {
+		return result, fmt.Errorf("%w: invalid --review-approval value\nfix: supply a bounded printable --review-approval <reviewer>:<ref> without control characters", ErrHumanReviewRequired)
+	}
+	reviewClasses := []string{request.Name, e.configuration.View().Lines().Primary}
+	if rule, required := e.configuration.View().Review.Match(actor, reviewClasses); required && strings.TrimSpace(request.ReviewApproval) == "" {
+		return result, fmt.Errorf("%w: human review is required by review.required_for rule %q\nfix: obtain human approval and pass --review-approval <reviewer>:<ref> (recorded, not verified; or remove %q from review.required_for)", ErrHumanReviewRequired, rule, rule)
+	}
 	if !state.Hex(request.Expected, 40) {
 		return result, errors.New("land requires an exact expected Bough head")
 	}
@@ -188,6 +201,12 @@ func (e *Engine) Land(ctx context.Context, request Request, streams guardruntime
 	capture, err := e.observation.CaptureLand(ctx, snapshot, row, candidate, request.Expected)
 	if err != nil {
 		return result, err
+	}
+	if err := kukulocal.CheckCommittedReview(ctx, filepath.Join(e.configuration.View().Roots.Repository, ".git"), row.Event.Head, capture.Candidate(), actor, reviewClasses, request.ReviewApproval); err != nil {
+		return result, fmt.Errorf("%w: %s", ErrHumanReviewRequired, err.Error())
+	}
+	if request.ReviewApproval != "" && streams.Stderr != nil {
+		_, _ = fmt.Fprintf(streams.Stderr, "kuku: review_approval=%q (recorded, not verified)\n", request.ReviewApproval)
 	}
 	run, qualification, err := e.checks(ctx, capture, streams)
 	if err != nil {

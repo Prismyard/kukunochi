@@ -12,6 +12,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/settings"
 	"github.com/prismyard/kukunochi/internal/state"
+	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
 const maxProjectRepositoryPath = 64 << 10
@@ -95,6 +96,6 @@ func stableProjectRepositoryPointer(before, after os.FileInfo) bool {
 	}
 	x, xok := before.Sys().(*syscall.Stat_t)
 	y, yok := after.Sys().(*syscall.Stat_t)
-	return xok && yok && x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && x.Mtim == y.Mtim && x.Ctim == y.Ctim
+	return xok && yok && x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
 

@@ -53,8 +53,61 @@ type Policy struct {
 	Checks        map[string]Check      `json:"checks"`
 	Limits        Limits                `json:"limits,omitempty"`
 	Isolation     *CheckIsolationPolicy `json:"isolation,omitempty"`
+	Review        *ReviewPolicy         `json:"review,omitempty"`
 	raw           []byte
 	digest        string
+}
+
+type ReviewPolicy struct {
+	RequiredFor []string `json:"required_for,omitempty"`
+}
+
+func (r *ReviewPolicy) Clone() *ReviewPolicy {
+	if r == nil {
+		return nil
+	}
+	out := &ReviewPolicy{}
+	if len(r.RequiredFor) > 0 {
+		out.RequiredFor = append([]string(nil), r.RequiredFor...)
+	}
+	return out
+}
+
+func (r *ReviewPolicy) Validate() error {
+	if r == nil {
+		return nil
+	}
+	if len(r.RequiredFor) > 32 {
+		return errors.New("review.required_for exceeds limit")
+	}
+	seen := make(map[string]bool, len(r.RequiredFor))
+	for _, rule := range r.RequiredFor {
+		if len(rule) == 0 || len(rule) > 128 || strings.ContainsAny(rule, " \t\r\n\x00") || seen[rule] {
+			return errors.New("review.required_for entries must be unique non-empty tokens without whitespace or control characters")
+		}
+		seen[rule] = true
+	}
+	return nil
+}
+
+func (r *ReviewPolicy) Match(actor string, classes []string) (string, bool) {
+	if r == nil || len(r.RequiredFor) == 0 {
+		return "", false
+	}
+	for _, rule := range r.RequiredFor {
+		if rule == "*" {
+			return rule, true
+		}
+		if actor != "" && rule == actor {
+			return rule, true
+		}
+		for _, class := range classes {
+			if class != "" && rule == class {
+				return rule, true
+			}
+		}
+	}
+	return "", false
 }
 
 type Line struct {
@@ -104,6 +157,7 @@ type wirePolicy struct {
 	Checks        map[string]wireCheck  `json:"checks"`
 	Limits        wireLimits            `json:"limits,omitempty"`
 	Isolation     *CheckIsolationPolicy `json:"isolation,omitempty"`
+	Review        *ReviewPolicy         `json:"review,omitempty"`
 }
 
 type wireCheck struct {
@@ -184,7 +238,12 @@ func Decode(raw []byte) (Policy, error) {
 			return p, invalid(err.Error())
 		}
 	}
-	p = Policy{Schema: wire.Schema, Kuku: wire.Kuku, Line: wire.Line, CheckProfiles: wire.CheckProfiles, Checks: make(map[string]Check, len(wire.Checks)), Limits: limits, Isolation: wire.Isolation.Clone()}
+	if wire.Review != nil {
+		if err := wire.Review.Validate(); err != nil {
+			return p, invalid(err.Error())
+		}
+	}
+	p = Policy{Schema: wire.Schema, Kuku: wire.Kuku, Line: wire.Line, CheckProfiles: wire.CheckProfiles, Checks: make(map[string]Check, len(wire.Checks)), Limits: limits, Isolation: wire.Isolation.Clone(), Review: wire.Review.Clone()}
 	for _, id := range sortedKeys(wire.Checks) {
 		w := wire.Checks[id]
 		if len(w.Args) > MaxArgs {

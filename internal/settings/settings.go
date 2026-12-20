@@ -167,6 +167,62 @@ type DTO struct {
 
 	ConfigHome         string              `json:"config_home,omitempty"`
 	ConfigHomeIdentity *ConfigHomeIdentity `json:"config_home_identity,omitempty"`
+
+	Review *ReviewPolicy `json:"review,omitempty"`
+}
+
+type ReviewPolicy struct {
+	RequiredFor []string `json:"required_for,omitempty"`
+}
+
+const MaxReviewRules = 32
+
+func (p *ReviewPolicy) Clone() *ReviewPolicy {
+	if p == nil {
+		return nil
+	}
+	out := &ReviewPolicy{}
+	if len(p.RequiredFor) > 0 {
+		out.RequiredFor = append([]string(nil), p.RequiredFor...)
+	}
+	return out
+}
+
+func (p *ReviewPolicy) Validate() error {
+	if p == nil {
+		return nil
+	}
+	if len(p.RequiredFor) > MaxReviewRules {
+		return errors.New("review.required_for exceeds rule limit")
+	}
+	seen := make(map[string]bool, len(p.RequiredFor))
+	for _, rule := range p.RequiredFor {
+		if len(rule) == 0 || len(rule) > 128 || !utf8.ValidString(rule) || strings.ContainsAny(rule, " \t\r\n\x00") || seen[rule] {
+			return errors.New("review.required_for entries must be unique non-empty tokens without whitespace or control characters")
+		}
+		seen[rule] = true
+	}
+	return nil
+}
+
+func (p *ReviewPolicy) Match(actor string, classes []string) (string, bool) {
+	if p == nil || len(p.RequiredFor) == 0 {
+		return "", false
+	}
+	for _, rule := range p.RequiredFor {
+		if rule == "*" {
+			return rule, true
+		}
+		if actor != "" && rule == actor {
+			return rule, true
+		}
+		for _, class := range classes {
+			if class != "" && rule == class {
+				return rule, true
+			}
+		}
+	}
+	return "", false
 }
 
 const SameUIDProcObserver = "same-uid-proc-cwd-fd-v1"
@@ -240,6 +296,12 @@ func newConfiguration(d DTO, allowLegacyPath bool) (Configuration, error) {
 	}
 	if err := d.JJGuards.Validate(); err != nil {
 		return Configuration{}, err
+	}
+	if err := d.Review.Validate(); err != nil {
+		return Configuration{}, err
+	}
+	if d.Review != nil {
+		d.Review = d.Review.Clone()
 	}
 	if d.Schema != Schema && d.Schema != PortableSchema || d.Policy != "house" && d.Policy != "wild" {
 		return Configuration{}, errors.New("guard settings schema or policy")
