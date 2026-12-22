@@ -98,7 +98,7 @@ func inspectRow(row *ExplanationRow, ticket qualification.QueueEntry, p *plan.Pl
 		}
 		seen[head] = true
 	}
-	if v.Predecessor == nil && v.Expected.Trunk != v.Train.PhysicalBase {
+	if v.Predecessor == nil && v.PendingPredecessor == nil && v.Expected.Trunk != v.Train.PhysicalBase {
 		return errors.New("train has a different base without a predecessor")
 	}
 	selection, err := plan.RequiredChecks(p, v.Profile)

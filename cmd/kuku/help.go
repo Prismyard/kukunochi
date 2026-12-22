@@ -42,7 +42,7 @@ func requestedHelp(args []string) (string, bool) {
 		return commandHelp(route[0]), true
 	}
 	switch route[0] {
-	case "config", "next", "branch", "leaf", "bough", "stones", "shim":
+	case "config", "next", "branch", "workset", "leaf", "bough", "stones", "shim", "check-user", "receipt":
 	default:
 		return "", false
 	}
@@ -99,6 +99,10 @@ func exitHelp(command string) string {
 		meaning = "0 report written even on HOLD or RED, 1 invalid evidence or mismatch."
 	case "bough":
 		meaning = "0 completed, 1 refused or incomplete. Check retained state before retrying."
+	case "check-user":
+		meaning = "0 audit PASS or units rendered, 1 audit FAIL."
+	case "receipt":
+		meaning = "0 exported or verified, 1 export refusal or verification failed."
 	default:
 		meaning = "0 completed, 1 refused or failed."
 	}
@@ -136,7 +140,7 @@ func nextHelp(verb string) string {
 	return detail[verb] + "\nExit 0 means report written, even on HOLD or RED. No checks run and no refs move.\n"
 }
 
-var commands = []string{"init", "check", "land", "rollback", "qualify", "config", "doctor", "status", "version", "verify-release", "scan", "jj", "git", "shim", "branch", "leaf", "bough", "stones", "next"}
+var commands = []string{"init", "check", "check-user", "receipt", "land", "rollback", "qualify", "config", "doctor", "status", "version", "verify-release", "scan", "jj", "git", "shim", "workset", "branch", "leaf", "bough", "stones", "next"}
 
 func knownCommand(command string) bool {
 	for _, name := range commands {
@@ -161,11 +165,11 @@ func commandHelp(command string) string {
 	case "stones":
 		result.WriteString("\nStones defaults to off (exit 4). The private client config selects the SSH host, key, executable and actor. Submit sends committed Git objects; only the host checks and moves its protected line. After transport loss, query the same request ID and replay only the exact submission. BLOCKED is a transient line hold (exit 2), never a refusal. Local reconcile reads the authenticated account's fixed host config; --list names unresolved requests, and --abandon applies only at the durably expected tip. RECONCILED (exit 3) clears that request's hold without claiming a landing or repeating a move. UNCERTAIN (exit 4) preserves the hold. Receive accepts no config path and uses that same authenticated account home.\n")
 	case "check":
-		result.WriteString("\nIn a configured project, omitted inputs use its object store, @- as the\ncandidate and main as the base. Names are resolved once and pinned. Explicit\n--git-dir, --commit and --base values take precedence; explicit commit and base\nvalues must be full lowercase IDs. Without a configured project, supply all three.\nChecks run as you and do not move refs. Isolation defaults to off.\nUse --isolation env, unshare or bwrap to strengthen the policy.\n")
+		result.WriteString("\nIn a configured project, omitted inputs use its object store, @- as the\ncandidate and main as the base. Names are resolved once and pinned. Explicit\n--git-dir, --commit and --base values take precedence; explicit commit and base\nvalues must be full lowercase IDs. Without a configured project, supply all three.\nA committed .kuku/policy.json on the base always governs (and --policy is refused).\nWhen the base has no committed policy and --policy is omitted, an inferred project\nsetup or explicit --profile uses the consented local profile's check command\n(policy: local-profile). Explicit --git-dir, --commit and --base without --profile\nnever load local settings. Checks run as you and do not move refs. Isolation\ndefaults to off. Use --isolation env, unshare or bwrap to strengthen the policy.\n")
 		result.WriteString("For the separate wall policy see kuku help bough.\n")
 		result.WriteString("--profile uses the local repository's frozen PATH and tool pins.\n--compare-check TREE@SHA256 compares a previous CHECK_IDENTITY for the same\ntree. Differences are diagnostic only. The check runs again.\n")
 	case "init":
-		result.WriteString("\n--repo selects the project; --home selects kuku's private settings folder.\n--jj selects Jujutsu. --check gives the check command; --check-tool and\nrepeatable --check-arg give it as explicit arguments. --green-reuse allows\nreuse of exact green results; --no-green-reuse disables it. --jj-guards enables\nexplicitly routed guards; --no-jj-guards disables those optional rails.\n--git selects the Git executable used to verify physical protected refs.\nOnly the portable command, line and choices enter project kuku.toml; resolved\ntool paths, hashes, execution home and trust remain private to this machine.\n--json writes machine-readable output.\n")
+		result.WriteString("\n--repo selects the project; --home selects kuku's private settings folder.\n--jj selects Jujutsu. --check gives the check command; --check-tool and\nrepeatable --check-arg give it as explicit arguments. --green-reuse allows\nreuse of exact green results; --no-green-reuse disables it. --jj-guards enables\nexplicitly routed guards; --no-jj-guards disables those optional rails.\n--git selects the Git executable used to verify physical protected refs.\nOnly the portable command, line and choices enter project kuku.toml; resolved\ntool paths, hashes, execution home and trust remain private to this machine.\nBoth kuku check (when the base has no .kuku/policy.json) and kuku land use\nthe consented local profile created by kuku init.\n--check-user is not available in this release and is refused.\n--json writes machine-readable output.\n")
 	case "land", "rollback", "qualify":
 		result.WriteString("\n--profile selects an immutable FILE@SHA256 settings generation.\nWith a native local-byte-pin profile, land defaults to @- onto main and JJ names\nare resolved once, shown, and pinned. Signed profiles require full commit IDs\nand an explicit --profile for every command. Project kuku.toml supplies native\nsettings when --profile is omitted. --actor labels the operation. Repeat\n--check to add checks. --json preserves the full transaction report.\nChecks use the project's isolation policy. The default is off.\n")
 		if command == "land" {
@@ -188,8 +192,8 @@ func commandHelp(command string) string {
 		result.WriteString("\nProject inspection is read-only and requires --profile. No profile is selected implicitly.\n--json writes the observations as JSON. status prints a complete land command\nusing the protected tip and your finished commit at @-.\n")
 	case "version":
 		result.WriteString("\nInspect the running binary and compare its identity with an optional pinned BUILDINFO file. Use verify-release for publisher signatures.\n")
-	case "branch":
-		result.WriteString("\nCreate a branch with a purpose, collect exact commits and inspect it with show. Promotion needs a verified scope and exact expected tip. Reconcile uses the retained record digest.\n")
+	case "branch", "workset":
+		result.WriteString("\nCreate an exact-revision workset (alias: branch) with a purpose targeting trunk (default) or a public Bough (--destination bough/NAME or --bough NAME). List worksets with list, add commits with collect, remove or swap members with drop/replace, and retire with close (--force for unpromoted non-empty worksets). Compose supports --preview (a disposable composition that runs no checks, with zero persisted state and full commit cleanup). Promotion accepts --commit, --compose, or omits both to reuse an unchanged verified COMPOSED candidate; bough destinations promote strictly through public Bough custody (kukuland) and record the bough receipt. Omit --profile inside a trusted kuku init project for autodiscovery. JJ-friendly names (including '/') are mapped to collision-free storage keys while preserving legacy flat names. Reconcile uses the retained record digest.\n")
 	case "leaf":
 		result.WriteString("\nOpen a named workspace at a revision or attach it to a Bough. Inspect it before closing. Preserve any unfinished changes.\n")
 	case "jj", "git":
@@ -198,6 +202,10 @@ func commandHelp(command string) string {
 		result.WriteString("\nOffline verification of a packaged Kukunochi release directory.\nVerifies SHA256SUMS.sig.json with the trusted Ed25519 public key (64 lowercase\nhex characters or file path), checks every file listed in SHA256SUMS, and\ncross-checks BUILDINFO.json source_commit when present. Exit 0 if verified.\n")
 	case "scan":
 		result.WriteString("\nPre-publication secret and leak scanner gate using external adapters\n(kingfisher, betterleaks, titus, gitleaks, trufflehog) plus an optional\nopt-in built-in scanner (off by default). Run --detect to see installed\nscanners and install hints, or --init-config FILE to write a starter policy.\nHuman review defaults ON (exit 2). Keep the report digest for review. Turn it\noff with --human-review=false. Live API verification is opt-in (--api-verify).\n")
+	case "check-user":
+		result.WriteString("\nNot available in this release: no kuku command runs checks as a dedicated account yet,\nso every check_user setting is refused with CHECK_USER_UNAVAILABLE. audit and render-units\nonly help prepare such an account and change nothing.\naudit verifies account UID/GID separation, zero supplementary groups, nologin shell,\nprivate 0700 home, socket custody, and prints any per-check setuid exceptions.\nrender-units outputs deterministic systemd socket/service units (NoNewPrivileges=yes\nand empty CapabilityBoundingSet by default; a separate scoped setuid unit is rendered\nonly for explicitly named --setuid-check IDs) without writing to /etc or starting services.\n")
+	case "receipt":
+		result.WriteString("\nPortable path-scrubbed versioned receipts (kuku.portable-receipt.v1, unsigned content-addressed;\nno signature or SLSA build level is claimed in v1). export converts a local land, qualify,\nrollback, bough land, or bough fold receipt (and optional qualification report) into a path-free\nin-toto Statement v1 payload naming checks run and checks omitted. verify checks integrity,\npath hygiene, and caller expectations offline (candidate, tree, line, operation, platform,\npolicy digest, tool pins, terminal state, required/exact members, forbid-omitted) without the\nrepository or the rest of Kuku.\n\nWhere local receipt files live:\n  - Printed by kuku land, kuku rollback, kuku qualify and kuku workset promote as: Receipt: FILE@SHA256\n  - Stored under the project's local receipt directory (<receipt-root>/<tx>.terminal.json\n    alongside <tx>.intent.json; <receipt-root> is <kuku-home>/.local/state/kukunochi/<project-key>/receipts)\n  - Bough fold receipts: <receipt-root>/trunk-generation-native-<sha256>.terminal.json\n  - Bough land records: printed by kuku land --bough NAME as record=\"FILE@SHA256\" under\n    <base>/boughs/public-v1/requests/<intent_sha256>.json (verified against history and anchor)\n")
 	}
 	result.WriteString("\n" + exitHelp(command))
 	return result.String()

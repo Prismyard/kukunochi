@@ -36,6 +36,7 @@ type Config struct {
 	JJGuardProfile   *settings.JJGuards               `json:"jj_guard_profile,omitempty"`
 	DirectMode       string                           `json:"direct_mode,omitempty"`
 	Isolation        *kukupolicy.CheckIsolationPolicy `json:"isolation,omitempty"`
+	CheckUser        *kukupolicy.CheckUserPolicy      `json:"check_user,omitempty"`
 }
 
 func FromRequest(r kukusetup.Request) Config {
@@ -79,7 +80,14 @@ func FromRequest(r kukusetup.Request) Config {
 		isolation.LauncherPath = ""
 		isolation.LauncherSHA256 = ""
 	}
-	return Config{Schema: "kuku.project.v1", Line: "main", CheckTool: selector, CheckArgs: args, CheckArgsPrivate: private, GreenReuse: r.GreenReuse, JJGuards: jjGuards, JJGuardProfile: guardProfile, DirectMode: directMode, Isolation: isolation}
+	var checkUser *kukupolicy.CheckUserPolicy
+	if r.CheckUser != nil {
+		checkUser = r.CheckUser.Clone()
+		checkUser.Home = ""
+		checkUser.Socket = ""
+		checkUser.SetuidSocket = ""
+	}
+	return Config{Schema: "kuku.project.v1", Line: "main", CheckTool: selector, CheckArgs: args, CheckArgsPrivate: private, GreenReuse: r.GreenReuse, JJGuards: jjGuards, JJGuardProfile: guardProfile, DirectMode: directMode, Isolation: isolation, CheckUser: checkUser}
 }
 func (c Config) Request(repo string) kukusetup.Request {
 	args := c.CheckArgs
@@ -92,7 +100,7 @@ func (c Config) Request(repo string) kukusetup.Request {
 		guardProfile.Git = nil
 		guardProfile.DirectMode = ""
 	}
-	return kukusetup.Request{Repository: repo, JJ: "jj", Git: "git", CheckTool: c.CheckTool, CheckName: c.CheckTool, CheckArgs: args, GreenReuse: c.GreenReuse, JJGuards: c.JJGuards, JJGuardProfile: guardProfile, DirectMode: c.DirectMode, Isolation: c.Isolation.Clone()}
+	return kukusetup.Request{Repository: repo, JJ: "jj", Git: "git", CheckTool: c.CheckTool, CheckName: c.CheckTool, CheckArgs: args, GreenReuse: c.GreenReuse, JJGuards: c.JJGuards, JJGuardProfile: guardProfile, DirectMode: c.DirectMode, Isolation: c.Isolation.Clone(), CheckUser: c.CheckUser.Clone()}
 }
 func (c Config) Command() string {
 	parts := []string{strconv.QuoteToGraphic(c.CheckTool)}
@@ -171,6 +179,23 @@ func Encode(c Config) []byte {
 			b.WriteString("]\n")
 		}
 	}
+	if c.CheckUser != nil {
+		b.WriteString("# Optional dedicated OS check user (off by default). Per-check setuid exceptions stay explicit.\n[check_user]\n")
+		fmt.Fprintf(&b, "user = %s\n", tomlString(c.CheckUser.User))
+		if c.CheckUser.Group != "" {
+			fmt.Fprintf(&b, "group = %s\n", tomlString(c.CheckUser.Group))
+		}
+		if len(c.CheckUser.SetuidChecks) > 0 {
+			b.WriteString("setuid_checks = [")
+			for i, id := range c.CheckUser.SetuidChecks {
+				if i > 0 {
+					b.WriteString(", ")
+				}
+				b.WriteString(tomlString(id))
+			}
+			b.WriteString("]\n")
+		}
+	}
 	return []byte(b.String())
 }
 
@@ -193,6 +218,7 @@ func Decode(raw []byte) (Config, error) {
 
 	var guardProfile *settings.JJGuards
 	var isolation *kukupolicy.CheckIsolationPolicy
+	var checkUser *kukupolicy.CheckUserPolicy
 	for key, value := range object {
 		switch key {
 		case "schema", "line", "check_tool", "direct_mode":
@@ -226,6 +252,17 @@ func Decode(raw []byte) (Config, error) {
 			}
 			isolation = parsed
 			delete(object, "isolation")
+		case "check_user":
+			table, ok := value.(map[string]any)
+			if !ok {
+				return c, errors.New("check_user must be a TOML table")
+			}
+			parsed, err := decodeCheckUserTable(table)
+			if err != nil {
+				return c, err
+			}
+			checkUser = parsed
+			delete(object, "check_user")
 		case "jj_guards":
 			switch rawGuards := value.(type) {
 			case bool:
@@ -261,6 +298,9 @@ func Decode(raw []byte) (Config, error) {
 	}
 	if isolation != nil {
 		c.Isolation = isolation
+	}
+	if checkUser != nil {
+		c.CheckUser = checkUser
 	}
 	if c.Line == "" {
 		c.Line = "main"
@@ -318,6 +358,46 @@ func decodeIsolationTable(table map[string]any) (*kukupolicy.CheckIsolationPolic
 		return nil, err
 	}
 	return iso, nil
+}
+
+func decodeCheckUserTable(table map[string]any) (*kukupolicy.CheckUserPolicy, error) {
+	cu := &kukupolicy.CheckUserPolicy{}
+	for key, value := range table {
+		switch key {
+		case "user":
+			s, ok := value.(string)
+			if !ok {
+				return nil, errors.New("check_user.user must be a TOML string")
+			}
+			cu.User = s
+		case "group":
+			s, ok := value.(string)
+			if !ok {
+				return nil, errors.New("check_user.group must be a TOML string")
+			}
+			cu.Group = s
+		case "setuid_checks":
+			items, ok := value.([]any)
+			if !ok {
+				return nil, errors.New("check_user.setuid_checks must be a TOML string array")
+			}
+			ids := make([]string, 0, len(items))
+			for _, item := range items {
+				s, ok := item.(string)
+				if !ok {
+					return nil, errors.New("check_user.setuid_checks must contain only TOML strings")
+				}
+				ids = append(ids, s)
+			}
+			cu.SetuidChecks = ids
+		default:
+			return nil, fmt.Errorf("unknown or non-portable check_user setting: %s", key)
+		}
+	}
+	if err := cu.Validate(true); err != nil {
+		return nil, err
+	}
+	return cu, nil
 }
 
 func decodeJJGuardsTable(table map[string]any) (*settings.JJGuards, error) {
@@ -407,6 +487,11 @@ func (c Config) validate() error {
 	}
 	if c.Isolation != nil {
 		if err := c.Isolation.Validate(true); err != nil {
+			return err
+		}
+	}
+	if c.CheckUser != nil {
+		if err := c.CheckUser.Validate(true); err != nil {
 			return err
 		}
 	}

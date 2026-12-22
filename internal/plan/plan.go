@@ -44,41 +44,50 @@ type Predecessor struct {
 	Carrier             string `json:"carrier"`
 	Base                string `json:"base"`
 }
+
+type PendingPredecessor struct {
+	RowID      string `json:"row_id"`
+	PlanSHA256 string `json:"plan_sha256"`
+	Carrier    string `json:"carrier"`
+	Base       string `json:"base"`
+}
+
 type TrainBinding struct {
 	Composition  jj.TrainComposition `json:"composition"`
 	PhysicalBase string              `json:"physical_base"`
 }
 
 type View struct {
-	Schema          string          `json:"schema"`
-	Enforcement     string          `json:"enforcement"`
-	Repository      string          `json:"repository"`
-	CallerRoot      string          `json:"caller_root"`
-	CallerTarget    string          `json:"caller_target"`
-	Operation       string          `json:"operation"`
-	Candidate       string          `json:"candidate"`
-	CandidateTree   string          `json:"candidate_tree"`
-	BaseTree        string          `json:"base_tree"`
-	Expected        Expected        `json:"expected"`
-	Actor           string          `json:"actor"`
-	ActorIdentity   string          `json:"actor_identity"`
-	ChangedPaths    []string        `json:"changed_paths"`
-	Scopes          []string        `json:"scopes"`
-	SHA256Rows      []HashRow       `json:"sha256_rows"`
-	ReviewedDigests string          `json:"reviewed_digests,omitempty"`
-	Deletes         []string        `json:"deletes"`
-	Artifacts       []string        `json:"artifacts"`
-	Resolutions     []string        `json:"resolutions"`
-	Admits          []string        `json:"admits"`
-	AdmitMerges     []string        `json:"admit_merges"`
-	AdmissionOrigin string          `json:"admission_origin"`
-	Checks          []string        `json:"checks"`
-	Profile         Profile         `json:"profile"`
-	ProfileSHA256   string          `json:"profile_sha256"`
-	PathClasses     []PathSelection `json:"path_classes"`
-	CheckSets       []CheckSet      `json:"check_sets"`
-	Train           *TrainBinding   `json:"train,omitempty"`
-	Predecessor     *Predecessor    `json:"predecessor,omitempty"`
+	Schema             string              `json:"schema"`
+	Enforcement        string              `json:"enforcement"`
+	Repository         string              `json:"repository"`
+	CallerRoot         string              `json:"caller_root"`
+	CallerTarget       string              `json:"caller_target"`
+	Operation          string              `json:"operation"`
+	Candidate          string              `json:"candidate"`
+	CandidateTree      string              `json:"candidate_tree"`
+	BaseTree           string              `json:"base_tree"`
+	Expected           Expected            `json:"expected"`
+	Actor              string              `json:"actor"`
+	ActorIdentity      string              `json:"actor_identity"`
+	ChangedPaths       []string            `json:"changed_paths"`
+	Scopes             []string            `json:"scopes"`
+	SHA256Rows         []HashRow           `json:"sha256_rows"`
+	ReviewedDigests    string              `json:"reviewed_digests,omitempty"`
+	Deletes            []string            `json:"deletes"`
+	Artifacts          []string            `json:"artifacts"`
+	Resolutions        []string            `json:"resolutions"`
+	Admits             []string            `json:"admits"`
+	AdmitMerges        []string            `json:"admit_merges"`
+	AdmissionOrigin    string              `json:"admission_origin"`
+	Checks             []string            `json:"checks"`
+	Profile            Profile             `json:"profile"`
+	ProfileSHA256      string              `json:"profile_sha256"`
+	PathClasses        []PathSelection     `json:"path_classes"`
+	CheckSets          []CheckSet          `json:"check_sets"`
+	Train              *TrainBinding       `json:"train,omitempty"`
+	Predecessor        *Predecessor        `json:"predecessor,omitempty"`
+	PendingPredecessor *PendingPredecessor `json:"pending_predecessor,omitempty"`
 }
 
 type Options struct {
@@ -146,6 +155,24 @@ func NewTrain(prepared land.Prepared, options Options, composition jj.TrainCompo
 	}
 	v.Train = &TrainBinding{Composition: composition, PhysicalBase: physicalBase}
 	v.Predecessor = predecessor
+	v.AdmissionOrigin = "guard_composed"
+	v, err = canonicalView(v)
+	if err != nil {
+		return nil, err
+	}
+	return encode(v)
+}
+
+func NewStackedTrain(prepared land.Prepared, options Options, composition jj.TrainComposition, physicalBase string, pending *PendingPredecessor) (*Plan, error) {
+	if pending == nil {
+		return nil, invalid("pending predecessor is required")
+	}
+	v, err := newView(prepared, options)
+	if err != nil {
+		return nil, err
+	}
+	v.Train = &TrainBinding{Composition: composition, PhysicalBase: physicalBase}
+	v.PendingPredecessor = pending
 	v.AdmissionOrigin = "guard_composed"
 	v, err = canonicalView(v)
 	if err != nil {
@@ -325,6 +352,12 @@ func canonicalView(view View) (View, error) {
 		p := view.Predecessor
 		if view.Train == nil || !hexID(p.QualificationSHA256, 64) || !hexID(p.PlanSHA256, 64) || !hexID(p.Carrier, 40) || !hexID(p.Base, 40) || p.Carrier != view.Expected.Trunk {
 			return View{}, invalid("invalid stacked predecessor binding")
+		}
+	}
+	if view.PendingPredecessor != nil {
+		p := view.PendingPredecessor
+		if view.Train == nil || view.Predecessor != nil || !hexID(p.RowID, 32) || !hexID(p.PlanSHA256, 64) || !hexID(p.Carrier, 40) || !hexID(p.Base, 40) || p.Carrier != view.Expected.Trunk {
+			return View{}, invalid("invalid pending stacked predecessor binding")
 		}
 	}
 	if view.AdmissionOrigin != wantOrigin {

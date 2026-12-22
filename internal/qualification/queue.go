@@ -34,8 +34,22 @@ type QueueEntry struct {
 	Reason              string   `json:"reason"`
 }
 
+type ComposeReservation struct {
+	Schema             string   `json:"schema"`
+	ID                 string   `json:"id"`
+	Revision           int      `json:"revision"`
+	Heads              []string `json:"heads"`
+	PredecessorRowID   string   `json:"predecessor_row_id,omitempty"`
+	PredecessorPlanSHA string   `json:"predecessor_plan_sha256,omitempty"`
+	PredecessorCarrier string   `json:"predecessor_carrier,omitempty"`
+	State              string   `json:"state"`
+	Reason             string   `json:"reason,omitempty"`
+}
+
 type Queue struct {
 	store        *state.Store
+	composeStore *state.Store
+	forbidden    []string
 	lock         *os.File
 	info         os.FileInfo
 	held         bool
@@ -61,7 +75,7 @@ func OpenQueue(root string, forbidden []string) (*Queue, error) {
 		store.Close()
 		return nil, ErrRecord
 	}
-	return &Queue{store: store, lock: lock, info: info}, nil
+	return &Queue{store: store, forbidden: append([]string(nil), forbidden...), lock: lock, info: info}, nil
 }
 
 func OpenExistingQueue(root string, forbidden []string) (*Queue, error) {
@@ -75,6 +89,7 @@ func OpenExistingQueue(root string, forbidden []string) (*Queue, error) {
 		return nil, err
 	}
 	q.store = store
+	q.forbidden = append([]string(nil), forbidden...)
 	q.observedRoot = nil
 	if err := q.checkCustody(); err != nil {
 		q.Close()
@@ -127,18 +142,22 @@ func sameExistingQueueLock(before, after os.FileInfo) bool {
 	return a.Gid == b.Gid && a.Size == b.Size && sysport.Mtim(a) == sysport.Mtim(b) && sysport.Ctim(a) == sysport.Ctim(b)
 }
 func (q *Queue) Close() error {
-	var unlock, root error
+	var unlock, root, compose error
 	if q.held {
 		unlock = syscall.Flock(int(q.lock.Fd()), syscall.LOCK_UN)
 	}
 	if q.existingRoot != nil {
 		root = q.existingRoot.Close()
 	}
+	if q.composeStore != nil {
+		compose = q.composeStore.Close()
+		q.composeStore = nil
+	}
 	if q.store == nil {
 		q.held = false
-		return errors.Join(unlock, root, q.lock.Close())
+		return errors.Join(unlock, root, compose, q.lock.Close())
 	}
-	return errors.Join(root, q.lock.Close(), q.store.Close())
+	return errors.Join(root, compose, q.lock.Close(), q.store.Close())
 }
 func (q *Queue) Acquire(ctx context.Context) error {
 	if q.store == nil {
@@ -267,6 +286,137 @@ func reduceQueueEntries(names []string, read func(string) ([]byte, error), extra
 	return rows, nil
 }
 func queueName(e QueueEntry) string { return fmt.Sprintf("train-%s-%08d.json", e.ID, e.Revision) }
+
+func composeName(r ComposeReservation) string {
+	return fmt.Sprintf("compose-%s-%08d.json", r.ID, r.Revision)
+}
+
+func (q *Queue) composeDir() string {
+	return filepath.Join(filepath.Dir(q.store.Path()), "queue-compose")
+}
+
+func (q *Queue) ensureComposeWriter() (*state.Store, error) {
+	if q.composeStore != nil {
+		return q.composeStore, nil
+	}
+	store, err := state.OpenWriter(q.composeDir(), q.forbidden)
+	if err != nil {
+		return nil, err
+	}
+	q.composeStore = store
+	return store, nil
+}
+
+func validateComposeReservation(r ComposeReservation) error {
+	if !recordHex(r.ID, 32) || r.Revision < 1 || len(r.Heads) < 1 || len(r.Heads) > jj.MaxTrainHeads || !oneOf(r.State, "RESERVED", "PROMOTED", "RELEASED") {
+		return ErrRecord
+	}
+	for _, head := range r.Heads {
+		if !recordHex(head, 40) {
+			return ErrRecord
+		}
+	}
+	if r.PredecessorRowID != "" && !recordHex(r.PredecessorRowID, 32) {
+		return ErrRecord
+	}
+	if r.PredecessorPlanSHA != "" && !recordHex(r.PredecessorPlanSHA, 64) {
+		return ErrRecord
+	}
+	if r.PredecessorCarrier != "" && !recordHex(r.PredecessorCarrier, 40) {
+		return ErrRecord
+	}
+	if (r.PredecessorPlanSHA == "") != (r.PredecessorCarrier == "") {
+		return ErrRecord
+	}
+	if r.PredecessorRowID != "" && r.PredecessorPlanSHA == "" {
+		return ErrRecord
+	}
+	return nil
+}
+
+func (q *Queue) AppendCompose(r ComposeReservation) error {
+	if err := q.recheck(); err != nil {
+		return err
+	}
+	r.Schema = "bifrost.guard-train-compose.v1"
+	r.Reason = strings.ToValidUTF8(r.Reason, "?")
+	if len(r.Reason) > 512 {
+		r.Reason = r.Reason[:512]
+	}
+	if err := validateComposeReservation(r); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	store, err := q.ensureComposeWriter()
+	if err != nil {
+		return err
+	}
+	return store.Publish(composeName(r), append(raw, '\n'))
+}
+
+func reduceComposeReservations(names []string, read func(string) ([]byte, error)) ([]ComposeReservation, error) {
+	latest := map[string]ComposeReservation{}
+	for _, name := range names {
+		raw, err := read(name)
+		if err != nil {
+			return nil, err
+		}
+		var r ComposeReservation
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.DisallowUnknownFields()
+		if d.Decode(&r) != nil {
+			return nil, ErrRecord
+		}
+		encoded, err := json.Marshal(r)
+		if err != nil || !bytes.Equal(raw, append(encoded, '\n')) || r.Schema != "bifrost.guard-train-compose.v1" || validateComposeReservation(r) != nil || name != composeName(r) {
+			return nil, ErrRecord
+		}
+		if old, ok := latest[r.ID]; ok {
+			if r.Revision != old.Revision+1 {
+				return nil, ErrRecord
+			}
+		} else if r.Revision != 1 {
+			return nil, ErrRecord
+		}
+		latest[r.ID] = r
+	}
+	rows := make([]ComposeReservation, 0, len(latest))
+	for _, r := range latest {
+		rows = append(rows, r)
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
+	return rows, nil
+}
+
+func (q *Queue) ComposeReservations() ([]ComposeReservation, error) {
+	if err := q.recheck(); err != nil {
+		return nil, err
+	}
+	store := q.composeStore
+	if store == nil {
+		if _, err := os.Lstat(q.composeDir()); errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		} else if err != nil {
+			return nil, err
+		}
+		var err error
+		store, err = state.OpenExistingWriter(q.composeDir(), q.forbidden)
+		if err != nil {
+			return nil, err
+		}
+		defer store.Close()
+	}
+	names, err := store.List("compose-")
+	if err != nil {
+		return nil, err
+	}
+	return reduceComposeReservations(names, func(name string) ([]byte, error) {
+		return store.Read(name, 64<<10)
+	})
+}
 
 func (q *Queue) History(id string) ([][]byte, error) {
 	if !recordHex(id, 32) {

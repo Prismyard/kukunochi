@@ -19,7 +19,7 @@ import (
 )
 
 const usage = `Usage:
-  kuku init [--repo DIR] [--home DIR] [--jj FILE] [--check COMMAND | --check-tool FILE [--check-arg ARG ...]] [--green-reuse | --no-green-reuse] [--jj-guards | --no-jj-guards] [--direct-mode routed|shim] [--isolation off|env|unshare|bwrap] [--git FILE] [--json]
+  kuku init [--repo DIR] [--home DIR] [--jj FILE] [--check COMMAND | --check-tool FILE [--check-arg ARG ...]] [--green-reuse | --no-green-reuse] [--jj-guards | --no-jj-guards] [--direct-mode routed|shim] [--isolation off|env|unshare|bwrap] [--check-user NAME] [--git FILE] [--json]
   kuku check [--git-dir DIR] [--commit COMMIT] [--base BASE] [--profile FILE@SHA256] [--compare-check TREE@SHA256] [--policy FILE@SHA256] [--isolation off|env|unshare|bwrap] [--json]
   kuku check --bough NAME [--commit COMMIT] [--base TIP] [--profile PROFILE] [--json]
   kuku land [COMMIT_OR_JJ_NAME] --bough NAME --expected FULL_BOUGH_HEAD [--actor NAME] [--review-approval REF] [--profile PROFILE] [--json]
@@ -48,6 +48,10 @@ const usage = `Usage:
   kuku scan --detect [--json]
   kuku scan --init-config FILE [--config FILE | --preset recommended|strict|offline] [--scanners LIST] [--human-review=true|false] [--api-verify=true|false] [--json]
   kuku scan [--dir DIR] [--config FILE | --preset recommended|strict|offline] [--scanners LIST] [--human-review=true|false] [--api-verify=true|false] [--out FILE] [--json]
+  kuku check-user audit --user NAME [--group GROUP] [--home DIR] [--socket PATH] [--setuid-socket PATH] [--setuid-check ID ...] [--json]
+  kuku check-user render-units --user NAME --caller-group GROUP --home DIR --runner FILE [--group GROUP] [--socket PATH] [--setuid-socket PATH] [--setuid-check ID ...] [--memory-max LIMIT] [--runtime-max DURATION] [--json]
+  kuku receipt export --terminal FILE [--qualification FILE] [--out FILE] [--json]
+  kuku receipt verify --file FILE [--candidate SHA] [--tree SHA] [--line NAME] [--policy-sha256 HEX] [--expected-state STATE] [--require-member SHA ...] [--forbid-omitted] [--json]
   kuku help [COMMAND [SUBCOMMAND ...]]
   kuku help exits
 
@@ -58,11 +62,26 @@ Advanced:
   kuku shim print-dir [--dir DIR]
   kuku shim status [--dir DIR] [--json]
   kuku shim exec (jj|git) -- ARGV
-  kuku branch create NAME --profile FILE@SHA256 --purpose TEXT [--json]
-  kuku branch collect NAME --profile FILE@SHA256 [--json] COMMIT [COMMIT ...]
-  kuku branch show NAME --profile FILE@SHA256 [--json]
-  kuku branch promote NAME --profile FILE@SHA256 --commit COMMIT --expected TIP [--actor NAME] [--check EXTRA ...] [--json]
-  kuku branch reconcile NAME --record SHA256 --profile FILE@SHA256 [--json]
+  kuku workset list [--profile FILE@SHA256] [--json]
+  kuku workset create NAME [--profile FILE@SHA256] --purpose TEXT [--destination trunk|bough/NAME | --bough NAME] [--json]
+  kuku workset collect NAME [--profile FILE@SHA256] [--json] COMMIT [COMMIT ...]
+  kuku workset drop NAME [--profile FILE@SHA256] (--member ID | --commit COMMIT | --index N) [--json]
+  kuku workset replace NAME [--profile FILE@SHA256] --member OLD --with NEW [--json]
+  kuku workset compose NAME [--profile FILE@SHA256] --expected TIP [--preview] [--json]
+  kuku workset show NAME [--profile FILE@SHA256] [--json]
+  kuku workset promote NAME [--profile FILE@SHA256] [--commit COMMIT | --compose] --expected TIP [--actor NAME] [--check EXTRA ...] [--json]
+  kuku workset close NAME [--profile FILE@SHA256] [--force] [--json]
+  kuku workset reconcile NAME --record SHA256 [--profile FILE@SHA256] [--json]
+  kuku branch list [--profile FILE@SHA256] [--json]
+  kuku branch create NAME [--profile FILE@SHA256] --purpose TEXT [--destination trunk|bough/NAME | --bough NAME] [--json]
+  kuku branch collect NAME [--profile FILE@SHA256] [--json] COMMIT [COMMIT ...]
+  kuku branch drop NAME [--profile FILE@SHA256] (--member ID | --commit COMMIT | --index N) [--json]
+  kuku branch replace NAME [--profile FILE@SHA256] --member OLD --with NEW [--json]
+  kuku branch compose NAME [--profile FILE@SHA256] --expected TIP [--preview] [--json]
+  kuku branch show NAME [--profile FILE@SHA256] [--json]
+  kuku branch promote NAME [--profile FILE@SHA256] [--commit COMMIT | --compose] --expected TIP [--actor NAME] [--check EXTRA ...] [--json]
+  kuku branch close NAME [--profile FILE@SHA256] [--force] [--json]
+  kuku branch reconcile NAME --record SHA256 [--profile FILE@SHA256] [--json]
   kuku leaf open NAME --profile FILE@SHA256 --purpose TEXT [--revision COMMIT | --attach-bough NAME] [--json]
   kuku leaf inspect NAME --profile FILE@SHA256 [--json]
   kuku leaf close NAME --profile FILE@SHA256 [--json]
@@ -77,9 +96,11 @@ Advanced:
   kuku next compare --left FILE --right FILE [--json]
 
 Checks run as the current user in private clean copies. Isolation defaults to off.
-Policy comes from the exact base's .kuku/policy.json; --policy is only for a base
-without one. Check defaults to @- against main in a configured project; explicit
-commit and base inputs must be full lowercase SHA-1 IDs in a complete local store.
+Policy comes from the exact base's .kuku/policy.json when present; otherwise
+--policy applies for bootstrap, or a configured/selected local profile supplies
+its consented check. Explicit Git inputs alone never load local settings.
+Check defaults to @- against main in a configured project; explicit commit and
+base inputs must be full lowercase SHA-1 IDs in a complete local store.
 Land defaults to @- onto main; each jj name is resolved once, displayed and pinned.
 The check result is advice, never a landing receipt. Check changes no refs or guard records.
 Land uses a pinned settings generation and the source-owned guard engine. Local
@@ -140,7 +161,7 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "shim" {
 		return runShim(ctx, args[1:], out, stderr)
 	}
-	if len(args) > 0 && (args[0] == "branch" || args[0] == "leaf") {
+	if len(args) > 0 && (args[0] == "branch" || args[0] == "workset" || args[0] == "leaf") {
 		return runWorkCommand(ctx, args, out, stderr)
 	}
 	if len(args) > 0 && args[0] == "init" {
@@ -166,6 +187,12 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "scan" {
 		return runScan(ctx, args[1:], out, stderr)
+	}
+	if len(args) > 0 && args[0] == "check-user" {
+		return runCheckUser(args[1:], out, stderr)
+	}
+	if len(args) > 0 && args[0] == "receipt" {
+		return runReceipt(args[1:], out, stderr)
 	}
 	if args[0] != "check" {
 		return usageRefusal(stderr, "unknown command: "+args[0], "run kuku help and use a documented command")
@@ -231,14 +258,6 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	req.Isolation = checkIso
 	report := kukucheck.Run(ctx, req)
-	if usedProjectInference && report.Code == "POLICY_ON_LINE" && report.Message == "the base has no committed policy" {
-		report.Fix = "kuku land uses your kuku.toml checks; for kuku check, commit .kuku/policy.json on the base (see README), or pass --policy FILE@SHA256 for bootstrap"
-		for i := range report.Issues {
-			if report.Issues[i].Code == report.Code {
-				report.Issues[i].Fix = report.Fix
-			}
-		}
-	}
 	return writeAdvice(ctx, report, *asJSON, out, stderr)
 }
 

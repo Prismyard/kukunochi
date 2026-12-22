@@ -14,6 +14,10 @@ var installedWorkAdmission kukulocal.AdmissionFactory
 var installedBranchPromote kukubranch.Promote
 
 func runWorkCommand(ctx context.Context, args []string, out, diag io.Writer) int {
-	return kukuwork.Run(ctx, args, guardruntime.Streams{Stdout: out, Stderr: diag}, kukuwork.Hooks{Admit: installedWorkAdmission, Promote: installedBranchPromote})
+	return kukuwork.Run(ctx, args, guardruntime.Streams{Stdout: out, Stderr: diag}, kukuwork.Hooks{
+		Admit:           installedWorkAdmission,
+		Promote:         installedBranchPromote,
+		DiscoverProfile: func() (string, error) { return publicBoughReference("") },
+	})
 }
 

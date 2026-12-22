@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/prismyard/kukunochi/internal/bundle"
+	"github.com/prismyard/kukunochi/internal/kukucheck"
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/land"
 	"github.com/prismyard/kukunochi/internal/plan"
@@ -66,12 +67,25 @@ func RunBoughChecks(ctx context.Context, cfg settings.Configuration, req BoughCh
 	if d.Policy != "wild" || d.Mode() != settings.LandingLocal || d.Qualification.Qualification == nil || !d.Qualification.Qualification.Local {
 		return refuse("portable checks require the explicit local project qualification policy")
 	}
+	if d.Qualification.Qualification.CheckUser != nil {
+		return run, fmt.Errorf("%w: %w", ErrBoughCheckInput, &kukupolicy.Error{
+			Code:    "CHECK_USER_UNAVAILABLE",
+			Message: "check_user is not available in this release",
+			Fix:     "remove [check_user] from kuku.toml and re-run kuku init; dedicated check-user execution is not available in this release",
+		})
+	}
 	if len(req.Bases) < 1 || len(req.Bases) > MaxBoughCheckBases || len(req.WallSets) < 1 || len(req.WallSets) > MaxBoughCheckWalls {
 		return refuse("comparison bases or wall groups are missing or exceed their bounds")
 	}
 	identity, valid := boughCheckTree(req.Candidate)
 	if !valid || identity != req.Expected {
 		return refuse("the exact candidate commit, tree and manifest must match the pinned input")
+	}
+	checkUserTrees := make([]*bundle.PortableTree, 0, len(req.Bases)+1)
+	checkUserTrees = append(checkUserTrees, req.Bases...)
+	checkUserTrees = append(checkUserTrees, req.Candidate)
+	if err := kukucheck.RefuseCommittedCheckUser(checkUserTrees...); err != nil {
+		return run, fmt.Errorf("%w: %w", ErrBoughCheckInput, err)
 	}
 	run.Candidate, run.ProfileSHA256 = identity, cfg.Digest()
 	run.CheckProfileSHA256, err = plan.ProfileDigest(d.Qualification)

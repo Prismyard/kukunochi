@@ -45,6 +45,7 @@ type Request struct {
 	JJGuardProfile *settings.JJGuards
 	DirectMode     string
 	Isolation      *kukupolicy.CheckIsolationPolicy
+	CheckUser      *kukupolicy.CheckUserPolicy
 	Git            string
 	prepared       *preparedTools
 	publicBough    *publicBoughServices
@@ -646,6 +647,12 @@ func Run(ctx context.Context, request Request) (result Result, err error) {
 			return result, err
 		}
 		d.Qualification.Qualification.Isolation = request.Isolation.Clone()
+	}
+	if request.CheckUser != nil {
+		if err := request.CheckUser.Validate(false); err != nil {
+			return result, err
+		}
+		d.Qualification.Qualification.CheckUser = request.CheckUser.Clone()
 	}
 	if request.JJGuardProfile != nil {
 		if request.JJGuardProfile.Git != nil {

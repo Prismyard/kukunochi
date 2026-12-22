@@ -17,24 +17,25 @@ import (
 )
 
 const (
-	Schema                = "kuku.policy.v1"
-	CurrentVersion        = "0.1.0"
-	MaxPolicyBytes        = 1 << 20
-	MaxChecks             = 64
-	MaxProfiles           = 8
-	MaxArgs               = 255
-	MaxEnvironmentEntries = 256
-	DefaultOutputBytes    = 1 << 20
-	DefaultTimeoutSeconds = 300
-	DefaultWorkBytes      = 256 << 20
-	MaxOutputBytes        = 16 << 20
-	MaxTimeoutSeconds     = 3600
-	MaxWorkBytes          = 1 << 30
-	PolicyInvalid         = "POLICY_INVALID"
-	PolicyVersionStale    = "POLICY_VERSION_STALE"
-	KukuTooOld            = "KUKU_TOO_OLD"
-	PolicyArgsLimit       = "POLICY_ARGS_LIMIT"
-	PolicyEnvLimit        = "POLICY_ENV_LIMIT"
+	Schema                  = "kuku.policy.v1"
+	CurrentVersion          = "0.1.0"
+	MaxPolicyBytes          = 1 << 20
+	MaxChecks               = 64
+	MaxProfiles             = 8
+	MaxArgs                 = 255
+	MaxEnvironmentEntries   = 256
+	DefaultOutputBytes      = 1 << 20
+	DefaultTimeoutSeconds   = 300
+	DefaultWorkBytes        = 256 << 20
+	MaxOutputBytes          = 16 << 20
+	MaxTimeoutSeconds       = 3600
+	LocalLandTimeoutSeconds = 24 * 60 * 60
+	MaxWorkBytes            = 1 << 30
+	PolicyInvalid           = "POLICY_INVALID"
+	PolicyVersionStale      = "POLICY_VERSION_STALE"
+	KukuTooOld              = "KUKU_TOO_OLD"
+	PolicyArgsLimit         = "POLICY_ARGS_LIMIT"
+	PolicyEnvLimit          = "POLICY_ENV_LIMIT"
 )
 
 type Error struct {
@@ -53,6 +54,7 @@ type Policy struct {
 	Checks        map[string]Check      `json:"checks"`
 	Limits        Limits                `json:"limits,omitempty"`
 	Isolation     *CheckIsolationPolicy `json:"isolation,omitempty"`
+	CheckUser     *CheckUserPolicy      `json:"check_user,omitempty"`
 	Review        *ReviewPolicy         `json:"review,omitempty"`
 	raw           []byte
 	digest        string
@@ -157,6 +159,7 @@ type wirePolicy struct {
 	Checks        map[string]wireCheck  `json:"checks"`
 	Limits        wireLimits            `json:"limits,omitempty"`
 	Isolation     *CheckIsolationPolicy `json:"isolation,omitempty"`
+	CheckUser     *CheckUserPolicy      `json:"check_user,omitempty"`
 	Review        *ReviewPolicy         `json:"review,omitempty"`
 }
 
@@ -238,12 +241,22 @@ func Decode(raw []byte) (Policy, error) {
 			return p, invalid(err.Error())
 		}
 	}
+	if wire.CheckUser != nil {
+		if err := wire.CheckUser.Validate(true); err != nil {
+			return p, invalid(err.Error())
+		}
+		for _, id := range wire.CheckUser.SetuidChecks {
+			if _, exists := wire.Checks[id]; !exists {
+				return p, invalid("check_user.setuid_checks names unknown check: " + id)
+			}
+		}
+	}
 	if wire.Review != nil {
 		if err := wire.Review.Validate(); err != nil {
 			return p, invalid(err.Error())
 		}
 	}
-	p = Policy{Schema: wire.Schema, Kuku: wire.Kuku, Line: wire.Line, CheckProfiles: wire.CheckProfiles, Checks: make(map[string]Check, len(wire.Checks)), Limits: limits, Isolation: wire.Isolation.Clone(), Review: wire.Review.Clone()}
+	p = Policy{Schema: wire.Schema, Kuku: wire.Kuku, Line: wire.Line, CheckProfiles: wire.CheckProfiles, Checks: make(map[string]Check, len(wire.Checks)), Limits: limits, Isolation: wire.Isolation.Clone(), CheckUser: wire.CheckUser.Clone(), Review: wire.Review.Clone()}
 	for _, id := range sortedKeys(wire.Checks) {
 		w := wire.Checks[id]
 		if len(w.Args) > MaxArgs {
@@ -279,6 +292,143 @@ func Decode(raw []byte) (Policy, error) {
 	}
 	p.raw = append([]byte(nil), raw...)
 	sum := sha256.Sum256(raw)
+	p.digest = hex.EncodeToString(sum[:])
+	return p, nil
+}
+
+type ExecutableBinding struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+type LocalProfileBinding struct {
+	ProfileSHA256 string                       `json:"profile_sha256,omitempty"`
+	Executables   map[string]ExecutableBinding `json:"executables,omitempty"`
+}
+
+func LocalLandEnvDefaults() map[string]string {
+	return map[string]string{
+		"GOENV":   "off",
+		"GOPROXY": "off",
+		"GOSUMDB": "off",
+		"GOWORK":  "off",
+		"GOFLAGS": "-mod=readonly",
+	}
+}
+
+func FromLocalProfile(line string, checks map[string]Check, selected []string, limits Limits, isolation *CheckIsolationPolicy, checkUser *CheckUserPolicy, binding ...LocalProfileBinding) (Policy, error) {
+	var p Policy
+	if !ValidBookmark(line) {
+		return p, invalid("line must name a portable bookmark")
+	}
+	if len(selected) == 0 || len(selected) > MaxChecks || len(checks) != len(selected) {
+		return p, invalid("local profile policy requires 1-64 selected checks")
+	}
+	if limits.OutputBytes == 0 {
+		limits.OutputBytes = DefaultOutputBytes
+	}
+	if limits.TimeoutSeconds == 0 {
+		limits.TimeoutSeconds = LocalLandTimeoutSeconds
+	}
+	if limits.WorkBytes == 0 {
+		limits.WorkBytes = DefaultWorkBytes
+	}
+	if limits.OutputBytes <= 0 || limits.OutputBytes > MaxOutputBytes {
+		return p, invalid("limits.output_bytes must be a positive bounded integer")
+	}
+	if limits.TimeoutSeconds <= 0 || limits.TimeoutSeconds > LocalLandTimeoutSeconds {
+		return p, invalid("limits.timeout_seconds must be an integer between 1 and 86400")
+	}
+	if limits.WorkBytes <= 0 || limits.WorkBytes > MaxWorkBytes {
+		return p, invalid("limits.work_bytes must be a positive bounded integer")
+	}
+	if isolation != nil {
+		if err := isolation.Validate(true); err != nil {
+			return p, invalid(err.Error())
+		}
+	}
+	if checkUser != nil {
+		if err := checkUser.Validate(true); err != nil {
+			return p, invalid(err.Error())
+		}
+		for _, id := range checkUser.SetuidChecks {
+			if _, exists := checks[id]; !exists {
+				return p, invalid("check_user.setuid_checks names unknown check: " + id)
+			}
+		}
+	}
+	seen := make(map[string]bool, len(selected))
+	admitted := make(map[string]Check, len(checks))
+	for _, id := range selected {
+		if !namePattern.MatchString(id) || seen[id] {
+			return p, invalid("local profile has an invalid or repeated check id: " + id)
+		}
+		c, exists := checks[id]
+		if !exists {
+			return p, invalid("local profile is missing selected check: " + id)
+		}
+		seen[id] = true
+		if len(c.Args) > MaxArgs {
+			return p, &Error{PolicyArgsLimit, fmt.Sprintf("check %s has %d arguments; at most %d fit beside the executable", id, len(c.Args), MaxArgs), "reduce the check's args to at most 255 entries; the executable occupies the remaining runner argument"}
+		}
+		if c.Tool.Host == "" || c.Tool.Tree != "" {
+			return p, invalid("check " + id + ": local profile check must name a concrete host tool")
+		}
+		dir := c.Params.Dir
+		if dir == "" {
+			dir = "."
+		}
+		if !relativePath(dir, true) {
+			return p, invalid("check " + id + " params.dir must be a clean relative path")
+		}
+		envCopy := make(map[string]string, len(c.Env))
+		for _, key := range sortedKeys(c.Env) {
+			if !envPattern.MatchString(key) || reservedEnv(key) || hasControl(c.Env[key]) {
+				return p, invalid("check " + id + " has an invalid or reserved environment value: " + key)
+			}
+			if err := toolchainOverride(key, c.Env[key]); err != nil {
+				return p, err
+			}
+			envCopy[key] = c.Env[key]
+		}
+		if count := len(ExecutionEnvironment(envCopy, "", "", "")); count > MaxEnvironmentEntries {
+			return p, &Error{PolicyEnvLimit, fmt.Sprintf("check %s needs %d environment entries including private defaults; at most %d are supported", id, count, MaxEnvironmentEntries), "remove check env entries until at most 256 remain including private defaults; overriding an allowed default does not add an entry"}
+		}
+		argsCopy := append([]string(nil), c.Args...)
+		if argsCopy == nil {
+			argsCopy = []string{}
+		}
+		if len(envCopy) == 0 {
+			envCopy = nil
+		}
+		admitted[id] = Check{Tool: Tool{Host: c.Tool.Host}, Args: argsCopy, Env: envCopy, Params: Params{Dir: dir}}
+	}
+	p = Policy{
+		Schema:        Schema,
+		Kuku:          CurrentVersion,
+		Line:          Line{Bookmark: line, Checks: "full"},
+		CheckProfiles: map[string][]string{"full": append([]string(nil), selected...)},
+		Checks:        admitted,
+		Limits:        limits,
+		Isolation:     isolation.Clone(),
+		CheckUser:     checkUser.Clone(),
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return Policy{}, invalid("local profile policy JSON: " + err.Error())
+	}
+	p.raw = raw
+	digestBytes := raw
+	if len(binding) > 0 && (binding[0].ProfileSHA256 != "" || len(binding[0].Executables) > 0) {
+		digestBytes, err = json.Marshal(struct {
+			Policy  Policy              `json:"policy"`
+			Binding LocalProfileBinding `json:"binding"`
+		}{Policy: p, Binding: binding[0]})
+		if err != nil {
+			return Policy{}, invalid("local profile binding JSON: " + err.Error())
+		}
+	}
+	sum := sha256.Sum256(digestBytes)
 	p.digest = hex.EncodeToString(sum[:])
 	return p, nil
 }

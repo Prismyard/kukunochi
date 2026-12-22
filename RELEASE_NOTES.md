@@ -1,6 +1,94 @@
-# Kukunochi 0.3.1
+# Kukunochi 0.4.0
 
-## Changes since 0.3.0
+## Changes since 0.3.1
+
+- New and opt-in: worksets. `kuku workset` is the new name for
+  `kuku branch`, which still works. A workset groups exact commits, copies
+  them onto the expected tip and promotes the result through the same checks
+  as `kuku land`. Nothing happens unless you run it. Actions: `create`,
+  `collect`, `list`, `show`, `drop`, `replace`, `compose` (with `--preview`),
+  `promote`, `close` (`--force` for an unpromoted workset with members) and
+  `reconcile`.
+  `promote` takes `--compose`, or reuses an unchanged composed candidate, and
+  no longer needs `--commit`. Inside a `kuku init` project `--profile` is
+  optional. See [Worksets](README.md#worksets).
+- What a workset lands is copies of your commits, with new IDs and a
+  `Kuku-Compose:` trailer in each message. Your own commits and bookmarks stay
+  untouched: compose, drop, replace and close never abandon a commit that you
+  built on or named. `compose` reports per member whether its changes reached
+  the candidate (`SURVIVAL`) and refuses conflicting members with
+  `BRANCH_COMPOSE_CONFLICT`. `--preview` composes, reports and cleans up; it
+  runs no checks. `collect`, `compose` and `promote` take full 40-character
+  commit IDs, not jj names.
+- Workset names may use letters, digits, `/`, `.`, `-` and `_`, up to 128
+  characters (for example `feat/cd`). A closed name cannot be used again.
+  Each collected member gets a `branch-member/...` bookmark that shows in
+  `jj log` and as a Git branch, so `git push --all` would publish it; `close`
+  removes these bookmarks.
+- A workset can land on a Bough instead of `main`: create it with
+  `--bough NAME` or `--destination bough/NAME`. The members are squashed into
+  one commit on the Bough's tip and land through normal Bough custody, which
+  prints `BOUGH_RECEIPT=FILE@SHA256`.
+- New and opt-in: portable receipts. `kuku receipt export` turns a local land,
+  rollback or qualify receipt, a Bough land record, or a Bough fold receipt
+  (`receipts/trunk-generation-native-*.terminal.json`; the `record=` that
+  `kuku bough fold` prints is refused) into a JSON file with no local paths (`kuku.portable-receipt.v1` in an in-toto
+  Statement v1). `kuku receipt verify` checks it offline and can require a
+  candidate, tree, line, operation, policy digest or terminal state. Version 1
+  is unsigned and claims no SLSA level: its digest catches careless edits, it
+  does not prove who made the file. See
+  [Portable Receipts](README.md#portable-receipts).
+- A portable receipt says which policy governed: `policy_source` is
+  `committed` (then `policy_sha256` is the committed `.kuku/policy.json`'s
+  digest and the checks carry their committed names) or `local-profile`
+  (then it is a digest of your local profile: of the profile file for land,
+  rollback and qualify, of its `qualification` section for a Bough land). A receipt that did not record a
+  platform, its members or its policy says so (`not_recorded`), and an
+  expectation about it fails closed instead of matching.
+- Changed: in a project set up with `kuku init` whose base has no committed
+  `.kuku/policy.json`, `kuku check` now runs the check from the local profile
+  that `kuku init` created, with the same environment and timeout as
+  `kuku land`, so `kuku land --compare-check` reports `CHECK_INPUT_MATCH` for
+  the same tree. Before, it stopped with exit 4 (`POLICY_ON_LINE`). It now exits 0
+  (green) or 1 (red), and 4 only when a check cannot be completed (for
+  example `OUTPUT_LIMIT` or `TOOL_PIN_MISMATCH`). If a script reads exit 4
+  as "no policy yet", update it. A candidate that adds a
+  `.kuku/policy.json` is RED with `POLICY_AMENDMENT_REQUIRED`, even if its
+  checks repeat the profile's; `COMMITTED_CHECKS_DIFFER` is added when a
+  committed check runs a command the profile does not. If a committed check
+  needs a tool the profile does not pin, the result is UNAVAILABLE (exit 4,
+  `TOOL_PIN_MISMATCH`). It is still advice only.
+- `kuku qualify` and a trunk `kuku workset promote` print their receipt as
+  `Receipt: FILE@SHA256`, like `kuku land`; the JSON of a promotion carries it
+  as `receipt`. `kuku help receipt` names where every kind of receipt lives.
+- Not available yet: a dedicated check user. No kuku command runs checks as
+  another account yet, so kuku refuses the setting instead of ignoring it.
+  `kuku init` refuses `--check-user` and a `[check_user]` table in
+  `kuku.toml`. `kuku check`, `kuku land`, `kuku qualify`, `kuku rollback`,
+  `kuku workset promote` and Bough checks refuse with `CHECK_USER_UNAVAILABLE`
+  when the local profile, the base's committed `.kuku/policy.json` or the
+  candidate's names one. Two gaps: answering `yes` at the trust prompt of
+  `kuku check` or `kuku land` for a `kuku.toml` with `[check_user]` writes a
+  profile that names it (every command then refuses), and after `main` was
+  moved outside kuku, a recovery `kuku rollback` follows the last tip kuku
+  landed, so a `check_user` only in the moved tip does not stop it.
+  `kuku check-user audit --user NAME` (Linux only) and
+  `kuku check-user render-units` help prepare an account; they change
+  nothing. See
+  [Dedicated check user](README.md#dedicated-check-user-not-available-yet).
+- `kuku init` lists `kuku check`, `kuku status --profile ...` and `kuku land`
+  as next steps. `kuku help exits` covers the new commands.
+- The end-to-end run (`kuku init`, `check`, `land`) passes with the 0.4.0
+  binaries on Linux (`amd64`, `arm64`) and on an Apple M4 (both builds, `amd64`
+  under translation). Worksets and receipts have been run on Linux with
+  jj 0.45.1 only.
+
+The release files, `SHA256SUMS` and `SHA256SUMS.sig.json` (Ed25519, the same
+publisher key `fe0b369d651dd064`) are attached to the `v0.4.0` release.
+
+## Kukunochi 0.3.1 Release Notes
+
+### Changes since 0.3.0
 
 - Kukunochi runs on macOS. The release carries `kuku-darwin-arm64` and
   `kuku-darwin-amd64` beside the Linux binaries. The end-to-end run passes on

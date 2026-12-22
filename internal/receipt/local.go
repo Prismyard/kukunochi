@@ -35,9 +35,10 @@ type LocalObservation struct {
 }
 
 type LocalCheckSpec struct {
-	ID     string   `json:"id"`
-	Argv   []string `json:"argv"`
-	SHA256 string   `json:"sha256"`
+	ID          string   `json:"id"`
+	CommittedID string   `json:"committed_id,omitempty"`
+	Argv        []string `json:"argv"`
+	SHA256      string   `json:"sha256"`
 }
 
 type LocalCheckResult struct {
@@ -60,25 +61,26 @@ type LocalCheckReuse struct {
 }
 
 type LocalIntent struct {
-	PreviousTransaction string             `json:"previous_transaction,omitempty"`
-	PolicyBase          string             `json:"policy_base,omitempty"`
-	QualifyOnly         bool               `json:"qualify_only,omitempty"`
-	ExternalRollback    bool               `json:"external_rollback,omitempty"`
-	Schema              string             `json:"schema"`
-	Authority           bool               `json:"authority"`
-	Projection          string             `json:"projection"`
-	Transaction         string             `json:"transaction"`
-	ReceiptRoot         string             `json:"receipt_root"`
-	Repository          string             `json:"repository"`
-	PrimaryRef          string             `json:"primary_ref"`
-	SettingsSHA256      string             `json:"settings_sha256"`
-	Expected            string             `json:"expected"`
-	Candidate           string             `json:"candidate"`
-	Actor               string             `json:"actor"`
-	RollbackOf          string             `json:"rollback_of"`
-	Qualified           LocalObservation   `json:"qualified"`
-	Checks              []LocalCheckResult `json:"checks"`
-	CreatedAt           string             `json:"created_at"`
+	PreviousTransaction   string             `json:"previous_transaction,omitempty"`
+	PolicyBase            string             `json:"policy_base,omitempty"`
+	QualifyOnly           bool               `json:"qualify_only,omitempty"`
+	ExternalRollback      bool               `json:"external_rollback,omitempty"`
+	Schema                string             `json:"schema"`
+	Authority             bool               `json:"authority"`
+	Projection            string             `json:"projection"`
+	Transaction           string             `json:"transaction"`
+	ReceiptRoot           string             `json:"receipt_root"`
+	Repository            string             `json:"repository"`
+	PrimaryRef            string             `json:"primary_ref"`
+	SettingsSHA256        string             `json:"settings_sha256"`
+	CommittedPolicySHA256 string             `json:"committed_policy_sha256,omitempty"`
+	Expected              string             `json:"expected"`
+	Candidate             string             `json:"candidate"`
+	Actor                 string             `json:"actor"`
+	RollbackOf            string             `json:"rollback_of"`
+	Qualified             LocalObservation   `json:"qualified"`
+	Checks                []LocalCheckResult `json:"checks"`
+	CreatedAt             string             `json:"created_at"`
 }
 
 type LocalTerminal struct {
@@ -134,10 +136,11 @@ func ValidateLocalChecks(specs []LocalCheckSpec, results []LocalCheckResult) err
 		return errors.New("local qualification requires every selected check")
 	}
 	seen := map[string]bool{}
+	seenCommitted := map[string]bool{}
 	var reuse *LocalCheckReuse
 	for i, spec := range specs {
 		r := results[i]
-		if !localText(spec.ID) || seen[spec.ID] || len(spec.Argv) < 1 || len(spec.Argv) > 256 || !state.Hex(spec.SHA256, 64) || !reflect.DeepEqual(spec, r.LocalCheckSpec) || r.RC != 0 || r.Code != "GREEN" || !state.Hex(r.OutputSHA256, 64) || !localPath(r.Dir) || len(r.ExecutedArgv) < 1 || len(r.Env) > 256 {
+		if !localText(spec.ID) || seen[spec.ID] || (spec.CommittedID != "" && (!localText(spec.CommittedID) || seenCommitted[spec.CommittedID])) || len(spec.Argv) < 1 || len(spec.Argv) > 256 || !state.Hex(spec.SHA256, 64) || !reflect.DeepEqual(spec, r.LocalCheckSpec) || r.RC != 0 || r.Code != "GREEN" || !state.Hex(r.OutputSHA256, 64) || !localPath(r.Dir) || len(r.ExecutedArgv) < 1 || len(r.Env) > 256 {
 			return fmt.Errorf("local check %d is missing, changed, or not green", i+1)
 		}
 		for _, arg := range append(append([]string{}, spec.Argv...), r.ExecutedArgv...) {
@@ -165,6 +168,9 @@ func ValidateLocalChecks(specs []LocalCheckSpec, results []LocalCheckResult) err
 			envKeys[key] = true
 		}
 		seen[spec.ID] = true
+		if spec.CommittedID != "" {
+			seenCommitted[spec.CommittedID] = true
+		}
 	}
 	return nil
 }
@@ -216,7 +222,7 @@ func DecodeLocalPair(intentRaw, terminalRaw []byte, policy ValidationPolicy) (Lo
 	if err != nil {
 		return i, t, err
 	}
-	if i.Schema != LocalIntentSchema || t.Schema != LocalTerminalSchema || i.Authority || t.Authority || i.Projection != "none" || t.Projection != "none" || !strings.HasPrefix(i.Transaction, string(FamilyLocalRef)+"-") || !state.Hex(strings.TrimPrefix(i.Transaction, string(FamilyLocalRef)+"-"), 32) || i.Transaction != t.Transaction || t.IntentSHA256 != state.Digest(intentRaw) || i.ReceiptRoot != policy.ReceiptRoot || i.Repository != policy.RepositoryRoot || profile.IsReservedRepository(i.Repository) || i.PrimaryRef != primary || !state.Hex(i.SettingsSHA256, 64) || !state.Hex(i.Expected, 40) || !state.Hex(i.Candidate, 40) || (i.Expected == i.Candidate) != i.QualifyOnly || i.QualifyOnly && i.RollbackOf != "" || !localText(i.Actor) || i.RollbackOf != "" && !state.Hex(i.RollbackOf, 40) || !validLocalObservation(i.Qualified) || i.Qualified.Primary != i.Expected || i.Qualified.Git != i.Expected || !i.Qualified.ExpectedAncestor || !i.QualifyOnly && (len(i.Qualified.CandidateParents) != 1 || len(i.Qualified.RangeMerges) != 0) || i.RollbackOf != "" && i.Qualified.CandidateParents[0] != i.Expected {
+	if i.Schema != LocalIntentSchema || t.Schema != LocalTerminalSchema || i.Authority || t.Authority || i.Projection != "none" || t.Projection != "none" || !strings.HasPrefix(i.Transaction, string(FamilyLocalRef)+"-") || !state.Hex(strings.TrimPrefix(i.Transaction, string(FamilyLocalRef)+"-"), 32) || i.Transaction != t.Transaction || t.IntentSHA256 != state.Digest(intentRaw) || i.ReceiptRoot != policy.ReceiptRoot || i.Repository != policy.RepositoryRoot || profile.IsReservedRepository(i.Repository) || i.PrimaryRef != primary || !state.Hex(i.SettingsSHA256, 64) || (i.CommittedPolicySHA256 != "" && !state.Hex(i.CommittedPolicySHA256, 64)) || !state.Hex(i.Expected, 40) || !state.Hex(i.Candidate, 40) || (i.Expected == i.Candidate) != i.QualifyOnly || i.QualifyOnly && i.RollbackOf != "" || !localText(i.Actor) || i.RollbackOf != "" && !state.Hex(i.RollbackOf, 40) || !validLocalObservation(i.Qualified) || i.Qualified.Primary != i.Expected || i.Qualified.Git != i.Expected || !i.Qualified.ExpectedAncestor || !i.QualifyOnly && (len(i.Qualified.CandidateParents) != 1 || len(i.Qualified.RangeMerges) != 0) || i.RollbackOf != "" && i.Qualified.CandidateParents[0] != i.Expected {
 		return fail("local receipt binding differs")
 	}
 	if _, err := profile.ProtectedReference(i.PrimaryRef); err != nil || !localPath(i.Repository) || !localPath(i.ReceiptRoot) {
@@ -232,6 +238,9 @@ func DecodeLocalPair(intentRaw, terminalRaw []byte, policy ValidationPolicy) (Lo
 	}
 	specs := make([]LocalCheckSpec, len(i.Checks))
 	for n, check := range i.Checks {
+		if i.CommittedPolicySHA256 == "" && check.CommittedID != "" {
+			return fail("local receipt committed check binding differs")
+		}
 		specs[n] = check.LocalCheckSpec
 	}
 	if err := ValidateLocalChecks(specs, i.Checks); err != nil {

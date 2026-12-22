@@ -394,6 +394,13 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 	if d.Policy != "wild" || d.Mode() != settings.LandingLocal {
 		return WriteResult(land.LocalResult{}, errors.New("local landing requires a wild profile with landing_mode=local"), asJSON, streams)
 	}
+	if d.Qualification.Qualification != nil && d.Qualification.Qualification.CheckUser != nil {
+		return WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate}, &kukupolicy.Error{
+			Code:    "CHECK_USER_UNAVAILABLE",
+			Message: "check_user is not available in this release",
+			Fix:     "remove [check_user] from kuku.toml and re-run kuku init; dedicated check-user execution is not available in this release",
+		}, asJSON, streams)
+	}
 	if d.RepositoryIdentity == nil {
 		return WriteResult(land.LocalResult{}, errors.New("REPOSITORY_IDENTITY_REQUIRED: freeze a local profile bound to this repository"), asJSON, streams)
 	}
@@ -533,10 +540,20 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 	for _, check := range selected {
 		checks = append(checks, land.LocalCheckSpec{ID: check.ID, Argv: append([]string{}, check.Argv...), SHA256: check.SHA256})
 	}
+	var committedPolicySHA256 string
 	if d.JJ.Provenance == settings.LocalBytePin {
-		if err := requireLocalChecks(d, baseTree, checkTree, checks); err != nil {
-			return WriteResult(land.LocalResult{}, err, asJSON, streams)
+		resolved, err := requireLocalChecks(d, baseTree, checkTree, checks)
+		if err != nil {
+			return WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate, Before: tip}, err, asJSON, streams)
 		}
+		if resolved.Governed {
+			committedPolicySHA256 = resolved.PolicySHA256
+			for idx, id := range resolved.CheckIDs {
+				checks[idx].CommittedID = id
+			}
+		}
+	} else if err := kukucheck.RefuseCommittedCheckUser(baseTree, checkTree); err != nil {
+		return WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate, Before: tip}, err, asJSON, streams)
 	}
 	if !qualify {
 		approval := ReviewApprovalFrom(ctx)
@@ -721,7 +738,7 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 			return err
 		},
 	}
-	request := land.LocalRequest{PolicyBase: baseCommit, QualifyOnly: qualify, ExternalRollback: externalRollback, Candidate: candidate, Expected: expected, Actor: actor, RollbackOf: good, Checks: checks}
+	request := land.LocalRequest{PolicyBase: baseCommit, CommittedPolicySHA256: committedPolicySHA256, QualifyOnly: qualify, ExternalRollback: externalRollback, Candidate: candidate, Expected: expected, Actor: actor, RollbackOf: good, Checks: checks}
 	discarded := false
 	if good != "" {
 
@@ -770,24 +787,24 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 	return writeLocalResult(result, localRecoveryError(d, reference, err), asJSON, streams, good != "")
 }
 
-func requireLocalChecks(d settings.DTO, base, candidate *bundle.PortableTree, checks []land.LocalCheckSpec) error {
+func requireLocalChecks(d settings.DTO, base, candidate *bundle.PortableTree, checks []land.LocalCheckSpec) (kukucheck.CommittedResolution, error) {
 	path, err := plan.ExecutionPath(d.Qualification)
 	if err != nil {
-		return err
+		return kukucheck.CommittedResolution{}, err
 	}
 	defaults := localCheckEnvironment(path, reuseHome, reuseTmp)
 	var configured []kukucheck.Command
 	for _, check := range checks {
 		argv, env, err := CheckCommand(check.Argv, append([]string(nil), defaults...))
 		if err != nil {
-			return untrustedToolError{err}
+			return kukucheck.CommittedResolution{}, untrustedToolError{err}
 		}
 		if err = concreteCheck(argv); err != nil {
-			return untrustedToolError{err}
+			return kukucheck.CommittedResolution{}, untrustedToolError{err}
 		}
 		configured = append(configured, kukucheck.Command{Argv: argv, Env: env, Isolation: d.Qualification.Qualification.Isolation.Effective()})
 	}
-	return kukucheck.RequireCommittedList(base, candidate, d.Lines().Primary, path, defaults, configured)
+	return kukucheck.ResolveCommittedList(base, candidate, d.Lines().Primary, path, defaults, configured)
 }
 
 func concreteCheck(argv []string) error {
@@ -944,7 +961,7 @@ func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams g
 	message := ""
 
 	landingReceipt := ""
-	if err == nil && result.State == "LANDED" && result.TerminalPublished && result.TerminalPath != "" && state.Hex(result.TerminalSHA256, 64) {
+	if err == nil && (result.State == "LANDED" || result.State == "QUALIFIED") && result.TerminalPublished && result.TerminalPath != "" && state.Hex(result.TerminalSHA256, 64) {
 		landingReceipt = result.TerminalPath + "@" + result.TerminalSHA256
 	}
 	if err != nil {
@@ -1187,7 +1204,7 @@ func RunCommittedCheck(ctx context.Context, candidate *bundle.PortableTree, spec
 	if err = concreteCheck(argv); err != nil {
 		return result, untrustedToolError{err}
 	}
-	checks, err := qualification.RunFreshCommands(ctx, []qualification.AdviceCheck{{ID: spec.ID, Argv: argv, Env: environment, Dir: tree, SHA256: spec.SHA256}}, qualification.AdviceLimits{OutputBytes: outputCap, Timeout: 24 * time.Hour})
+	checks, err := qualification.RunFreshCommands(ctx, []qualification.AdviceCheck{{ID: spec.ID, Argv: argv, Env: environment, Dir: tree, SHA256: spec.SHA256}}, qualification.AdviceLimits{OutputBytes: outputCap, Timeout: kukupolicy.LocalLandTimeoutSeconds * time.Second})
 	if err != nil || len(checks) != 1 {
 		return result, errors.Join(err, errors.New("fresh command executor returned no exact check result"))
 	}
@@ -1264,8 +1281,7 @@ func checkRemedy(code string, outputCap int64) string {
 }
 
 func localCheckEnvironment(executionPath, home, tmp string) []string {
-	environment := kukupolicy.ExecutionEnvironment(nil, executionPath, home, tmp)
-	return append(environment, "GOENV=off", "GOPROXY=off", "GOSUMDB=off", "GOWORK=off", "GOFLAGS=-mod=readonly")
+	return kukupolicy.ExecutionEnvironment(kukupolicy.LocalLandEnvDefaults(), executionPath, home, tmp)
 }
 
 func CheckCommand(input, environment []string) ([]string, []string, error) {

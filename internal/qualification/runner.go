@@ -29,7 +29,7 @@ const (
 	RunnerRequestSchema    = "bifrost.guard-qualification-runner-request.v1"
 	RunnerResultSchema     = "bifrost.guard-qualification-runner-result.v1"
 	RunnerResultSchemaV2   = "bifrost.guard-qualification-runner-result.v2"
-	MaxRunnerResponseBytes = 24 << 20
+	MaxRunnerResponseBytes = plan.RunnerReplyBudgetBytes
 )
 
 var ErrTransport = errors.New("QUALIFY_TRANSPORT_STOP")
@@ -872,6 +872,22 @@ func validateRunnerResultFields(p plan.Profile, request RunnerRequest, raw []byt
 	return nil
 }
 
+const (
+	dailySharedGoProcs = "GOMAXPROCS=2"
+	dailyAloneGoProcs  = "GOMAXPROCS=4"
+)
+
+func dailyFanoutBound(p plan.Profile, request RunnerRequest) []string {
+	if request.Daily == nil {
+		return nil
+	}
+	procs := dailyAloneGoProcs
+	if len(parallelCheckAdmissions(p, request.Checks)) != 0 {
+		procs = dailySharedGoProcs
+	}
+	return []string{procs, "CARGO_BUILD_JOBS=2"}
+}
+
 func parallelCheckAdmissions(p plan.Profile, selected []plan.RequiredCheck) map[string]bool {
 	safe := make(map[string]bool)
 	wanted := make(map[string]bool)
@@ -1021,10 +1037,7 @@ func runReceived(ctx context.Context, p plan.Profile, request RunnerRequest, roo
 	if err != nil {
 		return RunnerResult{}, fmt.Errorf("%w: execution PATH: %v", ErrTransport, err)
 	}
-	if request.Daily != nil {
-
-		environment = append(environment, "GOMAXPROCS=2", "CARGO_BUILD_JOBS=2")
-	}
+	environment = append(environment, dailyFanoutBound(p, request)...)
 	if laneTmp != "" {
 		environment = append(environment, "TMPDIR="+laneTmp)
 	}

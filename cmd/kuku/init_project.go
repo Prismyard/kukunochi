@@ -67,6 +67,9 @@ func inheritProjectSettings(request *kukusetup.Request, config kukuproject.Confi
 	if !seen["--isolation"] {
 		request.Isolation = config.Isolation.Clone()
 	}
+	if !seen["--check-user"] {
+		request.CheckUser = config.CheckUser.Clone()
+	}
 }
 
 func sameProjectSettings(a, b kukuproject.Config) bool {
@@ -139,6 +142,9 @@ func showProjectTools(diag io.Writer, config kukuproject.Config, selected kukuse
 	if err == nil && config.Isolation != nil {
 		_, err = fmt.Fprintf(diag, "isolation: %s\n", config.Isolation.Describe())
 	}
+	if err == nil && config.CheckUser != nil {
+		_, err = fmt.Fprintf(diag, "check_user: %s\n", config.CheckUser.Describe())
+	}
 	if err == nil && config.JJGuardProfile != nil {
 		var enabled []string
 		for _, sw := range config.JJGuardProfile.Switches() {
@@ -165,8 +171,22 @@ func showProjectTools(diag io.Writer, config kukuproject.Config, selected kukuse
 	return err
 }
 
+type initRemedyError struct {
+	message string
+	fix     string
+}
+
+func (e initRemedyError) Error() string  { return e.message }
+func (e initRemedyError) Remedy() string { return e.fix }
+
 func initializeProject(ctx context.Context, request *kukusetup.Request, command string, seen map[string]bool, scanner *bufio.Scanner, terminal bool, diag io.Writer) (kukusetup.Result, error) {
 	var result kukusetup.Result
+	if seen["--check-user"] || request.CheckUser != nil {
+		return result, initRemedyError{
+			message: "check_user is not available in this release",
+			fix:     "remove --check-user; dedicated check-user execution is not available in this release",
+		}
+	}
 	workspace, repository, err := initProjectLocation(request.Repository)
 	if err != nil {
 		return result, err
@@ -182,6 +202,12 @@ func initializeProject(ctx context.Context, request *kukusetup.Request, command 
 		return result, err
 	}
 	if original != nil {
+		if existing.CheckUser != nil {
+			return result, initRemedyError{
+				message: "check_user is not available in this release",
+				fix:     "remove [check_user] from kuku.toml; dedicated check-user execution is not available in this release",
+			}
+		}
 		localConfig := existing
 		if seen["--check"] || seen["--check-tool"] {
 			localConfig.CheckArgsPrivate = false
@@ -500,6 +526,9 @@ func verifyProjectPersistence(workspace, repository string, raw []byte, request 
 	}
 	if request.Isolation != nil {
 		qualification.Qualification.Isolation = request.Isolation.Clone()
+	}
+	if request.CheckUser != nil {
+		qualification.Qualification.CheckUser = request.CheckUser.Clone()
 	}
 	qualification, err = plan.CanonicalProfile(qualification)
 	if err != nil {

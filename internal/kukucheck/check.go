@@ -38,7 +38,26 @@ type Request struct {
 
 	Pins          map[string]ToolPin
 	ProfileGitDir string
+	ProfilePolicy *ProfilePolicy
 	Compare       string
+}
+
+type ProfileCheck struct {
+	ID      string
+	Argv    []string
+	Env     map[string]string
+	ToolSHA string
+}
+
+type ProfilePolicy struct {
+	Line             string
+	ProfileSHA256    string
+	ProfileReference string
+	Checks           []ProfileCheck
+	OutputBytes      int64
+	TimeoutSeconds   int
+	Isolation        *kukupolicy.CheckIsolationPolicy
+	CheckUser        *kukupolicy.CheckUserPolicy
 }
 
 type ToolPin struct {
@@ -77,28 +96,29 @@ type CheckResult struct {
 }
 
 type Report struct {
-	Schema         string        `json:"schema"`
-	Authority      bool          `json:"authority"`
-	Release        bool          `json:"release"`
-	AdviceOnly     bool          `json:"advice_only"`
-	Outcome        string        `json:"outcome"`
-	Code           string        `json:"code"`
-	Message        string        `json:"message"`
-	Fix            string        `json:"fix"`
-	Line           string        `json:"line,omitempty"`
-	Commit         string        `json:"commit,omitempty"`
-	Base           string        `json:"base,omitempty"`
-	Tree           string        `json:"tree,omitempty"`
-	BaseTree       string        `json:"base_tree,omitempty"`
-	TreeSHA256     string        `json:"tree_sha256,omitempty"`
-	PolicySHA256   string        `json:"policy_sha256,omitempty"`
-	PolicySource   string        `json:"policy_source,omitempty"`
-	Isolation      string        `json:"isolation"`
-	Cleanup        string        `json:"cleanup"`
-	ToolClaim      string        `json:"tool_claim"`
-	Issues         []Issue       `json:"issues"`
-	Checks         []CheckResult `json:"checks"`
-	DurationMillis int64         `json:"duration_ms"`
+	Schema           string        `json:"schema"`
+	Authority        bool          `json:"authority"`
+	Release          bool          `json:"release"`
+	AdviceOnly       bool          `json:"advice_only"`
+	Outcome          string        `json:"outcome"`
+	Code             string        `json:"code"`
+	Message          string        `json:"message"`
+	Fix              string        `json:"fix"`
+	Line             string        `json:"line,omitempty"`
+	Commit           string        `json:"commit,omitempty"`
+	Base             string        `json:"base,omitempty"`
+	Tree             string        `json:"tree,omitempty"`
+	BaseTree         string        `json:"base_tree,omitempty"`
+	TreeSHA256       string        `json:"tree_sha256,omitempty"`
+	PolicySHA256     string        `json:"policy_sha256,omitempty"`
+	PolicySource     string        `json:"policy_source,omitempty"`
+	ProfileReference string        `json:"profile_reference,omitempty"`
+	Isolation        string        `json:"isolation"`
+	Cleanup          string        `json:"cleanup"`
+	ToolClaim        string        `json:"tool_claim"`
+	Issues           []Issue       `json:"issues"`
+	Checks           []CheckResult `json:"checks"`
+	DurationMillis   int64         `json:"duration_ms"`
 }
 
 var removeScratch = qualification.RemoveScratch
@@ -262,24 +282,42 @@ func Run(ctx context.Context, req Request) (report Report) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return unavailable(report, "POLICY_UNAVAILABLE", err.Error(), "commit a regular readable .kuku/policy.json on the base")
 	}
+	var p kukupolicy.Policy
+	var directTools map[string]string
 	if errors.Is(err, os.ErrNotExist) {
-		if req.Policy == "" {
+		switch {
+		case req.Policy != "":
+			raw, err = explicitPolicy(req.Policy)
+			if err != nil {
+				return unavailable(report, "POLICY_INVALID", err.Error(), "pass a regular policy file followed by @ and its exact SHA-256")
+			}
+			report.PolicySource = "explicit-bootstrap"
+			p, err = kukupolicy.Decode(raw)
+			if err != nil {
+				return policyError(report, err)
+			}
+		case req.ProfilePolicy != nil:
+			if req.ProfileGitDir == "" || len(req.Pins) == 0 {
+				return unavailable(report, "POLICY_UNAVAILABLE", "local profile checks require a repository-bound profile with concrete tool pins", "run kuku init for this repository and rerun kuku check")
+			}
+			p, directTools, err = profilePolicyToKukuPolicy(*req.ProfilePolicy, req.Pins)
+			if err != nil {
+				return policyError(report, err)
+			}
+			report.PolicySource = "local-profile"
+			report.ProfileReference = req.ProfilePolicy.ProfileReference
+		default:
 			return unavailable(report, "POLICY_ON_LINE", "the base has no committed policy", "commit .kuku/policy.json on the base, or pass --policy FILE@SHA256 for this advice-only bootstrap")
 		}
-		raw, err = explicitPolicy(req.Policy)
-		if err != nil {
-			return unavailable(report, "POLICY_INVALID", err.Error(), "pass a regular policy file followed by @ and its exact SHA-256")
-		}
-		report.PolicySource = "explicit-bootstrap"
 	} else {
 		if req.Policy != "" {
 			return unavailable(report, "POLICY_ON_LINE", "an explicit policy cannot override the committed base policy", "omit --policy; change policy through a reviewed repository change")
 		}
 		report.PolicySource = "base"
-	}
-	p, err := kukupolicy.Decode(raw)
-	if err != nil {
-		return policyError(report, err)
+		p, err = kukupolicy.Decode(raw)
+		if err != nil {
+			return policyError(report, err)
+		}
 	}
 	report.Line, report.PolicySHA256 = p.Line.Bookmark, p.Digest()
 	candidate, err := bundle.BuildPortable(ctx, gitDir, req.Commit, kukupolicy.MaxWorkBytes)
@@ -288,6 +326,8 @@ func Run(ctx context.Context, req Request) (report Report) {
 	}
 	report.Tree, report.TreeSHA256 = candidate.Tree(), candidate.Digest()
 	policies := []kukupolicy.Policy{p}
+	candidatePolicyValid := false
+	var candidatePolicy kukupolicy.Policy
 	candidateRaw, candidateErr := candidate.ReadFile(PolicyPath, kukupolicy.MaxPolicyBytes)
 	if candidateErr != nil {
 		if report.PolicySource == "base" || !errors.Is(candidateErr, os.ErrNotExist) {
@@ -302,6 +342,8 @@ func Run(ctx context.Context, req Request) (report Report) {
 			}
 			report.Issues = append(report.Issues, Issue{"POLICY_INVALID_IN_CANDIDATE", e.Error(), "repair the candidate policy; the base policy still governs this run"})
 		} else {
+			candidatePolicyValid = true
+			candidatePolicy = cp
 			if cp.Line.Bookmark != p.Line.Bookmark {
 				report.Issues = append(report.Issues, Issue{"POLICY_LINE_CHANGED", "candidate changes the protected line name", "keep the line unchanged in this policy change"})
 			}
@@ -345,21 +387,61 @@ func Run(ctx context.Context, req Request) (report Report) {
 		return unavailable(report, "CHECK_ISOLATION_REFUSED", isoErr.Error(), "keep or strengthen the base policy's isolation boundary; weakening via CLI is not permitted")
 	}
 	report.Isolation = effectiveIsolation.Describe()
+	if report.PolicySource == "local-profile" && candidatePolicyValid {
+		defaults := kukupolicy.ExecutionEnvironment(kukupolicy.LocalLandEnvDefaults(), pathValue, "", "")
+		configured := make([]Command, 0, len(p.SelectedIDs()))
+		for _, id := range p.SelectedIDs() {
+			check := p.Checks[id]
+			argv := append([]string{directTools[id]}, check.Args...)
+			env := kukupolicy.ExecutionEnvironment(check.Env, pathValue, "", "")
+			configured = append(configured, Command{Argv: argv, Env: env, Isolation: effectiveIsolation})
+		}
+		if covErr := RequireCommittedList(base, candidate, p.Line.Bookmark, pathValue, defaults, configured); covErr != nil {
+			var pErr *kukupolicy.Error
+			if errors.As(covErr, &pErr) {
+				report.Issues = append(report.Issues, Issue{pErr.Code, pErr.Message, pErr.Fix})
+			} else {
+				report.Issues = append(report.Issues, Issue{"COMMITTED_CHECKS_DIFFER", covErr.Error(), "align the committed .kuku/policy.json with the local profile checks before landing"})
+			}
+		}
+	}
+	if p.CheckUser != nil {
+		report.Isolation = p.CheckUser.Describe()
+		return unavailable(report, "CHECK_USER_UNAVAILABLE",
+			"check_user is not available in this release ("+p.CheckUser.Describe()+"); refusing to run checks as the caller UID",
+			"remove check_user from your profile/kuku.toml and .kuku/policy.json; dedicated check-user execution is not available in this release")
+	}
+	if candidatePolicyValid && candidatePolicy.CheckUser != nil {
+		report.Isolation = candidatePolicy.CheckUser.Describe()
+		return unavailable(report, "CHECK_USER_UNAVAILABLE",
+			"check_user is not available in this release ("+candidatePolicy.CheckUser.Describe()+"); refusing to run checks as the caller UID",
+			"remove check_user from .kuku/policy.json; dedicated check-user execution is not available in this release")
+	}
 	var inputs []Command
-	for _, policy := range policies {
+	for policyIndex, policy := range policies {
 		if ctx.Err() != nil {
 			return unavailable(report, "CHECK_CANCELLED", ctx.Err().Error(), "rerun the same check when ready")
 		}
 		if candidate.ByteCount() > policy.Limits.WorkBytes {
 			return unavailable(report, "WORK_ROOT_FULL", "candidate tree exceeds policy limits.work_bytes", "raise the reviewed input-tree limit or reduce the candidate tree")
 		}
+		if policy.CheckUser != nil {
+			report.Isolation = policy.CheckUser.Describe()
+			return unavailable(report, "CHECK_USER_UNAVAILABLE",
+				"check_user is not available in this release ("+policy.CheckUser.Describe()+"); refusing to run checks as the caller UID",
+				"remove check_user from your profile/kuku.toml and .kuku/policy.json; dedicated check-user execution is not available in this release")
+		}
 		policyIso, err := resolveCheckIsolation(policy.Isolation, req.Isolation)
 		if err != nil {
 			return unavailable(report, "CHECK_ISOLATION_REFUSED", err.Error(), "keep or strengthen the policy's isolation boundary")
 		}
 		report.Isolation = policyIso.Describe()
+		var policyTools map[string]string
+		if policyIndex == 0 {
+			policyTools = directTools
+		}
 		for _, id := range policy.SelectedIDs() {
-			result, cleanupErr := runCheck(ctx, candidate, policy, id, work, pathValue, policyIso, req.Pins)
+			result, cleanupErr := runCheck(ctx, candidate, policy, id, work, pathValue, policyIso, req.Pins, policyTools[id])
 			report.Checks = append(report.Checks, result)
 			check := policy.Checks[id]
 			argv := result.Argv
@@ -459,10 +541,12 @@ func resolveCheckIsolation(policyIso, reqIso *kukupolicy.CheckIsolationPolicy) (
 	return over, nil
 }
 
-func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupolicy.Policy, id, work, pathValue string, isolation kukupolicy.CheckIsolationPolicy, pins map[string]ToolPin) (result CheckResult, cleanupErr error) {
+func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupolicy.Policy, id, work, pathValue string, isolation kukupolicy.CheckIsolationPolicy, pins map[string]ToolPin, directTool string) (result CheckResult, cleanupErr error) {
 	check := policy.Checks[id]
 	toolName := check.Tool.Host
-	if toolName == "" {
+	if directTool != "" {
+		toolName = directTool
+	} else if toolName == "" {
 		toolName = check.Tool.Tree
 	}
 	result = CheckResult{ID: id, PolicySHA256: policy.Digest(), Argv: append([]string{toolName}, check.Args...), Env: []string{}, RC: 255}
@@ -486,7 +570,15 @@ func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupo
 			return fail("WORK_ROOT_UNAVAILABLE", err)
 		}
 	}
-	executable, err := resolveTool(check.Tool, tree, pathValue)
+	var executable string
+	if directTool != "" {
+		if !filepath.IsAbs(directTool) || filepath.Clean(directTool) != directTool {
+			return fail("TOOL_UNAVAILABLE", errors.New("profile check executable must be a clean absolute path"))
+		}
+		executable, err = filepath.EvalSymlinks(directTool)
+	} else {
+		executable, err = resolveTool(check.Tool, tree, pathValue)
+	}
 	if err != nil {
 		return fail("TOOL_UNAVAILABLE", err)
 	}
@@ -504,7 +596,14 @@ func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupo
 		return fail("TOOL_UNAVAILABLE", err)
 	}
 	envList := kukupolicy.ExecutionEnvironment(check.Env, pathValue, home, tmp)
-	binding := pins[executable]
+	binding, hasBinding := pins[executable]
+	if !hasBinding && directTool != "" {
+		binding, hasBinding = pins[directTool]
+	}
+	if directTool != "" && (!hasBinding || binding.SHA256 != pin) {
+		result.ToolSHA256 = pin
+		return fail("TOOL_PIN_MISMATCH", errors.New("the selected profile does not pin this concrete executable with its current bytes"))
+	}
 	if pins != nil && check.Tool.Host != "" && binding.SHA256 != pin {
 		result.ToolSHA256 = pin
 		return fail("TOOL_PIN_MISMATCH", errors.New("the selected profile does not pin this concrete executable with its current bytes"))
@@ -567,6 +666,57 @@ func runCheck(ctx context.Context, candidate *bundle.PortableTree, policy kukupo
 	return result, nil
 }
 
+func profilePolicyToKukuPolicy(pp ProfilePolicy, pins map[string]ToolPin) (kukupolicy.Policy, map[string]string, error) {
+	if len(pp.Checks) == 0 {
+		return kukupolicy.Policy{}, nil, &kukupolicy.Error{Code: "POLICY_UNAVAILABLE", Message: "local profile has no configured checks", Fix: "run kuku init with --check to configure a check command"}
+	}
+	checks := make(map[string]kukupolicy.Check, len(pp.Checks))
+	selected := make([]string, 0, len(pp.Checks))
+	directTools := make(map[string]string, len(pp.Checks))
+	execBindings := make(map[string]kukupolicy.ExecutableBinding, len(pp.Checks))
+	for _, pc := range pp.Checks {
+		if len(pc.Argv) == 0 || !filepath.IsAbs(pc.Argv[0]) || filepath.Clean(pc.Argv[0]) != pc.Argv[0] {
+			return kukupolicy.Policy{}, nil, &kukupolicy.Error{Code: "POLICY_UNAVAILABLE", Message: "local profile check " + pc.ID + " requires a clean absolute executable", Fix: "run kuku init again to rebind the check executable"}
+		}
+		if !validSHA(pc.ToolSHA) {
+			return kukupolicy.Policy{}, nil, &kukupolicy.Error{Code: "TOOL_PIN_MISMATCH", Message: "local profile check " + pc.ID + " has no valid tool SHA-256 pin", Fix: "run kuku init again to rebind the check executable"}
+		}
+		pin, ok := pins[pc.Argv[0]]
+		if !ok || pin.SHA256 != pc.ToolSHA {
+			return kukupolicy.Policy{}, nil, &kukupolicy.Error{Code: "TOOL_PIN_MISMATCH", Message: "local profile check " + pc.ID + " does not match its concrete tool pin", Fix: "run kuku init again to rebind the check executable"}
+		}
+		var env map[string]string
+		if len(pc.Env) > 0 {
+			env = make(map[string]string, len(pc.Env))
+			for k, v := range pc.Env {
+				env[k] = v
+			}
+		}
+		checks[pc.ID] = kukupolicy.Check{
+			Tool:   kukupolicy.Tool{Host: filepath.Base(pc.Argv[0])},
+			Args:   append([]string(nil), pc.Argv[1:]...),
+			Env:    env,
+			Params: kukupolicy.Params{Dir: "."},
+		}
+		selected = append(selected, pc.ID)
+		directTools[pc.ID] = pc.Argv[0]
+		execBindings[pc.ID] = kukupolicy.ExecutableBinding{Path: pc.Argv[0], SHA256: pc.ToolSHA}
+	}
+	limits := kukupolicy.Limits{
+		OutputBytes:    pp.OutputBytes,
+		TimeoutSeconds: pp.TimeoutSeconds,
+		WorkBytes:      kukupolicy.DefaultWorkBytes,
+	}
+	p, err := kukupolicy.FromLocalProfile(pp.Line, checks, selected, limits, pp.Isolation, pp.CheckUser, kukupolicy.LocalProfileBinding{
+		ProfileSHA256: pp.ProfileSHA256,
+		Executables:   execBindings,
+	})
+	if err != nil {
+		return kukupolicy.Policy{}, nil, err
+	}
+	return p, directTools, nil
+}
+
 func explicitPolicy(spec string) ([]byte, error) {
 	file, digest, ok := strings.Cut(spec, "@")
 	if !ok || file == "" || len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" {
@@ -625,12 +775,61 @@ func sameSelected(a, b kukupolicy.Policy) bool {
 	return true
 }
 
+type CommittedResolution struct {
+	Governed     bool
+	PolicySHA256 string
+	CheckIDs     map[int]string
+}
+
+func RefuseCommittedCheckUser(trees ...*bundle.PortableTree) error {
+	var priorDigest string
+	for _, tree := range trees {
+		if tree == nil {
+			continue
+		}
+		raw, err := tree.ReadFile(PolicyPath, kukupolicy.MaxPolicyBytes)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return &kukupolicy.Error{
+				Code:    "COMMITTED_POLICY_UNREADABLE",
+				Message: "committed check policy is unreadable: " + err.Error(),
+				Fix:     "restore a supported regular .kuku/policy.json before landing",
+			}
+		}
+		digest := hash(raw)
+		if priorDigest != "" && digest == priorDigest {
+			continue
+		}
+		priorDigest = digest
+		p, err := kukupolicy.Decode(raw)
+		if err != nil {
+			return err
+		}
+		if p.CheckUser != nil {
+			return &kukupolicy.Error{
+				Code:    "CHECK_USER_UNAVAILABLE",
+				Message: "check_user is not available in this release",
+				Fix:     "remove check_user from .kuku/policy.json; dedicated check-user execution is not available in this release",
+			}
+		}
+	}
+	return nil
+}
+
 func RequireCommittedList(base, candidate *bundle.PortableTree, line, path string, defaults []string, configured []Command) error {
-	refuse := func(message string) error {
-		return &kukupolicy.Error{Code: "COMMITTED_CHECKS_DIFFER", Message: message,
+	_, err := ResolveCommittedList(base, candidate, line, path, defaults, configured)
+	return err
+}
+
+func ResolveCommittedList(base, candidate *bundle.PortableTree, line, path string, defaults []string, configured []Command) (CommittedResolution, error) {
+	refuse := func(message string) (CommittedResolution, error) {
+		return CommittedResolution{}, &kukupolicy.Error{Code: "COMMITTED_CHECKS_DIFFER", Message: message,
 			Fix: "compare the selected checks with the committed .kuku/policy.json and bind the required concrete tools. A local replacement or an extra shell check cannot waive them"}
 	}
 	var prior *kukupolicy.Policy
+	var resolved CommittedResolution
 	for _, tree := range []*bundle.PortableTree{base, candidate} {
 		raw, err := tree.ReadFile(PolicyPath, kukupolicy.MaxPolicyBytes)
 		if errors.Is(err, os.ErrNotExist) && prior == nil {
@@ -644,16 +843,24 @@ func RequireCommittedList(base, candidate *bundle.PortableTree, line, path strin
 		}
 		p, err := kukupolicy.Decode(raw)
 		if err != nil {
-			return err
+			return CommittedResolution{}, err
+		}
+		if p.CheckUser != nil {
+			return CommittedResolution{}, &kukupolicy.Error{
+				Code:    "CHECK_USER_UNAVAILABLE",
+				Message: "check_user is not available in this release",
+				Fix:     "remove check_user from .kuku/policy.json; dedicated check-user execution is not available in this release",
+			}
 		}
 		if p.Line.Bookmark != line {
 			return refuse("the committed policy names a different protected line")
 		}
 		if prior != nil && len(changedChecks(*prior, p)) != 0 {
-			return &kukupolicy.Error{Code: "POLICY_AMENDMENT_REQUIRED", Message: "candidate removes or changes committed checks", Fix: "review the policy amendment explicitly. Local profile changes cannot authorize it"}
+			return CommittedResolution{}, &kukupolicy.Error{Code: "POLICY_AMENDMENT_REQUIRED", Message: "candidate removes or changes committed checks", Fix: "review the policy amendment explicitly. Local profile changes cannot authorize it"}
 		}
 		prior = &p
 		position := 0
+		matchedIDs := make(map[int]string, len(p.SelectedIDs()))
 		for _, id := range p.SelectedIDs() {
 			required := p.Checks[id]
 			if required.Tool.Tree != "" || filepath.Clean(required.Params.Dir) != "." {
@@ -669,6 +876,7 @@ func RequireCommittedList(base, candidate *bundle.PortableTree, line, path strin
 			}
 			matched := false
 			for position < len(configured) {
+				idx := position
 				c := configured[position]
 				position++
 				if !reflect.DeepEqual(c.Argv, append([]string{tool}, required.Args...)) || len(c.Env) != len(expected) {
@@ -683,6 +891,7 @@ func RequireCommittedList(base, candidate *bundle.PortableTree, line, path strin
 					want.EffectiveLauncherVerification() == kukupolicy.LauncherVerifyPinned && actual.EffectiveLauncherVerification() != kukupolicy.LauncherVerifyPinned {
 					return refuse("check " + id + " requires stronger isolation than the local profile")
 				}
+				matchedIDs[idx] = id
 				matched = true
 				break
 			}
@@ -690,8 +899,13 @@ func RequireCommittedList(base, candidate *bundle.PortableTree, line, path strin
 				return refuse("configured checks do not cover committed check " + id + " in order with the required command and environment")
 			}
 		}
+		resolved = CommittedResolution{
+			Governed:     true,
+			PolicySHA256: p.Digest(),
+			CheckIDs:     matchedIDs,
+		}
 	}
-	return nil
+	return resolved, nil
 }
 
 func RequireCommittedReview(base, candidate *bundle.PortableTree, actor string, classes []string, approval string) error {

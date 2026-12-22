@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 var ErrStore = errors.New("qualification artifact store refused")
@@ -171,36 +172,8 @@ func publishArtifact(directory, name string, raw []byte) error {
 	defer root.Close()
 
 	if _, err := root.Lstat(name); err == nil {
-		old, err := readArtifact(directory, name, MaxBytes, int64(len(raw)))
-		if err != nil || string(old) != string(raw) {
-			return ErrStore
-		}
-		file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-		if err != nil {
-			return ErrStore
-		}
-		info, statErr := file.Stat()
-		named, namedErr := root.Lstat(name)
-		var retained []byte
-		if statErr == nil && namedErr == nil && info.Mode().IsRegular() && info.Mode().Perm() == 0o444 && info.Size() == int64(len(raw)) && os.SameFile(info, named) {
-			retained, err = io.ReadAll(io.LimitReader(file, MaxBytes+1))
-		} else {
-			err = ErrStore
-		}
-		if err == nil && string(retained) != string(raw) {
-			err = ErrStore
-		}
-		if err == nil {
-			err = file.Sync()
-		}
-		closeErr := file.Close()
-		if err != nil || closeErr != nil {
-			return ErrStore
-		}
-		if err := checkArtifactDirectory(directory, root, identity); err != nil {
-			return err
-		}
-		return syncArtifactDirectory(root)
+		waitForSingleLink(root, name, time.Second)
+		return verifyPublishedArtifact(directory, root, identity, name, raw)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return ErrStore
 	}
@@ -232,6 +205,11 @@ func publishArtifact(directory, name string, raw []byte) error {
 	}
 	if err == nil {
 		err = root.Link(temporary, name)
+		if errors.Is(err, os.ErrExist) {
+			_ = root.Remove(temporary)
+			waitForSingleLink(root, name, time.Second)
+			return verifyPublishedArtifact(directory, root, identity, name, raw)
+		}
 	}
 	if err == nil {
 		err = root.Remove(temporary)
@@ -243,6 +221,54 @@ func publishArtifact(directory, name string, raw []byte) error {
 		return fmt.Errorf("%w: publication: %v", ErrStore, err)
 	}
 	return nil
+}
+
+func waitForSingleLink(root *os.Root, name string, maxWait time.Duration) {
+	deadline := time.Now().Add(maxWait)
+	for time.Now().Before(deadline) {
+		info, statErr := root.Lstat(name)
+		if statErr != nil {
+			return
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || st.Nlink != 2 {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func verifyPublishedArtifact(directory string, root *os.Root, identity os.FileInfo, name string, raw []byte) error {
+	old, err := readArtifact(directory, name, MaxBytes, int64(len(raw)))
+	if err != nil || string(old) != string(raw) {
+		return ErrStore
+	}
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return ErrStore
+	}
+	info, statErr := file.Stat()
+	named, namedErr := root.Lstat(name)
+	var retained []byte
+	if statErr == nil && namedErr == nil && info.Mode().IsRegular() && info.Mode().Perm() == 0o444 && info.Size() == int64(len(raw)) && os.SameFile(info, named) {
+		retained, err = io.ReadAll(io.LimitReader(file, MaxBytes+1))
+	} else {
+		err = ErrStore
+	}
+	if err == nil && string(retained) != string(raw) {
+		err = ErrStore
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	closeErr := file.Close()
+	if err != nil || closeErr != nil {
+		return ErrStore
+	}
+	if err := checkArtifactDirectory(directory, root, identity); err != nil {
+		return err
+	}
+	return syncArtifactDirectory(root)
 }
 
 func readArtifact(directory, name string, max int64, wantSize int64) ([]byte, error) {

@@ -36,14 +36,15 @@ func LocalGenerationFile(ctx context.Context) (*os.File, error) {
 }
 
 type LocalRequest struct {
-	PolicyBase       string
-	QualifyOnly      bool
-	ExternalRollback bool `json:"external_rollback,omitempty"`
-	Candidate        string
-	Expected         string
-	Actor            string
-	RollbackOf       string
-	Checks           []LocalCheckSpec
+	PolicyBase            string
+	CommittedPolicySHA256 string
+	QualifyOnly           bool
+	ExternalRollback      bool `json:"external_rollback,omitempty"`
+	Candidate             string
+	Expected              string
+	Actor                 string
+	RollbackOf            string
+	Checks                []LocalCheckSpec
 }
 
 type LocalResult struct {
@@ -102,6 +103,9 @@ func localRequestValid(r LocalRequest, preparing bool) bool {
 	if r.PolicyBase != "" && !state.Hex(r.PolicyBase, 40) {
 		return false
 	}
+	if r.CommittedPolicySHA256 != "" && !state.Hex(r.CommittedPolicySHA256, 64) {
+		return false
+	}
 	if r.ExternalRollback && (r.RollbackOf == "" || r.QualifyOnly || r.PolicyBase == "" || r.PolicyBase == r.Expected) || r.PolicyBase != "" && !r.QualifyOnly && r.PolicyBase != r.Expected && !r.ExternalRollback {
 		return false
 	}
@@ -109,9 +113,16 @@ func localRequestValid(r LocalRequest, preparing bool) bool {
 		return false
 	}
 	seen := map[string]bool{}
+	seenCommitted := map[string]bool{}
 	for _, check := range r.Checks {
 		if check.ID == "" || seen[check.ID] || len(check.Argv) < 1 || !state.Hex(check.SHA256, 64) {
 			return false
+		}
+		if check.CommittedID != "" {
+			if r.CommittedPolicySHA256 == "" || len(check.CommittedID) > 4096 || strings.ContainsAny(check.CommittedID, "\x00\r\n") || seenCommitted[check.CommittedID] {
+				return false
+			}
+			seenCommitted[check.CommittedID] = true
 		}
 		seen[check.ID] = true
 	}
@@ -299,7 +310,7 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 		if err != nil {
 			return result, err
 		}
-		if request.PolicyBase != original.PolicyBase || request.QualifyOnly != original.QualifyOnly || request.ExternalRollback != original.ExternalRollback || request.Expected != original.Expected || request.Actor != original.Actor || request.RollbackOf != original.RollbackOf || !reflect.DeepEqual(request.Checks, original.Checks) || original.Candidate != "" && request.Candidate != original.Candidate || !localRequestValid(request, false) {
+		if request.PolicyBase != original.PolicyBase || request.CommittedPolicySHA256 != original.CommittedPolicySHA256 || request.QualifyOnly != original.QualifyOnly || request.ExternalRollback != original.ExternalRollback || request.Expected != original.Expected || request.Actor != original.Actor || request.RollbackOf != original.RollbackOf || !reflect.DeepEqual(request.Checks, original.Checks) || original.Candidate != "" && request.Candidate != original.Candidate || !localRequestValid(request, false) {
 			return result, localFailure("local preparation changed the declared transaction contract")
 		}
 		if t.Discard != nil {
@@ -368,7 +379,7 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 	result.TransactionID = string(receipt.FamilyLocalRef) + "-" + hex.EncodeToString(nonce[:])
 	result.IntentPath = filepath.Join(t.ReceiptRoot, result.TransactionID+".intent.json")
 	result.TerminalPath = filepath.Join(t.ReceiptRoot, result.TransactionID+".terminal.json")
-	intent := receipt.LocalIntent{PreviousTransaction: previous, PolicyBase: request.PolicyBase, Schema: receipt.LocalIntentSchema, Projection: "none", Transaction: result.TransactionID, ReceiptRoot: t.ReceiptRoot, Repository: t.Repository, PrimaryRef: t.PrimaryReference, SettingsSHA256: t.SettingsSHA256, Expected: request.Expected, Candidate: request.Candidate, Actor: request.Actor, RollbackOf: request.RollbackOf, QualifyOnly: request.QualifyOnly, ExternalRollback: request.ExternalRollback, Qualified: qualified, Checks: checks, CreatedAt: t.Now().UTC().Format(time.RFC3339Nano)}
+	intent := receipt.LocalIntent{PreviousTransaction: previous, PolicyBase: request.PolicyBase, Schema: receipt.LocalIntentSchema, Projection: "none", Transaction: result.TransactionID, ReceiptRoot: t.ReceiptRoot, Repository: t.Repository, PrimaryRef: t.PrimaryReference, SettingsSHA256: t.SettingsSHA256, CommittedPolicySHA256: request.CommittedPolicySHA256, Expected: request.Expected, Candidate: request.Candidate, Actor: request.Actor, RollbackOf: request.RollbackOf, QualifyOnly: request.QualifyOnly, ExternalRollback: request.ExternalRollback, Qualified: qualified, Checks: checks, CreatedAt: t.Now().UTC().Format(time.RFC3339Nano)}
 	if t.Predecessor != nil {
 		if err := receipt.ValidateLocalPredecessor(intent, retainedSnapshot, t.policy()); err != nil {
 			return result, err

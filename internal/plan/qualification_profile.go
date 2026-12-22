@@ -48,6 +48,8 @@ type QualificationPolicy struct {
 
 	Isolation *kukupolicy.CheckIsolationPolicy `json:"isolation,omitempty"`
 
+	CheckUser *kukupolicy.CheckUserPolicy `json:"check_user,omitempty"`
+
 	ProtectRecordRoots []string `json:"protect_record_roots,omitempty"`
 }
 
@@ -211,6 +213,12 @@ func canonicalQualificationPolicy(input *QualificationPolicy) (*QualificationPol
 			return nil, invalid("Profile check isolation policy: " + err.Error())
 		}
 		policy.Isolation = input.Isolation.Clone()
+	}
+	if input.CheckUser != nil {
+		if err := input.CheckUser.Validate(false); err != nil {
+			return nil, invalid("Profile check user policy: " + err.Error())
+		}
+		policy.CheckUser = input.CheckUser.Clone()
 	}
 	if len(input.ProtectRecordRoots) > 0 {
 		if len(input.ProtectRecordRoots) > kukupolicy.MaxExtraROPaths {

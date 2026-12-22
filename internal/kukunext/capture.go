@@ -36,6 +36,7 @@ func captureHistory(ctx context.Context, histories map[string][]qualification.Qu
 		qualified bool
 	}
 	byQualification := map[string]previous{}
+	byRowID := map[string]previous{}
 	trees := map[string]string{}
 	var repository string
 	var tools qualification.ToolchainBinding
@@ -129,6 +130,18 @@ func captureHistory(ctx context.Context, histories map[string][]qualification.Qu
 			}
 			depth = prior.depth + 1
 			item.DependsOn = []string{prior.id}
+		} else if v.PendingPredecessor != nil {
+			prior, ok := byRowID[v.PendingPredecessor.RowID]
+			if !ok ||
+				prior.id != v.PendingPredecessor.RowID ||
+				prior.key.PlanSHA256 != v.PendingPredecessor.PlanSHA256 ||
+				prior.key.Carrier != v.PendingPredecessor.Carrier ||
+				prior.key.Base != v.PendingPredecessor.Base ||
+				prior.depth >= v.Profile.MaxStackDepth {
+				return fail("pending predecessor is missing, out of order, different or beyond the depth limit · include the full stacked chain in the capture window")
+			}
+			depth = prior.depth + 1
+			item.DependsOn = []string{prior.id}
 		}
 		if includePaths {
 			deletes := map[string]bool{}
@@ -143,8 +156,10 @@ func captureHistory(ctx context.Context, histories map[string][]qualification.Qu
 				item.Changes = append(item.Changes, Change{Path: path, Kind: kind})
 			}
 		}
-		byQualification[row.Qualification] = previous{key: *qualification.PredecessorOf(rec), id: row.ID, depth: depth,
+		prev := previous{key: *qualification.PredecessorOf(rec), id: row.ID, depth: depth,
 			qualified: q.Result == "GREEN" && len(history) >= 2 && history[1].State == "QUALIFIED"}
+		byQualification[row.Qualification] = prev
+		byRowID[row.ID] = prev
 		s.Items = append(s.Items, item)
 	}
 	if ctx.Err() != nil {

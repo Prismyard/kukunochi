@@ -13,7 +13,7 @@ const RecordEnvelopeReserveBytes = 128 << 10
 
 const RecordLeasePathBytes = 512
 
-const RunnerReplyBudgetBytes = 24 << 20
+const RunnerReplyBudgetBytes = 32 << 20
 
 const RunnerReplyEnvelopeReserveBytes = 64 << 10
 

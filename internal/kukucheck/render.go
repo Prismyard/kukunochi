@@ -16,6 +16,16 @@ func WriteText(w io.Writer, r Report) error {
 			return err
 		}
 	}
+	if r.PolicySource != "" {
+		if _, err := fmt.Fprintf(w, "policy: %s\n", r.PolicySource); err != nil {
+			return err
+		}
+	}
+	if r.ProfileReference != "" {
+		if _, err := fmt.Fprintf(w, "profile: %s\n", r.ProfileReference); err != nil {
+			return err
+		}
+	}
 	primaryInIssues := false
 	for _, issue := range r.Issues {
 		primaryInIssues = primaryInIssues || issue.Code == r.Code && issue.Message == r.Message

@@ -155,6 +155,13 @@ func canonicalProfile(input Profile) (Profile, error) {
 	if err := validateCargoWallVectors(profile); err != nil {
 		return Profile{}, err
 	}
+	if profile.Qualification != nil && profile.Qualification.CheckUser != nil {
+		for _, id := range profile.Qualification.CheckUser.SetuidChecks {
+			if checkIDs[id] == "" {
+				return Profile{}, invalid("Profile check_user.setuid_checks references an undefined check ID: " + id)
+			}
+		}
+	}
 	if !sets[profile.FullCheckSet] {
 		return Profile{}, invalid("Profile full check set is undefined")
 	}

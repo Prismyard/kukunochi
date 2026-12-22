@@ -11,6 +11,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/kukucheck"
 	"github.com/prismyard/kukunochi/internal/kukulocal"
+	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/kukuproject"
 	"github.com/prismyard/kukunochi/internal/land"
 	guardruntime "github.com/prismyard/kukunochi/internal/runtime"
@@ -302,6 +303,14 @@ func inferCheckInputs(ctx context.Context, req *kukucheck.Request, reference str
 			}
 		}
 	}
+
+	if req.Policy == "" {
+		pp, err := buildProfilePolicy(d, reference, ref.SHA256)
+		if err != nil {
+			return err
+		}
+		req.ProfilePolicy = pp
+	}
 	var names []string
 	if req.Base == "" {
 		names = append(names, "main")
@@ -324,5 +333,54 @@ func inferCheckInputs(ctx context.Context, req *kukucheck.Request, reference str
 		}
 	}
 	return nil
+}
+
+func buildProfilePolicy(d settings.DTO, profileRef, profileSHA256 string) (*kukucheck.ProfilePolicy, error) {
+	selectedName := d.Qualification.FullCheckSet
+	var checks []kukucheck.ProfileCheck
+	for _, set := range d.Qualification.CheckSets {
+		if set.Name != selectedName {
+			continue
+		}
+		for _, check := range set.Checks {
+			argv, envRows, err := kukulocal.CheckCommand(check.Argv, nil)
+			if err != nil {
+				return nil, err
+			}
+			env := kukupolicy.LocalLandEnvDefaults()
+			for _, row := range envRows {
+				key, value, ok := strings.Cut(row, "=")
+				if !ok {
+					return nil, errors.New("configured check environment entry is malformed")
+				}
+				env[key] = value
+			}
+			checks = append(checks, kukucheck.ProfileCheck{
+				ID:      check.ID,
+				Argv:    argv,
+				Env:     env,
+				ToolSHA: check.SHA256,
+			})
+		}
+		break
+	}
+	if len(checks) == 0 {
+		return nil, errors.New("the profile has no selected check set")
+	}
+	pp := &kukucheck.ProfilePolicy{
+		Line:             d.Lines().Primary,
+		ProfileSHA256:    profileSHA256,
+		ProfileReference: profileRef,
+		Checks:           checks,
+		TimeoutSeconds:   kukupolicy.LocalLandTimeoutSeconds,
+	}
+	if q := d.Qualification.Qualification; q != nil {
+		if q.OutputCapBytes > 0 {
+			pp.OutputBytes = int64(q.OutputCapBytes)
+		}
+		pp.Isolation = q.Isolation.Clone()
+		pp.CheckUser = q.CheckUser.Clone()
+	}
+	return pp, nil
 }
 
