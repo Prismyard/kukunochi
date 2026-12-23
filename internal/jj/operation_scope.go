@@ -540,4 +540,3 @@ func scopeNames(names []string) bool {
 	}
 	return true
 }
-

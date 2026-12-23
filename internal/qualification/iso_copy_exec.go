@@ -251,4 +251,3 @@ func isoCopyCommand(argv []string, wantSHA string) (*sealedExec, string, error) 
 		copies:   []*isoCopiedTool{primary},
 	}, "", nil
 }
-

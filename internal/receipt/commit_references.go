@@ -89,4 +89,3 @@ func CommitReferences(snapshot RootSnapshot, policy ValidationPolicy) (map[strin
 	}
 	return refs, nil
 }
-

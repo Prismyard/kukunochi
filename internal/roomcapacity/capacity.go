@@ -51,4 +51,3 @@ func Compute(in Input) (Budget, error) {
 	}
 	return Budget{in.Total, in.Available, reserve, in.Checkout, in.Pooled, in.Reservations, headroom, in.Rooms, cap, poolCap}, nil
 }
-

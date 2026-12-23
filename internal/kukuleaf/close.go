@@ -397,4 +397,3 @@ func syncRoot(root *os.Root) error {
 	}
 	return errors.Join(directory.Sync(), directory.Close())
 }
-

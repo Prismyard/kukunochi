@@ -491,4 +491,3 @@ func (r routeFiles) checkIntent(dir *os.File, project string) error {
 	}
 	return refused("STONES_DISABLE_PENDING", reason, "wait for the pending switch change to complete")
 }
-

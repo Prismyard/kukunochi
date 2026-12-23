@@ -61,4 +61,3 @@ func (h *HeldLease) Recheck() error {
 	}
 	return l.store.Recheck()
 }
-

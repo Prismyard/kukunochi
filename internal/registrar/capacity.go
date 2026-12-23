@@ -118,4 +118,3 @@ func ObserveCapacity(c Config) (roomcapacity.Budget, error) {
 	}
 	return automaticBudget(c, nil, filepath.Join(c.WorkspaceRoot, ".cards"))
 }
-

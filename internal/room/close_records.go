@@ -486,4 +486,3 @@ type Engine struct {
 	Policy  receipt.ValidationPolicy
 	Now     func() time.Time
 }
-

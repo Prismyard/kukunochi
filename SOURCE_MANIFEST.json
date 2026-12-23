@@ -1,216 +1,216 @@
 {
   "schema": "kuku.source-export.v2",
-  "source_commit": "d813821d180ba22fc27aa0ad80b1db6f008541b2",
+  "source_commit": "e8b1c8acffb208b2a037af430e0231e336d29f64",
   "privacy_policy_sha256": "2e5fa75e091e358a144f8b4c88fa2ae1a0c63c254b287c4c8eb8332e4d1f7d29",
   "files": [
     {
       "source": "native/trunk-guard/cmd/kuku/check_user.go",
       "export": "cmd/kuku/check_user.go",
       "source_sha256": "eeaed7b9b25e956a6de2357654fa346c95890463d99c335a33a9747289983f43",
-      "export_sha256": "18adbb152ffdb5b1ef3642dc9e02ecdb1be43f1743bd0cf58c2a5c991ef228b0",
+      "export_sha256": "1d12a2d9f40360ca9ffa639fe039edcd9b43cddf516ee144141f7f479b0457c4",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/command_override.go",
       "export": "cmd/kuku/command_override.go",
       "source_sha256": "e5f6fa0cb9b1d4ea2a123b100214afc6ed4969e669d4cc2bd7548d728bbb3e90",
-      "export_sha256": "d7beeb05478f7bfc08239ae69472f19d4598bd7d16716efd88994b40ceefaec0",
+      "export_sha256": "c65fc59c337cb4ce86d848a68c9bd68a7aba222e8781c7128862c6870bb36e60",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/diagnostics.go",
       "export": "cmd/kuku/diagnostics.go",
-      "source_sha256": "37761f60211b2818cdaf5635cc0ff55c565cac42b3224503a2ba241fdd5a31f1",
-      "export_sha256": "c959f53f5279331f6758d65926e38ac3a344215563310ee5370e4e754cf90cd1",
+      "source_sha256": "2f2e19264c86f078d852f774c9ae62e68f041e46b20c2d8473e0482fc39420be",
+      "export_sha256": "f8dcd888f2d0fd9f98af49ce91fbd0b4c51938389b7ddee3fc26d46ae22211e5",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/direct_commands.go",
       "export": "cmd/kuku/direct_commands.go",
-      "source_sha256": "0ebc45f9d32d7143f3ce1cf52c1a55740cc0e03f80a9ae1527ddbb6a6e0ce167",
-      "export_sha256": "c3b78cd6bbc09cd4e627a31bca4332cd0a98fe90eb58ee988874957c964b8d61",
+      "source_sha256": "038beb4ecb7bd66223717ae8c54e8e0d44cd3537016a03224aa7e4d4600efca2",
+      "export_sha256": "ef2f2440879b972451affb1aab9ae1ff7639349b93bef1e20214a4b37acba21d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/help.go",
       "export": "cmd/kuku/help.go",
-      "source_sha256": "94fed4358f848c2c27f461f9fd5a73a08bd32e674421b4c21e991c8ff3d3c29e",
-      "export_sha256": "f1d2255cc8af7ba980f7cfa822921fa4f35a0cdadfe7b6815a772b86ba56ec06",
+      "source_sha256": "4abe24afed4033334af9958a021ce1a1cda5d393e680a59f17afee07debd8bea",
+      "export_sha256": "ff1c5686e60c5c75f207408573d913cf0f8880939fd221502f1e113f0811323e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/init.go",
       "export": "cmd/kuku/init.go",
-      "source_sha256": "fc62a20cecbc63dbdadc1fd7b004a6b62ce4999bd588c6895a053216ed813692",
-      "export_sha256": "64ba1dc01bf1f716a2b83f1177d6d0d50e5b12f796c92d0878b9e08729d817af",
+      "source_sha256": "46d479267f6484edb501e891cd5caef8580f6feb6eae0a10eb82620185bbd320",
+      "export_sha256": "82545428d8785d5ca0aab12c566616871617e12ae5d0f0601e447845c3b5fa38",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/init_guided.go",
       "export": "cmd/kuku/init_guided.go",
       "source_sha256": "087099305137735fb831a092a5e2d7ae6731716e0979dad53b0a9314ad3ac461",
-      "export_sha256": "0db420be1e2c7c02b29f3e03361743d781275c42bf6112676197ca56394e4bdf",
+      "export_sha256": "fa2311b361737e4d8dac5518ee05aebb8c7911d5bd38647b2e9a5ce2cd63d44a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/init_project.go",
       "export": "cmd/kuku/init_project.go",
-      "source_sha256": "6966f107a7c00dc49eb317d71650395f33c79e20e247ef269555e3abce81e516",
-      "export_sha256": "b02adf4a4fe155eef5183b77683a94e10ddb14b3890328bbc1480a49013697de",
+      "source_sha256": "280291a79049c7c648094d4c952f2d7101acfefbcc38f75188b66a0b99fe08e3",
+      "export_sha256": "b524a5c780a35142c8fbf0052c7a6b082a6a227ee89337bee4f807c6abd052e1",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/main.go",
       "export": "cmd/kuku/main.go",
-      "source_sha256": "e04bcbc1cb041368e7ba6aa99722081b7dc2e212dec9e45e72a02460dbba1123",
-      "export_sha256": "0cec83d6fa79b76765401a90efbe9e4e06f1c782cb3022db82427d2ba96a90e3",
+      "source_sha256": "8c84f34cee89be6c8ed611919a16f5674b6f8e0dbfdc0fb2faa57daff276f612",
+      "export_sha256": "244a43822163c7ed4dd49ee563cee39d59d572c1a579012214c92205e5741b7b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/next.go",
       "export": "cmd/kuku/next.go",
       "source_sha256": "3230669a50f77bce6cd9984cb98d059f1a8173539ce5df799194acd8080bb405",
-      "export_sha256": "04052b71c58f141db3623eefe0437319906b059b36823eecd434b27763492c36",
+      "export_sha256": "275ebfffc48d93a0660daf2cf1d8c63912f66af72e6780cace95803f35b5e829",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/profile_commands.go",
       "export": "cmd/kuku/profile_commands.go",
-      "source_sha256": "b72877710694d233c73a1312704156e0a7bc7a85ab19fbb183585a2ebb8b2b27",
-      "export_sha256": "d4b5980b391c232d7d8144fc84c4709095bed61a12966f4244d465add4c0a561",
+      "source_sha256": "e092555765302259ab6ba86c327aa774c2cd30270e1d119cdc80897071cdb2e6",
+      "export_sha256": "95559ae41f89c8dae9c2d188dca4130b9d8d144b16740a9e1458228e90ac0ebd",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/project_config.go",
       "export": "cmd/kuku/project_config.go",
-      "source_sha256": "652027360333360dfd68cc2b9e3a69069c30b969715ce912ed5fd67707f6838e",
-      "export_sha256": "25649e5b8cc6ed17197085e942ab25263f464f6c1b3aab81b4ae7f5d8110bd24",
+      "source_sha256": "fff8f739ca4c757a85069a8d10c0ec1183d0c4bd8f255ac62c4efe87c2a58ee3",
+      "export_sha256": "3139435b21a25b015956935c31abd53ebfa1082a80781e05416b37dbc5f4d996",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/public_bough.go",
       "export": "cmd/kuku/public_bough.go",
-      "source_sha256": "db0f020cfb81d02cc00a7ea31635a5584567bb54e5c8a344e39f73548d62f302",
-      "export_sha256": "97b439740b3cd3aa63b404729c15e3af1c411c98fd9e89ee794728c2f1345220",
+      "source_sha256": "558b1ec45550cf250899bce28c5b03d9b50a394cce7777b03d1a2c220bc760d1",
+      "export_sha256": "92ca4571cad52f9619ed0978b419e9aa8f319cc56bdef732e6f63ab29b46580c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/public_bough_land_runtime.go",
       "export": "cmd/kuku/public_bough_land_runtime.go",
       "source_sha256": "bb9dc9ae0cc4e2083f27472fa25503f1faa95fa7dfc363a7cbd409f45de957d7",
-      "export_sha256": "74bb17f407835109a33f4de8711176c139045a46cb1eb3b1233cf041289f54c7",
+      "export_sha256": "0d600b9f31a0a6cc196db64d7d01f5ee29dd5269021296c79d7e310c708069b7",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/public_bough_lane_b_runtime.go",
       "export": "cmd/kuku/public_bough_lane_b_runtime.go",
       "source_sha256": "4a916d72604dc2eb9dfe89415897a0718f3ca7bc15fa1996fdcc6af79574da7a",
-      "export_sha256": "81393a28df045cbb7ac71a6302f36feb6b89df949cfed0b380d0aad41740d057",
+      "export_sha256": "79bd7e120d441eb0fbcd1baf649ec015bf3fec9b402ab934258e23a2d9ac8e33",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/public_bough_retire_runtime.go",
       "export": "cmd/kuku/public_bough_retire_runtime.go",
       "source_sha256": "76bcc28adee25fa2a8323913b47d78e4690310f946a50bad823d9ac1e40a0861",
-      "export_sha256": "03077e0acb0236ca30a10c186abf71b97e7617de8a7d4a45db63384495a04024",
+      "export_sha256": "1c96c893fa4b29c7c6409ad76aa9612bf55c6c1858ad269cb479fc3254ec34a0",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/public_bough_runtime.go",
       "export": "cmd/kuku/public_bough_runtime.go",
-      "source_sha256": "67e65ed2821fad183704235fd68aa8373df9c739018a571d9fd222588b6f1926",
-      "export_sha256": "35826419ef6c57c38efb6f0779c15b856ed4bfcf58568c48818c05427b05b153",
+      "source_sha256": "8a86007ee656ab394bdc0d84132beb3df7bb7ad29d740edd85f7e7afc7c1e0cc",
+      "export_sha256": "ab78d00c0c53687f0e61fb9f422dcb8c19281f04952c09869162abbdea15e8ac",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/receipt_cmd.go",
       "export": "cmd/kuku/receipt_cmd.go",
-      "source_sha256": "930ccdbecf8b5e94a320a43c7b8ae5a39dfc146d8a8a5bb2590bb71f40e449d6",
-      "export_sha256": "b5673b486e34de640d84f6655f8b71fe8fdff34b1cdf168b9dc9a34c9c33882c",
+      "source_sha256": "48c4bb7acf824432b4d0ac49a43f56558acc9d976f2ba3be11d9a623d330eb0a",
+      "export_sha256": "3992a12c1c5800e14646b87adff10a5daa8b8564107ec6a2db1fe7996540f6d1",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/scan.go",
       "export": "cmd/kuku/scan.go",
       "source_sha256": "ab3a0624a21e194d6f91bfe8e6c715e2cede627814927fc8c873a14d5e8838e6",
-      "export_sha256": "ba77e1d08b613117438042013333c9ce1b77c2e671051d1547a3a58e37b0956b",
+      "export_sha256": "cfe849e0fb5f3025c900bc558bb21837bc11515bdad2d46640058fc8678eac56",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/shim.go",
       "export": "cmd/kuku/shim.go",
       "source_sha256": "905edffcbdc66a97d66990836f8075f533f98c8e3661ad8e33913569d7256df8",
-      "export_sha256": "b01db3075bf316f6fe59f99d7bdc148372bfeec1bf59072ab6346ace44087066",
+      "export_sha256": "0c26d8121a29dfe3022b2b1cda6c9e327fc96f10f2fa03329e22509160d9df04",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/stones_commands.go",
       "export": "cmd/kuku/stones_commands.go",
       "source_sha256": "9f1839bcbdd53860ac7a654e29a1ce69ea1b95fcdbe6cf56b1d0acdb88b7ee47",
-      "export_sha256": "9decae6e83ba050687d535e34f4ab39dfcbad879e8e1065309514ec732f91008",
+      "export_sha256": "b5e971dee4271bfce22e04ed6dcdbc086e4bb0c0d99de814e464ed45f51eb159",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/storage_limit_darwin.go",
       "export": "cmd/kuku/storage_limit_darwin.go",
       "source_sha256": "270fdcd998355dc5932e20ebcc9157df43f522611008bcda3d28cd287ef1dea4",
-      "export_sha256": "a646e271c50d4c9af93f292ea1510d8e7a2b5d82053affe2a819301652a6c190",
+      "export_sha256": "92da4778fde827f748a2b405f68182f04a117453820e846c16de5209e1128c57",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/storage_limit_other.go",
       "export": "cmd/kuku/storage_limit_other.go",
       "source_sha256": "47549ac50d7487fac0d5dd30b7c338b7d82ca9770b9e9e93eb59c99287f6f223",
-      "export_sha256": "b2e01113e43ff3410f8a58b186748dc7c0c1580dd2191ce231cd105ab4bab773",
+      "export_sha256": "ae8560fd7a5ccebdef09269bededa268bb97d67dec316e319d8d5704d974ec22",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/verify_release.go",
       "export": "cmd/kuku/verify_release.go",
       "source_sha256": "5c3447bd15263b2df5e75495a3f2778d86d789f0b8fb5cc6ce2db052672ae77c",
-      "export_sha256": "f5a5dad6955a2852dbe7c4b064146be3746889bdf68c623af439054405923977",
+      "export_sha256": "b92ca07328d795c8f2af4b856e9894f3eaba58c6003a50729041597ea97362c5",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/version.go",
       "export": "cmd/kuku/version.go",
-      "source_sha256": "5c1630a31dd7734ca11e8517735b8b2d96b3d93b26bf9c4f95883a1be7e81397",
-      "export_sha256": "dc0ff8168ad96e61c3f066a08eda9558f93487940d14f21c02abfdb6cff91b53",
+      "source_sha256": "79bd6b69614a422bf5f2b8f472d95271bc8c3b0fcbc191ccb57b2167fbd4e987",
+      "export_sha256": "cd186d761dc8ad3d4a8ef05e0faf7e9621e170553a90cf0084c6eeb8aa3129dd",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/version_self_darwin.go",
       "export": "cmd/kuku/version_self_darwin.go",
       "source_sha256": "1762c32c2e9bbdeb12e3aa31ac93abbbff09b323312f38460a6cccf721ad29e0",
-      "export_sha256": "e5074f9ac01fe7f837e60d73d887734010061c7c800f65966cdd222bbdfbfdb4",
+      "export_sha256": "3f559f15a8a7723852a76bcdc54ef3645c2f58871214481ee3d7202fdc1b1c8b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/version_self_linux.go",
       "export": "cmd/kuku/version_self_linux.go",
       "source_sha256": "4cb268f831ece30ace206868bc2e07260e8d3c1cd05b5c00c8893e833bdcf11c",
-      "export_sha256": "9530932d897df31a15d88852ca91f8fd2ffc59c1821f4528a64e360c79fcc544",
+      "export_sha256": "9850cbf256f5ff5af0b718754915f6318315899307702d828cf2bcc7f335be9d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/version_self_macho.go",
       "export": "cmd/kuku/version_self_macho.go",
       "source_sha256": "ba39b77813cb28824b646e5f63b229651b83bc7b587f9b49bada0b3b2cc7d541",
-      "export_sha256": "0cfae1e2ffdd7a3008f7c9790fec20413095b03094355ac57773fae91833baea",
+      "export_sha256": "bb1c80ada35f6bfd6ae3470a6b483a0dde9e9926fb97c1105581642f91dce58b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/version_self_other.go",
       "export": "cmd/kuku/version_self_other.go",
       "source_sha256": "450a2e109d1575724aa8d1e5f8a93188b21646a8b1d5a84837982bb54a02d231",
-      "export_sha256": "e685ca951244a4e2ca6337bc296cd209348300e5d224f5f5b51fe3e5b86d4114",
+      "export_sha256": "450a2e109d1575724aa8d1e5f8a93188b21646a8b1d5a84837982bb54a02d231",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/cmd/kuku/work_commands.go",
       "export": "cmd/kuku/work_commands.go",
-      "source_sha256": "085eb5d8bd04652df4df7ce3b203c74288ec317ea715279b0506fb19fa2597da",
-      "export_sha256": "c841d768a56cfd8be6c4373c38993091a35734cd55e69a766af27c480bb992ba",
+      "source_sha256": "e547c4264625ba585497ba5aedc00e669efdfc8125596f9b344a550bd1d2ff4f",
+      "export_sha256": "b3471e14c76ad232f412be27578b13ddb35aeb3c51457e7a445b7870657afcc4",
       "transform": "go-imports-and-comments"
     },
     {
@@ -231,2079 +231,2079 @@
       "source": "native/trunk-guard/internal/boughpublic/census.go",
       "export": "internal/boughpublic/census.go",
       "source_sha256": "dd6423cdd93ffa313e794b7ddb066c072cd316a332cf4fd49533e4f5009775c9",
-      "export_sha256": "aa777e36b840441e0f4c9bb6523f8a27be46c598078fead10f9c8714cb1da083",
+      "export_sha256": "4afb55ca768427b80c73e32c27e97c7a1547bcee4c7ebb6983b0b7fc1ded90c8",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/census_read_other.go",
       "export": "internal/boughpublic/census_read_other.go",
       "source_sha256": "53f1c266c6e3e5baccf1fb5dc4104a3cc00e8a10af8f3cd52822caaa2e84af99",
-      "export_sha256": "073b3ead9ef04e0c946ec20cebd1157b1e388c4464bc90e60d582181233f96f0",
+      "export_sha256": "53f1c266c6e3e5baccf1fb5dc4104a3cc00e8a10af8f3cd52822caaa2e84af99",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/census_read_unix.go",
       "export": "internal/boughpublic/census_read_unix.go",
       "source_sha256": "32ecfc3037abd15e3d3aab59dcda57322a9778c59ce5ced7f159418ed10ece8a",
-      "export_sha256": "c590969e71e1cb6b6f8582631128bd7cf7258d611308dc03f1843b033d4eb70f",
+      "export_sha256": "daf408460968111184fefd1394a451eea16fdcd60f5c60bb862006ff936be9d1",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/codec.go",
       "export": "internal/boughpublic/codec.go",
       "source_sha256": "7a6b4820dbaba77ee15a15a9e5e0682b2eca3ee8a58186145a5b569ebcfb4682",
-      "export_sha256": "d23a12bcfef3c57d38943d6b53db63abced42e8efd32a0e3e4667bc1f7ac0460",
+      "export_sha256": "df5151d0d14fc662e00ec3c24f84954a47469705df0394966f058da3d22c01c1",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/init_state.go",
       "export": "internal/boughpublic/init_state.go",
       "source_sha256": "5283606245e08b41115896aa5203774d5238902d0f2bf0622bc831d47fbcee2b",
-      "export_sha256": "580be5cf8e7f07517e00df1af319ee753952425d1e71d3a2fbb290910a222557",
+      "export_sha256": "d2d86e2fc630b5a73dea7584d3e5634a8ac84821b7433841f83dec09d83a9633",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/init_state_other.go",
       "export": "internal/boughpublic/init_state_other.go",
       "source_sha256": "903e3254915be083a2778c371b22a1bf4e2044c2e583eaa19f6c136697bef423",
-      "export_sha256": "f97cbb8cb160754a5127641c7a7a734c1a0cebbb97c5c68f9759db6f0fed6918",
+      "export_sha256": "903e3254915be083a2778c371b22a1bf4e2044c2e583eaa19f6c136697bef423",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/init_state_unix.go",
       "export": "internal/boughpublic/init_state_unix.go",
       "source_sha256": "c749f103458c80fb804453c127a74be0138d648fa0736707900d157d494b8c76",
-      "export_sha256": "ab467939763454803c4c6ddcffb665e5c6cf7ea99d8ae9a0a010cd269b652277",
+      "export_sha256": "265a2ad684ed1c7bbbcc55bed88f7bea99a40706925cea0d400a7d3203e1973e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/lifecycle.go",
       "export": "internal/boughpublic/lifecycle.go",
       "source_sha256": "c30108553a1afa2765bc4ca440142cb1c883c949c87cb8a4fdec21e60a3cb2fe",
-      "export_sha256": "58d71ba942b60f04634bab359ae4b7c30e34110263427d1656698e6955a9ba03",
+      "export_sha256": "0c233e7e489039a62da13a1a9910fbe6d26f6cc09b59deb085fecfbb117bb700",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/operation_lock.go",
       "export": "internal/boughpublic/operation_lock.go",
       "source_sha256": "a66b45df9e228917cacdb1d61e85452f73ebd32e61d2f97cd0ea33f2b7457390",
-      "export_sha256": "4475b7d5f22125b30674006f7a5556104b2d75facaf8d812f553bfd51f5f32f3",
+      "export_sha256": "17cb01f448f1ef730aa3827930d0069a84c2230f91578f3da0d1e92d24859b36",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/operation_lock_other.go",
       "export": "internal/boughpublic/operation_lock_other.go",
       "source_sha256": "6f6206efad5f9052fe67a00b60b117b6d96a7dfddfabfb57b53422f73e716121",
-      "export_sha256": "a6c71b9ae0d31871bff518e4782138a0d6bce6d8283e8883d5c1851708127bf6",
+      "export_sha256": "6f6206efad5f9052fe67a00b60b117b6d96a7dfddfabfb57b53422f73e716121",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/operation_lock_unix.go",
       "export": "internal/boughpublic/operation_lock_unix.go",
       "source_sha256": "549b0d2db19d9271e578383f7026b9a837ca2fb4ae091c688d9b70b406c1800d",
-      "export_sha256": "a3f449d551e1044a54d23de09f03e1d46f2527e0494bdca12b60ea57654ba686",
+      "export_sha256": "1df256a6e6d24c4ea12409def517c4cfbeebd2215121eac937b617bff2d569a5",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/snapshot_origin.go",
       "export": "internal/boughpublic/snapshot_origin.go",
       "source_sha256": "72b83de340f84e1cd2777f8f725256c69c0b45b51c60a5442bd46d39509ee48e",
-      "export_sha256": "f0fa886550cd1ea1e2ea29c61f39e59aaa1e335aacafc80d4c5e2857abb15c11",
+      "export_sha256": "5b327b458aec13cfc7e342548b15fbdc1754f9d2bea1eca4f6d0b3f4ba6d69f0",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/store.go",
       "export": "internal/boughpublic/store.go",
       "source_sha256": "12087092d6a912a239231f9e248738ad14bfee92a449586a615d762a052f735a",
-      "export_sha256": "f00a0bb644bc13a9a2c8315cc1c04a29f89d303c7f5035644cf6a4ad7cfa7a77",
+      "export_sha256": "a746e292f665b74cf3887e656440ccf66e5a66685e5e33e3953403a16201ee66",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughpublic/store_other.go",
       "export": "internal/boughpublic/store_other.go",
       "source_sha256": "31c70a9b41cbbb0aed4c8bfae94908b4c15a98b852084ea3dc1fd4851cea5249",
-      "export_sha256": "5c3acd13ff5476ad7f955edd24ad57d03697d468da71a1e37c4baa9545f38e56",
+      "export_sha256": "3296846ade53d8fc28452f09e2be027b60e7013a7f0058b5a172b78de3799a63",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/boughscratch/world.go",
       "export": "internal/boughscratch/world.go",
       "source_sha256": "6a727543192954a491e10bd1802be966a793fdc3af1c4283be5e163355595304",
-      "export_sha256": "85ede2a5e6eee9bf922ae44bfba1938d6886c7c639be61833cbeb056b0efc17e",
+      "export_sha256": "6398e577649978bd4ae4038d09c7ce055ed7706a211ce11cf4dae540a21de7e3",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/bundle/bundle.go",
       "export": "internal/bundle/bundle.go",
       "source_sha256": "715d8945357df8ff837fdd1cebf0b90a0ea5c0d176c7c8b3d284a18312b98cc5",
-      "export_sha256": "276e20eb8f6ed9bb8afa23521a8a79ccb61af2e00f0c48ceb79403bc58017abb",
+      "export_sha256": "967eaf6153e2f1305cb6c9f98f768e638c93e334304745e92e64369a163130f3",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/bundle/configuration.go",
       "export": "internal/bundle/configuration.go",
       "source_sha256": "0d599bf8c30de242399c7e419f18e5d45e10a21abff9440cc62044e011c11670",
-      "export_sha256": "29f8ca4320a745ba7a0c011af2a02876b09e5bf315852b0df87a0300d392fd76",
+      "export_sha256": "3d57d710dd174a2e39dae7cbdb54b821b137a3c7224e6be156bb1e24bb6a1810",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/bundle/content.go",
       "export": "internal/bundle/content.go",
       "source_sha256": "4d1d932c63c414b587452eeb49b80ea06b0211e15814b96757b91099aa684e41",
-      "export_sha256": "55ffd5e37c5e73df2264231efa973bdb9838466427ca28bcb7826c8510188f9f",
+      "export_sha256": "352e0c456531dba097ba025696ee163a74f12b471ef24d2d5b40d35c41e5a4fd",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/bundle/portable.go",
       "export": "internal/bundle/portable.go",
       "source_sha256": "0b1ee44fc27b4e4b74785bdf3cb82e3714a8d8708b9ac793d2c8a7e5405a5042",
-      "export_sha256": "acd4ad9a8512decff4ab4c2ca1f42d9baed3e59e4d5a3d5bea5ded96e3a561a5",
+      "export_sha256": "91f9b10bcee5482c40c2bcd16361b6275313d7104ad9c49bc51bf50dbaf86178",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/bundle/receive.go",
       "export": "internal/bundle/receive.go",
       "source_sha256": "2687e388cef2c95ce4388cee81085482694dbf1fabcad222439d16574d9b98cc",
-      "export_sha256": "70deb72f07ec76f63e484b5bd4c5a94d78468c354df8f3a4f100376d2c5f8e99",
+      "export_sha256": "e06e453f0e35f4dfacff6403ff71e2b716f14ce2365ca182f4d8d71a742834f4",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/checkreuse/store.go",
       "export": "internal/checkreuse/store.go",
       "source_sha256": "8d36eaf12d3b3ff40847679b80b2be4e4ea77c45ff48f4221b8d2267bdd51e48",
-      "export_sha256": "76598e161ce7e4562b6d29deaa8ba826ade242b5fde15f9863410ca55e16012a",
+      "export_sha256": "9a37084f7132f947e846edfdd67ab236321c5879de326b36bc602a7d94afdfed",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/checkuser/audit.go",
       "export": "internal/checkuser/audit.go",
       "source_sha256": "40be93b7c910f6eb73ac9d6c49645be1165a477ab71774c270f37823de5f0550",
-      "export_sha256": "6d89469e98f85389bae5c18cc3d90b6ce47095335472a3270d0ecbffc2aa86ad",
+      "export_sha256": "1d3721a75b6e3a0ead08dce45c66737ab32aded6cadba86d13d345d152d5ae0a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/checkuser/audit_linux.go",
       "export": "internal/checkuser/audit_linux.go",
       "source_sha256": "de513e4ad04a89b93864bd8c5e5c7630ce370a6364ff0675854804b394b73044",
-      "export_sha256": "2a15e7cabfe12b6231897e9634eb915c2faec3a36122400c8be9f2e4b74e0294",
+      "export_sha256": "ee6b8bfb9648625e8f86c3a59f70ea8da3a090085bf40692573cc45376096e56",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/checkuser/audit_other.go",
       "export": "internal/checkuser/audit_other.go",
       "source_sha256": "19eaef07d0d138cae9ba7cbce791dc7473d76a2efdb0202f405dcb075e885ee0",
-      "export_sha256": "b762d8e1a8b63205bdc7b027b632f69fa9580482f6c7f5ebf8c8cf96d39f0fa8",
+      "export_sha256": "6d630a7b8696c23352a20c3eb17d243d2b9b3159eed7e93a650a3e40b96de1d8",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/checkuser/peercred_linux.go",
       "export": "internal/checkuser/peercred_linux.go",
       "source_sha256": "52ff80f2b96907f6c5382d5e6525b3a085f59e30a55962c6a778d2d63cd29207",
-      "export_sha256": "182c961712f5866f372392a5d45eeddcac31a8f6d367d84679b5385bf312f12b",
+      "export_sha256": "ea1ee0438b10772559ae6dddbfc710689ad81cecefa97717205158f7ae98875d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/checkuser/peercred_other.go",
       "export": "internal/checkuser/peercred_other.go",
       "source_sha256": "551dc25b73a9386bda8716ad913f527fcb590a2e317b009921c6e4fbfc91670e",
-      "export_sha256": "05186187f544dd42b4983c4284e1b135775694fc2ae7fe150be6fac8cce19bc4",
+      "export_sha256": "d39e284eef9841a6ea850ed7dc6e93d2d42a30b511daeaef659b8224fe8dcd7c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/checkuser/transport.go",
       "export": "internal/checkuser/transport.go",
       "source_sha256": "ba9b5045ab9a0ca5d6fe1520d64dd2d9e2493041339759586f6ce32feacff327",
-      "export_sha256": "3dd720a21c8f92f092ce43471cb8c3ac54475f6f9df80eb8aedb3a7da9ab5a96",
+      "export_sha256": "d5c9e0e0eb3c1a4f254da4148c67636ef572e04eecc5749e142b52dede3e17d7",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/checkuser/units.go",
       "export": "internal/checkuser/units.go",
       "source_sha256": "3f494e9d372afa05ea1fa81bc4579b2591bb9d5abd990c927887dd25c9b463e4",
-      "export_sha256": "02f1075af3156f0829def645fe588dd7a191c42b6432fadb7fcfcf82d64bab33",
+      "export_sha256": "13ad51ac3ac017cd388370cd0991f1d6b1cadeacbd69644e76b434cf2fe5c588",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/commandguard/git.go",
       "export": "internal/commandguard/git.go",
       "source_sha256": "5df3cfce36b83abd46dd5aced2fb3a28bc61a2a23e59d095f54a546e25d80657",
-      "export_sha256": "e430b875c47bea2ec2c7914601978fc7e69343dbb0602676aa0f0c1ccdf2efab",
+      "export_sha256": "531b1ba5ac88fc2155c1bb6f704a4031c30f31ce803bb2916ac07570a7562462",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/commandguard/jj.go",
       "export": "internal/commandguard/jj.go",
       "source_sha256": "220b5800f653dc8d2cf77c21bdd941a25481b65a98fc15d6bb5e47429bcd596a",
-      "export_sha256": "275eb4c571bf9bab0432b423801e6b53cd056b562a1ff471ef56d1736d5f4fe3",
+      "export_sha256": "f3fcc99b66803967127859c0e742a725af8d322df5e230ad849d75de7342b0ba",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/commandguard/override.go",
       "export": "internal/commandguard/override.go",
       "source_sha256": "3f6c3bcdb2c8bfd90a87370143f68898689e019d162955c28c4a887e293eb787",
-      "export_sha256": "446e6604e38e1182a771018316af2f378a0b57d261baf8d2e7faaa6504f739bf",
+      "export_sha256": "57cfd66530d68d673b48289815bec27859f005c4d676deb0b8ab3f56d0e694e6",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/commandguard/public_target.go",
       "export": "internal/commandguard/public_target.go",
       "source_sha256": "c7c946293a6d13dcd2122bafc09a7946044eab2b5394a69587f530dd803b83c7",
-      "export_sha256": "14a0c6196da123db3b5d8f5b0d99a4049449689e91828486f8c99745f38883c0",
+      "export_sha256": "e0d361eb1eefe4e7d8938e35774e4a54653bb2ce57ee5cf57fe837bee2788170",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/generationlock/child_allocation.go",
       "export": "internal/generationlock/child_allocation.go",
       "source_sha256": "d03c237f722ca077f6b86d576c47e31be2f29fb77ef5861de05c0e068d692198",
-      "export_sha256": "1da0569af8d5261a7265a3cf216cbfef7952f2193e5ab8f88c5278c2c0ff2c3b",
+      "export_sha256": "33cdfa99d9e0dc001b8f738e859f73d83119c6a7c9c4cd0bd41bd59876c8ec61",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/generationlock/lock.go",
       "export": "internal/generationlock/lock.go",
-      "source_sha256": "c365b9ba2579bce4ac949b472cb87b819ba5de56e06b8523f6ed8af75411c513",
-      "export_sha256": "67846e5b653193ebfeab9f22b4b9bd5cba33d4213530437493e4f19a694b089a",
+      "source_sha256": "fa2ee2f225729378e2c1148fdc29a676f13f4681337e6b90b0ab5399ad204e77",
+      "export_sha256": "a8cd64f2ca4b04d55b35ab9f9661e534bb5001ef8e0061cbf580d8fea8d8caa5",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/gitobject/query.go",
       "export": "internal/gitobject/query.go",
-      "source_sha256": "89f88fffc8f5daa5575147d2a1046533fccee1131a25519deee0d2a1e23b1bea",
-      "export_sha256": "c5d1e5c4f5567ac4bf8ba0ba690c5851ecb9845f3f1dfb632fbfb62fec916946",
+      "source_sha256": "c3af6e76959131fcbc2ac165df2a3d331a62b2c67e9b5b19749fbff2f388c9d8",
+      "export_sha256": "5b3da1549e245ee0387f2199d13bf2190e78f62422a9c8f022caedc5942218d1",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/gitobject/store.go",
       "export": "internal/gitobject/store.go",
       "source_sha256": "ef0b30ce1aef0c190aa4c4d6f6ca845e841b990e31f59fe80a16d1f5fd806dd7",
-      "export_sha256": "1031acca7b7d019f81888eef7f4ead6f0aebe9366143f7b4e8468c9d8eb00965",
+      "export_sha256": "839dbade847166148322f8a4dbc51e0ce77fbd7a88b7e4f25aefad86f22767f8",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/helpers/process.go",
       "export": "internal/helpers/process.go",
       "source_sha256": "7b01ace2c8e1586fefce2b7d7921a4b92abb49a18fa7d6a2a742fe8bd261a973",
-      "export_sha256": "0b659ce7f3421d4853360faa0f8393fb6c6d0c6afcc43f87c4571047ea0a9c29",
+      "export_sha256": "badef8c67bf4a4b0c9532b60c77fa1ab332374905dc55dec9e8213745078a67a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/helpers/process_boundary.go",
       "export": "internal/helpers/process_boundary.go",
       "source_sha256": "613cb18b012feab79f7707809dcac0f83201dc8b0580990b0fe400f7deb0d078",
-      "export_sha256": "07431788255c86f1b4730e5eb2a02a83c12c586306c022265882e560cac1a9e9",
+      "export_sha256": "e896390e55b053f3bd4e7a90b817661a2692343ceacc9b8ee5cffaa3cf06f6d3",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/helpers/process_containment_linux.go",
       "export": "internal/helpers/process_containment_linux.go",
       "source_sha256": "8b606d383c4726bd029cd3efdeddafdd1aa6eb538c36d7c46ced6f4701c8df29",
-      "export_sha256": "3c222d280a2e9b4e61fcfb5bd27ecb0d6d6afd2965a881094f5555f4d6090b33",
+      "export_sha256": "403f6d43bff2d122583ce9afb53de71291b01b1ae6589dcf97b9a700dbfa6b15",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/helpers/process_containment_other.go",
       "export": "internal/helpers/process_containment_other.go",
       "source_sha256": "fb6a157fe758e3ccfab413d083f0c63a6890a155de2521f613f9a5f32323e1f2",
-      "export_sha256": "e851fd46ec9ae51dc1733c1b54405e0e6ee36966710c17003288dd2bc427a3cd",
+      "export_sha256": "fb6a157fe758e3ccfab413d083f0c63a6890a155de2521f613f9a5f32323e1f2",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/helpers/process_stream.go",
       "export": "internal/helpers/process_stream.go",
       "source_sha256": "9d5c87271f1268de8eff8d5d9feb142142b5439b1814b659c891c184ec3f7516",
-      "export_sha256": "85765b6356a4d92ce89c75091df9372e87dbae5d7a40d797c4f4cd2f0c41f829",
+      "export_sha256": "72db5058fca11c69943b237a9807df6857f041b3eccbac63641148fa542eb4af",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/archival.go",
       "export": "internal/jj/archival.go",
       "source_sha256": "4e2044014c9bf952111e7528840bb69c6e54cc2c87762ddf8bb5bf945cbfcee7",
-      "export_sha256": "2e4300f816999513e5395216ab0379d7b21c550de4db17d21c979b4a717c0228",
+      "export_sha256": "9e127b437c10837689cd018e43688fbab1b9579931fec5b33283ffdfe2e74be7",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/caller_tree.go",
       "export": "internal/jj/caller_tree.go",
       "source_sha256": "b9301e3275dd2661e4f53594f3eb1c1f5796648a4d6e4dd24e676db18206530d",
-      "export_sha256": "adfcd08e313f7c60b2a5bc9274b23e2f0949ed4e247c6d182a80b2c60b043dbc",
+      "export_sha256": "b35ecac77177571bad87cee9784b5b02ad02a22e3e36c324eb1a62d49e965b0b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/estate.go",
       "export": "internal/jj/estate.go",
       "source_sha256": "9a8c1043a7a50d1fe9b95ae6bf76b08896a13e64130c7828bab0f23d3bd7fbf5",
-      "export_sha256": "fc5ec8a6a367179723bc1066db4f34bc0a39f75f90182f59e59f6a8e0785673b",
+      "export_sha256": "880db47652f3ea9e85a3e23cd53c7478222d3a5a1bae11ce6eb926450e8765cd",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/file_fingerprint.go",
       "export": "internal/jj/file_fingerprint.go",
       "source_sha256": "fa97b8826115bfb07281567df6ae3dcae8e7459dbdfaf52e25a51d510e7c4c6e",
-      "export_sha256": "c800a90ad4caea01389d2ca8935a3267fe58d2392b7288938b0caeabeb3d3abe",
+      "export_sha256": "0177381941f4af78dd64fab95c0ecd409106ce9f11af07cb1f3bbcb5b70dc585",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/manifest_diff.go",
       "export": "internal/jj/manifest_diff.go",
       "source_sha256": "b25b3d80215ed2c2f10326d3ceb39f11aebe973cd270fbe8f5b06a55869573d1",
-      "export_sha256": "a6d34b5568788de94aae2182c67d5aee39d6f02dd1b57eb87a2d38cfb9975254",
+      "export_sha256": "12dbdc21e22918ae36acbdd041278fe5f187e1507eb7176204629feb7c927532",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/operation_scope.go",
       "export": "internal/jj/operation_scope.go",
       "source_sha256": "53f326ae0c91b743fb32f76c40f632841011765acc45266d1540ae1f167572fb",
-      "export_sha256": "caf1b765585eae952682bf40f3d1a2d322da9f7640068f57673c61b50ba2efd9",
+      "export_sha256": "8abaa948e91a67f9570628bcbeeb42f1156972a294bcd87cd80b19428eec0585",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/operation_transitions.go",
       "export": "internal/jj/operation_transitions.go",
       "source_sha256": "c67efea5abe78f7ebe31ebd7d40c514121114fc0f144855f308562c12b06ee92",
-      "export_sha256": "854b0aeb46cacef0341d225e116168350e5715bfe801deac4078b59263e1dc1e",
+      "export_sha256": "942dc7ee02181081f6d8208d49071d54298cf641df230521bdbc484a743d009c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/protected_history.go",
       "export": "internal/jj/protected_history.go",
       "source_sha256": "4802f2888efb6e86f109c534fd3a8c6bcae935ce5046e275f75f4b9831de0962",
-      "export_sha256": "86f0b3eeabf2d7627a876eddfe255553bf72ac68db68ce9f4b3c766878b9d171",
+      "export_sha256": "b8a1558fb21191c2d3d6842e351fe4ed9011f155a03fdf4f975be1e82aa8812c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/read.go",
       "export": "internal/jj/read.go",
       "source_sha256": "b11e6774dba67a40b86e261b140b72419a664ac4553d2b9a0af281eef6acfa63",
-      "export_sha256": "46ab952e581a5eebebfd99ab19f9b16fe7c4810974e8911d96a788a63205327b",
+      "export_sha256": "e418910054e33f602d5a277834c9f3b68215a55463f034c3297337b261d12396",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/rollback.go",
       "export": "internal/jj/rollback.go",
       "source_sha256": "133d46abcdbe160f14cdb6e6d6a056cd8b08aa02ce135759c5ac5bb6db3d2224",
-      "export_sha256": "341e7d41bcc0c64f759e7e40fd5fb865366ef4cc0bd05d5e3bc67126e46155c0",
+      "export_sha256": "b4a9eed6b4c255ee62017028156d5632d4f025291963d9898f802d47c85a1bb3",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/room_facts.go",
       "export": "internal/jj/room_facts.go",
       "source_sha256": "00b00a1a22aa0b7f8729782006e3fefb989744d379842aa609b2412f593a33b0",
-      "export_sha256": "7fc2a047c84926e2dd093e0f91d035307908501a5dab54d18d5e00280d0d39e4",
+      "export_sha256": "214496745fc2532608ffb263b8e9acc92bf2c481d3e5731e4388dc68e5fe9933",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/scope_bookmarks.go",
       "export": "internal/jj/scope_bookmarks.go",
       "source_sha256": "daaa2b07d2ee09f52332fd3abaf89ee857c68f80280b7388b23e401cf6d88834",
-      "export_sha256": "9f702c0e83f88ca09fdd3490243e90a6f47fbec2da36c03fcd0d129a97e41194",
+      "export_sha256": "2d96fbe738d6e925f1741f7e975cd66b7db99419ea78061d7fcf77deacfec13c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/scope_proof.go",
       "export": "internal/jj/scope_proof.go",
       "source_sha256": "6ccae938a66f97170dde70a93ad15b950c6dc20d7889bd55d957a9b0636c13d6",
-      "export_sha256": "5863345142f1706d18ff822922ae37c305e733c237aa1922892639e9782a410d",
+      "export_sha256": "4aeef2980732c0c0fc1ffcb58d29dfcb6166b31aea5e72e7d2e0de64b63b6c35",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/train.go",
       "export": "internal/jj/train.go",
       "source_sha256": "c638f61149d23d536712c20dbdf0b66850938ba8e163d6754b7d039af5a0b0ea",
-      "export_sha256": "0d468f630e851251a2559907f5d9f241a27ea82922c87baf9229839fd3344c67",
+      "export_sha256": "9aa958369b9ec4c8bf41821a90f75f01e8a03e1304fda8a2a36a85a3adee9afd",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/working_copy_seal.go",
       "export": "internal/jj/working_copy_seal.go",
       "source_sha256": "dbc7ee8282faabe547df7305347e0f125742520cc8510392c35445047fd4e901",
-      "export_sha256": "dfe0d92d79d752b7e215b3fc67db7bda271ee26b7955b6b4aceea7c27dae3e50",
+      "export_sha256": "864f6202cc6120ce482282f4d602959d959e1167deaaacbb41d6e1a578e37d69",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jj/write.go",
       "export": "internal/jj/write.go",
       "source_sha256": "692cd02fb95240f22a00a08321d9acd22c132624835bd65c0fbe6518c97288a7",
-      "export_sha256": "97c444cb4a3b211f0a0c81d8f0c1f326b903d41bb3786d108e0a5fa24fa84949",
+      "export_sha256": "541badbd1b848d710062966ca74f6ab85bf72e8724ed3fa5871ac9d23a4ffc35",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jqjson/decode.go",
       "export": "internal/jqjson/decode.go",
       "source_sha256": "95cdeb4c98c0dc8ce665f2cd7a138b16bc54b37917e8f895d081677871710f96",
-      "export_sha256": "127f1b9ffb93395ffd771f650ca7ebd8bf07812948ef45f98f8c9b3982fba6aa",
+      "export_sha256": "480e0cf7f871c21f3d3156fad652bb6ca0478a93da0412b74665f02038781543",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jqjson/encoding.go",
       "export": "internal/jqjson/encoding.go",
       "source_sha256": "360ee8676d2f239b06aee32aaa2350377995bfe3550ec5576850eecc49351fe9",
-      "export_sha256": "abff6561080d86a59e69459b700403b222c23bf369e2baf3435bb0b5b54a3916",
+      "export_sha256": "4a6571a4f36fd3235ed9a5b9dcc0b769d6cd59feab49b224ca99bb00eadfc5c4",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jqjson/marshal.go",
       "export": "internal/jqjson/marshal.go",
       "source_sha256": "f19f40524190dd6cd63247bdf796f0f8db65d515457bb4dc775705cfb8ffcb44",
-      "export_sha256": "c20430892d6300cff6e3875bf5bf1bca1916dfd1146b75439bc8fabd2f22528e",
+      "export_sha256": "8c6d4c41b19158517eb3919391b89022bc042bad0305e683a32394f8852e53cd",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jqval/compare.go",
       "export": "internal/jqval/compare.go",
       "source_sha256": "a46a020f4a780167d026778cc6fadf19f8ae85628839bb791f7f2edf175e187e",
-      "export_sha256": "321c46cac0a77d12354329e2cde3a9e580aa4de83e36d3ac07aa0032f2f4c116",
+      "export_sha256": "c75a2cfd4177ffb5cf509bb2ac8f257299f02b603a944a9622538e957b818747",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jqval/number.go",
       "export": "internal/jqval/number.go",
       "source_sha256": "4493e939b1e72ef5b4401b70ca850ce11f092ea50680f7e4fd276e4a54e9e80c",
-      "export_sha256": "5d999e5ee9deaeb1471f0403e1d1684f3070b67c0b81609984b0361a7d9dda33",
+      "export_sha256": "cf8b972d423673b1a5709e1216ad184c4d86f5763a505ac7728dfe9032055087",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jqval/regex.go",
       "export": "internal/jqval/regex.go",
       "source_sha256": "54e0b3089be89b4097a80f7261b0a207a00be7b5b3fe26f44f410ac9647ed451",
-      "export_sha256": "21fee36491f7682d390132de6465f361e77061d4ad2d2704ef379ede58e867e0",
+      "export_sha256": "61e60abfed46d4bb7d37ea131758054a6799e19ef0db222c177582f997c5a6f8",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/jqval/value.go",
       "export": "internal/jqval/value.go",
       "source_sha256": "a26e98ac65e48245b2287cd3f7f0a2d8d974b086dbc9628ade70f9b68b86cf7a",
-      "export_sha256": "ee764ba1312226bdbb01877ec0b54b555a113417e75db6577a8676e2b41c2f76",
+      "export_sha256": "edc69f4b224bc9a2a98197577ba379f10ea2c09fb1658c778a5849ddb73acd4a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukubranch/commands.go",
       "export": "internal/kukubranch/commands.go",
-      "source_sha256": "9448a0917439cd3a4cbb7df46169f1c8ac1bc5b95a9ec480e5cd5627ed4c8afc",
-      "export_sha256": "5331d75d343c41dad1edba1824a330a72638f84b74a4a1a74ba00c5331fed898",
+      "source_sha256": "0713deda7a7fe9ed135373911f37c0697d08926536789154dd44547a45b670c9",
+      "export_sha256": "4e261f7b84312e56ea02e228e2359a2acceda808e1b70319eeeeb520dfb93262",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukubranch/compose.go",
       "export": "internal/kukubranch/compose.go",
-      "source_sha256": "95567386eeffe07877d5d8aef1910fbbdcd6a2c3316f987d4235ecf3a83a77bc",
-      "export_sha256": "bf09de199b6480a06a0c3c93db000c9ed2ef517f3f0d5fb2bd69cd6976d34ee0",
+      "source_sha256": "d23414333b6620a83dc529c6c74a16dc19a27509f4ca850c59e91b5513e376a7",
+      "export_sha256": "6582ad74f5e474a7cad62e658457b36748a9dc2f38a239e075ada9cefed2765e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukubranch/reconcile.go",
       "export": "internal/kukubranch/reconcile.go",
       "source_sha256": "460d1a5b9fbd35ccc09065b0d286c5b0aa4eb485dde7849bd3cf3e56a32c9227",
-      "export_sha256": "ef1de1ececf5847d38b075bb0199450e7927a67d06f680d1a3523b4596302afd",
+      "export_sha256": "5948b285b65bb68955f223597a5a5fc24fbfd977038e67089f7f3397ebf50197",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukubranch/records.go",
       "export": "internal/kukubranch/records.go",
       "source_sha256": "361a4f895fdf56378d5aea877e515ed5f21e1a9ac42eda7dec42cbc54844ae98",
-      "export_sha256": "573921e073ea7d38a09c458b230064cba4da3604a4555552788eddcb83d03400",
+      "export_sha256": "840dcbaa00039ff587c6e90319454626cbc47d99804823006d4404b3fa450986",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukucheck/check.go",
       "export": "internal/kukucheck/check.go",
-      "source_sha256": "fc519cb2f52dd92468bcae3e8aab2c767e6549bfff550e1d6c9665d877f6b99e",
-      "export_sha256": "f41ea56865a38dac84a8ea43c2f427d7dacac1ca190c016b28a7389f71ce51f7",
+      "source_sha256": "2fb8b4e635f332fe5da13a08a728068aaa06e215f46d36ab9ee7a27540721a0b",
+      "export_sha256": "c81d8e96ab4b963f595bd00eabf5ed5d6135bc73a69a03cc94437f2def856a25",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukucheck/render.go",
       "export": "internal/kukucheck/render.go",
-      "source_sha256": "fe61a7c5ba69cefc131242605e793c9dee54cea38615b0f09af386125aeac0a4",
-      "export_sha256": "2b48eb052286af268bb9765daf5a04e8047166e9c8090b50c7ce2fc6f54bbbff",
+      "source_sha256": "a84d2f46f3be57cec4da3420e5e489974b91c330c7019246d6e09abdb71a9939",
+      "export_sha256": "a84d2f46f3be57cec4da3420e5e489974b91c330c7019246d6e09abdb71a9939",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukucreate/create.go",
       "export": "internal/kukucreate/create.go",
       "source_sha256": "f14307fc613f74b5b21bb614a35f7d43137600c44bdf2901aaafd44397c9b36a",
-      "export_sha256": "25839eb3a4f358d65da8fd0d4dd24084725e10b3981b1feae64077170ec4bb1f",
+      "export_sha256": "5a7e000ce802b351fce5ce94a8f43bd6ea266abdb2dedc380e229f0686cb28d4",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukucreate/recovery.go",
       "export": "internal/kukucreate/recovery.go",
       "source_sha256": "7df98d1962d3a28a30cb52a0b31ae186869b90cbd199d4ee728601df23500314",
-      "export_sha256": "4d36a45b4acacd7797c0028f6557eb53fd922a575cd61099809d270e493cb570",
+      "export_sha256": "1fff9b97b7948d12e5d887e30ae6d6ccf7cc15823186d93e4a80fe037b8cf300",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukufold/composition.go",
       "export": "internal/kukufold/composition.go",
       "source_sha256": "86dcecdd856cf1c01e1dd418423a12f515b2d30bad89e9f8e80c326d82449cf7",
-      "export_sha256": "9de2e8328595e52261f314ded5b61ec60b5970f43fa326423c19aee66c722c41",
+      "export_sha256": "ed65ab591fb63c0894331e9e4c7e0df77b4aa144e572fbd938e5e1996f06e380",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukufold/fold.go",
       "export": "internal/kukufold/fold.go",
-      "source_sha256": "3e48abf51fc02cfeb8439b95543f2dafbc748395e31f6a84280c1c9eda00275f",
-      "export_sha256": "f6b0eccac4cd2053b900004ce9e08a7711f810219d732a8aa7654b7a06ec62d0",
+      "source_sha256": "7b85d17d482fb7745c995acda0b89494b3248c77ad3ae5df9d4ff27375c940e8",
+      "export_sha256": "8128dc0bec6297b0740f9fde6b2301fb7a86b3cf84dd6d6dadca37557c87f079",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukufold/recovery.go",
       "export": "internal/kukufold/recovery.go",
-      "source_sha256": "b6c778cf976e7357702e0d4eceee6aa1489b346a922db8732330d9d2d6f3a74d",
-      "export_sha256": "e908fb7b155ff3e77c34691a234d424ada27ff91cf1e62fc7c1855b201ce372d",
+      "source_sha256": "d85d3f7bbb94fb9462e6a8c2d8afcddc75954b7e189e49c4471cc78c79899956",
+      "export_sha256": "1c7d07f830402784bfcda703e4479b00b6a6727b7888d3a3fca6e67da0d05aed",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukufold/runtime.go",
       "export": "internal/kukufold/runtime.go",
-      "source_sha256": "df4fa002532f6da51eefcee503944ea394fcd28e1087cec1dec3ffb272b92a83",
-      "export_sha256": "a3c9dfb47305147d6cc3848e38ce4e0e688d4a1435853b3df7f40f8a1bda73ca",
+      "source_sha256": "1b88ac3fed8b1ab715da5febd5fa58c887752e22947492d522960d8d41a78e03",
+      "export_sha256": "286dd4ca09fe6a5db91c623a4f962fb3e68000b470dfe57d4446111884c6251d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukufold/runtime_successor.go",
       "export": "internal/kukufold/runtime_successor.go",
       "source_sha256": "57222761c2e9e13ec0426389f1fcc269637a246d056dcebda9edb1bfb7c149af",
-      "export_sha256": "ed65358744234aad148975b4ce9eab6bfd787bd7ddba822355450b418592e193",
+      "export_sha256": "57222761c2e9e13ec0426389f1fcc269637a246d056dcebda9edb1bfb7c149af",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukufold/scratch.go",
       "export": "internal/kukufold/scratch.go",
       "source_sha256": "41ad1256d4e3a652e132fbd1652a547d57dc2425ae2aae8caf24926ba7c45fb0",
-      "export_sha256": "518f740f1e3f6a66845146fd5a78d0f986b6135b4cef4d3b806513f1200c233a",
+      "export_sha256": "5f72d30fb1b4d91a62371ff3c138fd3e265470a9e1ba414f806850674886819a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/admission_git.go",
       "export": "internal/kukuhost/admission_git.go",
       "source_sha256": "cf5f80f780d7ce15857d614591f326def38d2e85752fb782e37b83b4fe256d82",
-      "export_sha256": "882202bf589c44ab63ac4930217cb57b98a7f1c75c923679798a6be3969869c0",
+      "export_sha256": "0d915ab6b4f857bbd599ce693d1833a163e0e063a22ebd683b70edc90af17b8a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/admission_staging.go",
       "export": "internal/kukuhost/admission_staging.go",
       "source_sha256": "7135b71d47ad51dfbae3f8eeeaa92c49d51abbd3bb90eef65ee885d0e225a465",
-      "export_sha256": "2e2ee748af05c7b040ff914db6dd18e8809dd9df35a88a2fa7970e159ab50c88",
+      "export_sha256": "408469b357d8cea596dd7f1b3a9b6a5e9a8ef02d146261249c04134535da12c2",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/client.go",
       "export": "internal/kukuhost/client.go",
       "source_sha256": "3df688dac99b25263465b78c28c13db75e4f5e3a3d0647202f58a5d3faa48aba",
-      "export_sha256": "962b61b21427061a024a2f6cd10915a756df8befcd5dc5c10ba1544f7ef11f8f",
+      "export_sha256": "488fce4a9920bab3b8eece7a5e59eac66512d87825a3ae1f50e96d0a8bff22f2",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/config.go",
       "export": "internal/kukuhost/config.go",
       "source_sha256": "27510682782b5b8a4fad695b7772adfdeaff600ba4ce1c6c1ce2c55724843503",
-      "export_sha256": "8b1111e22f3bb5beb87c1b32ffec2c87e64dff96cd4d59d7dd0a84a4e65466a2",
+      "export_sha256": "4d3c773e8443fd4baae2e27641583d3d4ffbbf82dc03d527d098acf95a4e225b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/host_config.go",
       "export": "internal/kukuhost/host_config.go",
       "source_sha256": "4a8d4e8d155dd96f6c98d154e6bc2eb58fb361958e6e95284870ade569dce338",
-      "export_sha256": "7638d2699c4082cc746c30dab1d7c3d8b1299f7de045d75f684d6bc04b32113a",
+      "export_sha256": "7fd7f454d123cc6cdeb079d4a9508320d0c1c32f9dd6d6449e50bc47a176851c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/journal.go",
       "export": "internal/kukuhost/journal.go",
       "source_sha256": "2cbabc23c0e7a155f80698d3df534130c66a28316a6c0a2083137e048f1b6ea5",
-      "export_sha256": "0c717bc2ed00520be01a0b9eff3b3ea92ea6601033c3d327ec9e2c0107b71ca3",
+      "export_sha256": "872f2b88eb63508f2d745971bde4a32b32fa7a181452c7b86302eff9c7b933f6",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/pack_git.go",
       "export": "internal/kukuhost/pack_git.go",
       "source_sha256": "3a31f6aba5a62f057d25f23bdd536182aaf9496aa538e6d59a734d6dcdc09d78",
-      "export_sha256": "87a4c7f9dc8f229c9699c10517fe5bd51afd6ac6118712228f2098a435efbdfa",
+      "export_sha256": "86aed2571a69b1229127faf95a1b776d7c5164609d846c56f906edb1579c4f3e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/protocol.go",
       "export": "internal/kukuhost/protocol.go",
       "source_sha256": "1dc27dab0515fbc02f6103b3e3b102bc9e3d5da012c55da0f833aa598e6d3247",
-      "export_sha256": "f796d4d636459980259c1f9810a06378c296df2ac56529d4738a666dc9486797",
+      "export_sha256": "0cf28072adf1ac879465142ade463c424af43c88cd6c156975da0f6cad00fab9",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/receipt.go",
       "export": "internal/kukuhost/receipt.go",
       "source_sha256": "8f4d82e61155cdb97f0b4752bfd2a9f61af642f7dbe7d842a5aa5e8e3a31ce59",
-      "export_sha256": "b993c404ade6f65c391fa8e834c2e299cce24ba8dbdf7de4d4c9ca6c648ab780",
+      "export_sha256": "638f7ffcdf1143d96666fc2e9b179a27036c78dfb32b9842ed60eb7d18532fba",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/repository_git.go",
       "export": "internal/kukuhost/repository_git.go",
       "source_sha256": "feb51cbab0c6332f58913fb5bfadea44c2fed9dbb2b027e923eac014057daf9a",
-      "export_sha256": "c83830247867eba32f3c7eca90603542fc30aef198c037bd688ed7b4357069fd",
+      "export_sha256": "dc01183ea41e7a3f99ea7afc399d6d861351ebe323045447111e7b40eac97c7f",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/service.go",
       "export": "internal/kukuhost/service.go",
       "source_sha256": "ebe5a33adba9ef9954c65e1ea4ec1f5e5b36323446e06b9659212fb754bff551",
-      "export_sha256": "ffa3965ea13e48ffcc530af7f7c59086ede527b49e0f6d787287e9658e5fb2b3",
+      "export_sha256": "605e725476ff90e20adb5a30d0b93da4a4e01d6f70f8dfb1984fb1b7ba3f4424",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuhost/types.go",
       "export": "internal/kukuhost/types.go",
       "source_sha256": "03ee99deb7c6ae22c77701914a9c51b57e49a112dbc2c170dcf218d037dde985",
-      "export_sha256": "35cb0f420fdcebd1d9e4bac5f7cc3fd4b5f223c45c09ad6d86e3c079475de4d3",
+      "export_sha256": "06a50a47dde858b2a60b4b6ada3a42c5a24d3edf78d0c9c5f802652b27490a6a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuland/land.go",
       "export": "internal/kukuland/land.go",
       "source_sha256": "a3c7440d48e65d7e55901a4159d3fb2aaa4e1fd43234f8ccef3feb50fee20eff",
-      "export_sha256": "8209af393102617fdb940e0d8b7fe5dfe734f5053af39855d7bf6c95a6fdbabb",
+      "export_sha256": "d9f63e35af4299a863b4259e73e8597c476472a3bdf7d2fab68b499a2f1e8241",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuleaf/close.go",
       "export": "internal/kukuleaf/close.go",
       "source_sha256": "f3d2a60dd28995f297bc71dbe19136d7586184b5353f241e3d4f71cc77af0a3e",
-      "export_sha256": "d29ae767a4c31cd1b01f2036b8ef110743cf5cce3cf2c8eb1df528d6af2f18c2",
+      "export_sha256": "249f1df7414cc4fbea08034d97ff0d4a3fa8a76bd24e8e7e0cea51b1aead93ce",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuleaf/commands.go",
       "export": "internal/kukuleaf/commands.go",
       "source_sha256": "7eb9a6d834df374492652844351fa683cc9fdcd2a4ddf4bd1d3998807a817f26",
-      "export_sha256": "73f1c38251ae5601c6f1100d10f7829f279f4c79a70ed3171ff7b581dc38c1a6",
+      "export_sha256": "f8364a6f5cf7538ce30deb40d2c6fb79b9258ae1cbc2d75c2960abf914c85851",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuleaf/observation.go",
       "export": "internal/kukuleaf/observation.go",
       "source_sha256": "50fa10597cb141577993e14e1026508e0a3e353b2fdfc2ee4d208b363f9aa146",
-      "export_sha256": "c5667007a51d05c49c7ab6097ffc4a777c6f6627b2aa7e8e948d2b9b503698e6",
+      "export_sha256": "f514795b30ac6b6503055ce61dbee0b2020e4bf849495d2623f162e2032996ef",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuleaf/process.go",
       "export": "internal/kukuleaf/process.go",
       "source_sha256": "7a8e6df084d997ec50d8eb99efb890c064fb422576b8e646a68beb5e40e8e0f7",
-      "export_sha256": "f52f2d70c5c337dec7d2640d40027d14e258071dedebf2aadf954d9b86af0e64",
+      "export_sha256": "2fd1b26cf2a62d4f6716f29b910c4ce2bad9fde10ea34d85059e58f55bf155de",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuleaf/removal.go",
       "export": "internal/kukuleaf/removal.go",
       "source_sha256": "d91d90e2057ffdd75ce1e1724606bcf80abd209eaecde4639215fef96297909b",
-      "export_sha256": "d1a0bb1fecd05aedd221bdc46f1c7be0185d8ea83fe2fe3d4e37f26e80d2f3b9",
+      "export_sha256": "c3bb3d7afc448a56e5897357d76cb8391b845179f00db524c7c83ef4f8c4e6c1",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/admission.go",
       "export": "internal/kukulocal/admission.go",
       "source_sha256": "d59b7e98f4425d3f5ba0cb90ff1895185214781841cfb3c0f47c295c2fa99923",
-      "export_sha256": "91b3d060a31ae66c4bdca6d7da8ccf6997fe69c5ea2c451cc8cd1e2bb64668fa",
+      "export_sha256": "a2540bff7b045f81efa87c94a104dc8c2ba12fd603485b03b2ef19567578c34e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/bough_checks.go",
       "export": "internal/kukulocal/bough_checks.go",
-      "source_sha256": "b2f5357f7363e000ebda60a56c837af07cd04962535010fc448c170e3490155e",
-      "export_sha256": "8939c2c41a2e4fa908f188e04df957071c093686dd2e3302b2f3744f0ebdd454",
+      "source_sha256": "76ed5907c0b07f320ac6f460c6e3e1f7b613b383e85a4b5c08e5db7787f5b972",
+      "export_sha256": "496369acb906de2f30ce61d8bb0398b045399fb65481df5a386c574e7081b109",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/check_interpreters.go",
       "export": "internal/kukulocal/check_interpreters.go",
       "source_sha256": "e4006eb31b5cba06c8f510ba7a0a2300953e615d0044e8605c5693f56367be9a",
-      "export_sha256": "b35117aeeb7f80b0a465b2113f004b4e46002632edc23c30e1360a47c477cdcb",
+      "export_sha256": "3a535d9f86d610d84172c0d8795dd3fd63192f016d81723c2db276d8cfda632c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/commands.go",
       "export": "internal/kukulocal/commands.go",
-      "source_sha256": "e0b05a1289ed3ea0c0f6e668bb282824c5f5a77bb3efbe1e6b6de9002ce4ee43",
-      "export_sha256": "57463c1dcde61ba2e35fc51a7281a77d5d899d5163d7553428188c9f6eb7016c",
+      "source_sha256": "39b6a8aa1c3ad7952b94446c47d5cc1782d8274e88b403d77d1e19fdd52cc269",
+      "export_sha256": "72cd5f2072a1a7c346a6bdc15f5532a2b3b8b10e4d2821c05bb56dc94f2d4a04",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/display.go",
       "export": "internal/kukulocal/display.go",
       "source_sha256": "6f3e98f5d2e61129dccd0f57938ed4afb702f10ae732955ba126fc0d39d45d39",
-      "export_sha256": "2f09ae4f729f9afdbc05e896556f4769e2578ba0374241371ec39ddc62bee0d6",
+      "export_sha256": "6f3e98f5d2e61129dccd0f57938ed4afb702f10ae732955ba126fc0d39d45d39",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/project_repository.go",
       "export": "internal/kukulocal/project_repository.go",
       "source_sha256": "0cb58274bbaa3c627d936c343f76ae57c54add206829c7363e949e33f0689230",
-      "export_sha256": "4e7a96979769b70c65de452baaa93694ee4915b85855572b9f2cc22bd3fe6415",
+      "export_sha256": "e93a9688b2e1583f20b1ee8ba793e1e644e093c4039343a0e9b710d49fabb22b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/public_bough_check.go",
       "export": "internal/kukulocal/public_bough_check.go",
-      "source_sha256": "ea72bdfbcd82e2737351c6cda59c09108ea250ea9a65b2e78d49c775b09a51de",
-      "export_sha256": "f14171ce7210f5a73d25317e14f2c48e96547e9a043fd6a5cebce3bb23cc9ffa",
+      "source_sha256": "4b045579c8bf3cfa53a12d2b1bb12427248c80c1bf8e0d449bda3002152faad0",
+      "export_sha256": "af0588cc6aba34caf5dfd8f0b6d471b676093061b6f1a4b75d66333974d834d0",
       "transform": "go-imports-comments-and-public-bough-stones"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/public_bough_create.go",
       "export": "internal/kukulocal/public_bough_create.go",
       "source_sha256": "8eb0cd25a1714650b301328fca3a1471eba90b96672e57c79ba566cf17c18625",
-      "export_sha256": "6027b41d46b552f148c9a5f04867f4cb7609f620eff63bef10dc1dff41d9733c",
+      "export_sha256": "f7ca73957b9939bc05e56ff5172c65b04676cbdb3cbdb39b762b3347326ea13e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/public_bough_fold_continuity.go",
       "export": "internal/kukulocal/public_bough_fold_continuity.go",
       "source_sha256": "d62aa1f07e2c254b75d59ceaf1573dce46b2af7fbb2f4cd17be16bbc6c25e26f",
-      "export_sha256": "d1c300064fda4bae2821a51ae1dc54866e4b1330e0b07440a9ad4b5c548b9214",
+      "export_sha256": "c055ee4d5b0214fd6c101f1058398b14f5eb4c5c16290b09c6dee000d86000c8",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/public_bough_land.go",
       "export": "internal/kukulocal/public_bough_land.go",
       "source_sha256": "e075a436d5cdf768e4291b53ad54f6bb94ce981348f653b6a60e70310c1eded8",
-      "export_sha256": "6b9fbdc5b529ea121289cce1c4cb15d994d53ce063d4e388362a1c8891f64937",
+      "export_sha256": "ad775742f273a9615659df8f0aa6bb8e24b2e4d91edfa4d7d760541a9c619ab1",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/public_bough_retire.go",
       "export": "internal/kukulocal/public_bough_retire.go",
       "source_sha256": "69c6cdf490c4d54fd622fd505fb1143dfe0964443d5e9855acfd409afaa1fc80",
-      "export_sha256": "6627fbc6a0f2c756db53bda9763cf8d2cc5df3e544a3508302697c2296892ba7",
+      "export_sha256": "ae37d0c1eb5d36d7237361e893f1169a9def2a68a2104fcdef0cc20a02677882",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/reuse.go",
       "export": "internal/kukulocal/reuse.go",
       "source_sha256": "9d2edf2617c86cd6a1638ec6ac40d7a9db1c19bac5e54d8c820de1107226ec99",
-      "export_sha256": "b32f67f9febfbd46d6c7e222b1c0857568c7b4e0e66ebe4ee539fdb9fb5555b2",
+      "export_sha256": "61cf7e9c57e90b9a17577a5a191771bfc76a4f41e94eb8fbb9d87055a74a055d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukulocal/tip_origin.go",
       "export": "internal/kukulocal/tip_origin.go",
       "source_sha256": "1b798d5fdb7df48dc920fdecef21a8e7901d07f0c2e785997b17ba66fed0a23c",
-      "export_sha256": "e3f3b6dfb475b61405bfedd1b612fc33dd9b531dc5add6065e9f6d7bf1bf4757",
+      "export_sha256": "c09a8255578c1b693e3411c7d0980140dbf8d2bea930bba98b6c2f5e66d40d18",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukunext/attest.go",
       "export": "internal/kukunext/attest.go",
-      "source_sha256": "f81a7b220e0500142b9c101da6aba28b0313a5507ea1ac7b124d85296a5dc6da",
-      "export_sha256": "1863dd9f07abd159ab793424bd6493d2afb5dc099329eebf0b9890bd222dd187",
+      "source_sha256": "4c9a9f8ca39a312d2022e0f23a0708176eccd5ca2fc2c30d2c62784de7b85613",
+      "export_sha256": "2655ffd46db4c9db13d76c09164e516f092a830f5772bbfe5bf55c8c3b8c1fed",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukunext/capture.go",
       "export": "internal/kukunext/capture.go",
       "source_sha256": "b2cfbe76dc0767c6365c273066cecde2c25f665025395d13e22e725bcbe2acac",
-      "export_sha256": "65e07af01b9f2eb0825d9c1adbab10c935c3e84583e9898494f31f54a4bdbfed",
+      "export_sha256": "5f77e3d5b71de7014880a1e748bb4936835410322861d8aedd811f4aaac41579",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukunext/explain.go",
       "export": "internal/kukunext/explain.go",
       "source_sha256": "7647357fd81ae2b7973ac47a2f562a899c2253ee9c8a4ac6ed7d12f4add998c0",
-      "export_sha256": "e4c9c487b5ea3e847ac0264fd75b3eae37518c4c59b96bfb3aa8f09abaada317",
+      "export_sha256": "254f1f1311c1d370daa25cbfa0efe62e167346e0b96fb7b52f5610ef22ebce24",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukunext/isolate.go",
       "export": "internal/kukunext/isolate.go",
       "source_sha256": "dd8de0b8e7f9c8f1ece3f2f2a935d3382676d99e40ff20bccafcd0519a0832a4",
-      "export_sha256": "58f6bd6d5ff5e4387a246c8df5ecb21c8de111b1ab4aa8c7054cb20e0561979a",
+      "export_sha256": "e1c4205e77cabdd1656d2e0e7cf56f610ecdd7543466c5dbab5128b72ff5c9db",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukunext/saved.go",
       "export": "internal/kukunext/saved.go",
       "source_sha256": "9517ad297f3979dd863f60fcb66f5b2ecce87a0ed6093363683058d56fba2408",
-      "export_sha256": "ac821ae424f8fdba7dfb79b24fcf7a077a3e4788b62d2fad814b6c3fed9b3292",
+      "export_sha256": "1e262786393c03a48cbe1a7f55f1e34c10d28f89998bf413da83866902ef8027",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukunext/simulate.go",
       "export": "internal/kukunext/simulate.go",
       "source_sha256": "8fd8ef0b2c4e2b59f32c93dcc9d41d7e9fbeb9fb32aa7d75321ca131fb78a2ac",
-      "export_sha256": "26efa126eee3136ec00211289624992da2c5645ee2509fc14ab9328927ed9247",
+      "export_sha256": "2d0683fb70a8c7cc4f843e371a37e1d615465f2e8fc3b7357f2138bd5d2032b5",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukunext/snapshot.go",
       "export": "internal/kukunext/snapshot.go",
       "source_sha256": "be39a227ae8b665efcc4cfc35485ec5af21f4d7446046e728a07090528b1cc1a",
-      "export_sha256": "96ad68518b5bef9e72744fb59f8b0685f7a53e9306c6c4a469e2627d780c4766",
+      "export_sha256": "73791694f18bd5d8e257c4714d8d862df8303de4bb881db75be766887a522e75",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukunext/stack.go",
       "export": "internal/kukunext/stack.go",
       "source_sha256": "0572cddcf1035ab5e71671f9c3719a0cbc63664a355c96f170eb4d954f1085e0",
-      "export_sha256": "2f1bf6bd4690b3439b9a21115710dd42c685afb9017e37db7232c2a1923a4aac",
+      "export_sha256": "23257e32b5094be73bfc4c8e0fc31ea1c74fd16008e9c21c30c82f853acee028",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukunext/validate.go",
       "export": "internal/kukunext/validate.go",
       "source_sha256": "4c5a4d3536d863a7889c9436766740d55bf70080b220ad776f3890c5e08baf18",
-      "export_sha256": "001d095fe26228a13d603d80ce2ec59baa25b41627b464e6eb3372de4cae8895",
+      "export_sha256": "7d68d01b16f51472534a616f7376a45422bd019f14e292ff8b5fd1249b88fe59",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukunext/window.go",
       "export": "internal/kukunext/window.go",
       "source_sha256": "f72a9e198304c99aadef1ccaa1f5a9b1b1999020c7febbbfb6489e4a535c5037",
-      "export_sha256": "81f27c1c73e7e157241c84dc40e0d50d9ed1113f44aa9d55cb87e0751bdec891",
+      "export_sha256": "cb4cf2b0345734fee231ed72058ffa857583aeba9292c9d7309352e4be07825a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukupolicy/check_user.go",
       "export": "internal/kukupolicy/check_user.go",
       "source_sha256": "18a61f4fbf6cb431b248af071316d16acfdd928474e444f3240bdc55690b68b2",
-      "export_sha256": "c92d6d8748a41fcdfff36c9f620867ad7eeebf0711afdf6150ca9428ba1f53e7",
+      "export_sha256": "33d673f2177861488bd0b9e198d4535e73bd7dff3c29fc867e81ab5a452ba038",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukupolicy/isolation.go",
       "export": "internal/kukupolicy/isolation.go",
       "source_sha256": "36ea402333183374c5e47d72c1054a3100b04adb9b357b6283fb56c8127f46e2",
-      "export_sha256": "e63bb2613506f057592c6a5c4ef569b350a84fff6941bd7a6a50a3939e9c0680",
+      "export_sha256": "802ae83cfed3d373cfb34038db358490895dd5e3d6b92e6b68eca27d4fcd5a5b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukupolicy/policy.go",
       "export": "internal/kukupolicy/policy.go",
-      "source_sha256": "ed2d611510a2f32c966121f215664895088691c2367f671f36bc0db14fa17cd8",
-      "export_sha256": "fcff1ebc522d9743791b2dadc4ef634433f76c0b090d14a82a65ffae2ad45cad",
+      "source_sha256": "c0f05b7727c13e550dcd3df686ac1b303d01db37dbb39d1e2c382d7e6927fab5",
+      "export_sha256": "004a5372595c8f81f46e7ae6e00c217f8b84f858c4d1ea80839e17dcac92b925",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuproject/config.go",
       "export": "internal/kukuproject/config.go",
       "source_sha256": "09215ee7546281b7f0b364deb1d7cbe69089b50b63f30970d38baf38f073d435",
-      "export_sha256": "cf20b1682e9c9540e176e1d5aaf54a08fde90c8907e64f689db59610c01a357c",
+      "export_sha256": "22afb41a09ff5b88c43a23e20c57ff5a2cea3981e31c623b9482b77dde73be70",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuproject/publication.go",
       "export": "internal/kukuproject/publication.go",
       "source_sha256": "b7fca153c865d31479a1ebb07120b0b421b3b37bab63a6fe1922395472a715ce",
-      "export_sha256": "e183c0a6a9eb00f973bfe897822a0603bc5717567776cc41077214a075f9e964",
+      "export_sha256": "1c1330d53f2ecc575019d16377138e7f476339a2fac8ff0670751cd3534a5443",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuretire/retire.go",
       "export": "internal/kukuretire/retire.go",
       "source_sha256": "45c939f9c1ead2c563de567e49979dcbfe564a151113f06dc5e134a47824cc07",
-      "export_sha256": "a2d32aa2b6f1e9226d2e208e4af994fc6ae07d28c63a882a916a009121ceba88",
+      "export_sha256": "c187866a4e79436a5f29d351b749acda273bb0085dcd9aed0ca84d7c0b6f2ef6",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukusetup/off_duty.go",
       "export": "internal/kukusetup/off_duty.go",
       "source_sha256": "2156cd3f7f6be655a85342316bf3dfc380051cafca74ae42fa4da66cb56ba126",
-      "export_sha256": "aa1ccecdd12d0bceaf7d2b525207e608f0b516d3598ddfb9746d4140e48a2d0f",
+      "export_sha256": "a4539d02ef846f4be026d0bace52d806bb06394bb512196d1606cec3b1823ce9",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukusetup/public_bough.go",
       "export": "internal/kukusetup/public_bough.go",
       "source_sha256": "a8c34118eff52bcecad2c2ca13a5a561e830cc1c8886a55023ce36fb98f0c630",
-      "export_sha256": "d1709b9fc7336bded5a8faf3f442565099cd01d8c403eb6d916cb1981bd86cf1",
+      "export_sha256": "dc047ce3c9a0870d6052a3116ce4fcbffc5d1e410bd36866736208ec52300330",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukusetup/public_bough_disposition.go",
       "export": "internal/kukusetup/public_bough_disposition.go",
       "source_sha256": "a5265d3d8a784acd83dea9a3a2124ca041e2b8cf7e708ea942561cfce48999e0",
-      "export_sha256": "ec81c9e8b02443eb705e548ee596168eb46517bfa53d5338190df28083b136e0",
+      "export_sha256": "e1c6ce12e0a19f6c92c803aef38945237613a742d1c8ab677a1eb743376cf67a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukusetup/setup.go",
       "export": "internal/kukusetup/setup.go",
-      "source_sha256": "9321c86b8ad4d78f6f155d3a3a7894446f9f5793436b8607669de5bc93a2031a",
-      "export_sha256": "2c19653c5cb75161ebb82fec722404c8d43f883b533022bb02bbbba062b9554f",
+      "source_sha256": "f5744356fa858d311eec73bdd3b0b5fd164120e2846d91ebc4e04053a9ecfb31",
+      "export_sha256": "13abceb40001b809fd618dedf61ba10e3e5aa6cde6aa354c28cda429a34447f0",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukustate/current_profile.go",
       "export": "internal/kukustate/current_profile.go",
       "source_sha256": "faf31369572c2c972ddad1de4de2b73f02c7ae7a50b8e7bdae8b62aa33bd4ee2",
-      "export_sha256": "9cb3ba06d030e720c22787c66bab60707df79233f71d35ad321c96196e943aad",
+      "export_sha256": "606e30a230c343048258fa58e9301d31ab8e536cf4f8827332146f214f7a027e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/kukuwork/commands.go",
       "export": "internal/kukuwork/commands.go",
-      "source_sha256": "71be4eb29fd1ec08648fe84ef3340ee6eaa0373c18f2768e53cccbbf349ff7f0",
-      "export_sha256": "1ffda9384178d72779482909bff281d38ce62de86befa6f0fa321af18ca4d9e2",
+      "source_sha256": "f06885483d44198eee559dd659542f34482e5455fe339792705e6a42e24ee9ff",
+      "export_sha256": "fc8a935609043eed971a1cc07aab7b0bf596a174d17731e022fc70a9d52b39ba",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/diagnostic.go",
       "export": "internal/land/diagnostic.go",
       "source_sha256": "7637c3f8b17301c1526c3693473e04fae02ff65f073c7668f5062a5ba7915b69",
-      "export_sha256": "e1ccca515b00ccb55b96481d24f28396dbbc61e1a2634f26186b7b116089d1a3",
+      "export_sha256": "367a262673640613e8b00351e35c03e962c6eecedd936d3233cf9b13ceebd6e2",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/live.go",
       "export": "internal/land/live.go",
       "source_sha256": "469d610d046c65533c5102c52ff3a5f6c44fc1e2a68a3f5fa5dfa7cb93be6b78",
-      "export_sha256": "a92f733f030a512fb8a7aecb5095782a5bcff06ae83489ef5669d1371738d8e9",
+      "export_sha256": "f4f754c21f0d6f5697aca4687a11ac6c4cf5d451e82e58f5fd527fc5f4f2105c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/local.go",
       "export": "internal/land/local.go",
-      "source_sha256": "3e005ea8224eeeb397490a0c997926156c2c0bb0b6e4ba15470fb50a954ec5c7",
-      "export_sha256": "608e33c076635883ccc8242201815f0487b279d9bce411e3bf46e5e1fa0b6023",
+      "source_sha256": "31e6b9b5c8722c3e8e9c438c482291971b30e60fb32e5210f5b3117af3751670",
+      "export_sha256": "a80be4430beefafcba5521548010908411f906da831fc927293317973618b5e9",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/local_generation_lease.go",
       "export": "internal/land/local_generation_lease.go",
       "source_sha256": "ae155dd4f2de954e91bb20d45a9947c46efa02b3c0423eff8dd58ead57409266",
-      "export_sha256": "3ad71c836d584431c5d73fc48068018e8ebfd27e94c8e89358e5231b325fdf9b",
+      "export_sha256": "4f94d6d13f9e904c2592784998098bb3dd8d74111f11ea16f9e8e6ed16ae72fd",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/local_observe.go",
       "export": "internal/land/local_observe.go",
       "source_sha256": "7937b4099f116c1ecf7b09580581341509326bde7ec49dd0d3a9ae5f950cf142",
-      "export_sha256": "a1d1cb8b0ed7ec93b97a09eb2c3be8cf60c508a859c334377e2a2c65004b80d9",
+      "export_sha256": "3434238dcc1dd6813176adef0d45815f3b831d1f29cd2c0384e64873ecbfce39",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/observe.go",
       "export": "internal/land/observe.go",
-      "source_sha256": "5d89dab760090113afc3e8396eec0fce82028d98b254c2f0ae125fff33793cf0",
-      "export_sha256": "94ce925383a980bf748b80327e3b39958bc883eb2e649b63077a267f889c621a",
+      "source_sha256": "540e9866882fe6f1da6e5501ad6e36f0bac4eb9de7e883bddad1673ee345dc89",
+      "export_sha256": "e4d1e7020dcaf3213e481904b0fa8c474b0b34d75fe1859ecb9744cea7a10e72",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/paths.go",
       "export": "internal/land/paths.go",
       "source_sha256": "9bf6c9116fb6633f38d9b70158fb404d7aace09c08ce700328cffd27d27a9ad1",
-      "export_sha256": "2093f2679eea71731c1cd8713061790a13227f23ba80c184f80910a1df141afa",
+      "export_sha256": "ddc51ec85a7aeb1d94ddb256fc89c3e82d4d766ed378083a3c737ad6257d8d26",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/prepared_fold.go",
       "export": "internal/land/prepared_fold.go",
-      "source_sha256": "0bd28a71ed701782d8600cfd4573ff618fd0901f1f339e596e8fd24cb316a71b",
-      "export_sha256": "d4deaa64f196a06afc0966e751b7947f0e1876090359652d98bccc21e505c211",
+      "source_sha256": "bdbca9bbc027cce9aa95549e00071d6ab8fba427da5018b8fd9c3d02b602ccb5",
+      "export_sha256": "9d50ba24132aa185b95b133c0276b2d1d3d9c4b2e2ac7f15c080f69f9a6ea406",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/public_bough_attachments.go",
       "export": "internal/land/public_bough_attachments.go",
       "source_sha256": "47518724c887443077d81cc808c56b4919e62ab2ef034a3e27d2115a50606fa9",
-      "export_sha256": "11e5b7cda81eabfd7367e1523134141eade37f8db1bcaa4d9ea2006d60a44de5",
+      "export_sha256": "1d05e9826e7ff059f5d0555d936f0579a2b3e5bf37aeeb5de33191de5614a613",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/public_bough_backend.go",
       "export": "internal/land/public_bough_backend.go",
-      "source_sha256": "d328d88d1cde8f780fada1e13c2cbfe56186f54ad8229b4cb1bcb759248d7b53",
-      "export_sha256": "2046be1445f52bf8c37d69082bf1aeebc2222bdd8fff7b4eb8e9158a5f10e377",
+      "source_sha256": "c04e9f26a072f50eba3a4e1cab9b7d3dc86839a3c6f299485bec0bff9992fb21",
+      "export_sha256": "efe031fc60b0c37ddc26b9a72a215102aba7ebef18a1cdd9243c260649093757",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/public_bough_history.go",
       "export": "internal/land/public_bough_history.go",
       "source_sha256": "e4a0f47b6ae3feeb31cd6e0bf7ef3a61fb14514765707ece46f23b7622ddcb01",
-      "export_sha256": "e124284b1fe5da6080a00989d08e2309e2cbad53717d04e45ce97955c45ef850",
+      "export_sha256": "f3e7704368aa8e4b7067fcab1bc068e8801bc62d12803ed6dace31abe735fff3",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/public_bough_materialize.go",
       "export": "internal/land/public_bough_materialize.go",
-      "source_sha256": "ee303b29c51e18a062f8682cd49bc9a8de276f27c91b7657808f0dbdfa7de405",
-      "export_sha256": "3fa055d42fd8a2369117a97f7ecbd4a79d7c75d59749a8a57085e618fd6c1725",
+      "source_sha256": "6a0ff503dfb1ee931a4edf0fe148c646a83dbbe7d3b6fba1c0fbd6071b8687a0",
+      "export_sha256": "8a42c32b06c8c2f3c58b97667b0c7bfd5c6dce6fe2da4173b95628b897ee0520",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/public_bough_successor.go",
       "export": "internal/land/public_bough_successor.go",
-      "source_sha256": "7d3aec5982db7ea7acbba1bbc36f02a030bbf678c2f287faee3e05d419309e58",
-      "export_sha256": "21c2f179d40f1acadbcc9fffa19c5e6fb9f20401c5034a784063c83b1a6e89fd",
+      "source_sha256": "3384428ce74b130bded193ee7572e554774d09085537ca917d4c6b6996f62a74",
+      "export_sha256": "f5b5a470ea1f534af9ff744e59ed0f260abe3ee7fa647635c047bd68e537e862",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/request.go",
       "export": "internal/land/request.go",
       "source_sha256": "e9372a9b62e99a5ae2a14c60e1c27bb327c98aa8232757fcf9335c336db3aa8b",
-      "export_sha256": "46befbda78b36973bc78b70ad8510bc6eb324061e8a7318acbf95eb348901dc3",
+      "export_sha256": "e1c6ff10cc948915b71515514fb8e4a074d60ac76865eef78dcc31ade7563832",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/reviewed.go",
       "export": "internal/land/reviewed.go",
       "source_sha256": "ee8600b1527aae2c83a23aad0eba61b6818f7b996f1b97ccd0407e99c9bec51a",
-      "export_sha256": "6a6a98d49cf02423a018fd1d629a8f6e5fcb42b7099457c0a4338f035646f1d8",
+      "export_sha256": "14360458976ea5de2237557b25a80c585a08d70051e2f8f603282c95606f45e5",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/transaction.go",
       "export": "internal/land/transaction.go",
       "source_sha256": "1c16de62118002a2a104c7f9c864a1c4e8e619a6fd408c2194d76735c03e197d",
-      "export_sha256": "cbb5a67df0dc846d4791a8ee53a597467a351b1ddb99b3804adf1ac77d7a117c",
+      "export_sha256": "84e237917e6b4e4309af39e122b670029816a6d433ae2440cd71481cad0f2c1b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/land/transaction_records.go",
       "export": "internal/land/transaction_records.go",
       "source_sha256": "7f4bc4d62b155f69413872a5d82449605fac8ccdecefed0923e6cbf1d8538c23",
-      "export_sha256": "a551e24132c587e3ff90d77b6345c12da630a57de1f17126d9e32c8faa7bd13e",
+      "export_sha256": "e2916dcada6808f8ce8bbe4773e34f93fbbe94bfda86fff4774506f1a04a0d4a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/linepolicy/lines.go",
       "export": "internal/linepolicy/lines.go",
       "source_sha256": "bf6073d8968484b395953a05dfa6f0e28555228df358584e10daa73d467f282c",
-      "export_sha256": "76281620bed344d2050ae8acb886e7e8a47f2410b7e03dbde326316ef1edb756",
+      "export_sha256": "8391e13800a1a07e17ad516fe913771dd2d039c6fc3967cb102140d5fe59f5d8",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/capture.go",
       "export": "internal/nativehelperport/capture.go",
       "source_sha256": "e4ef5357be3df622dd5a8ac970c5033cb6f2e0d6ac305af7ef9c06877e7df47e",
-      "export_sha256": "8e753afc56c0223005e92443fafbeac5fd6075d2643e01659b67063808970c0c",
+      "export_sha256": "625730b7070bb0b573ee8bdec7a2f3bbc844f34fb3728452be885738222997e7",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/common.go",
       "export": "internal/nativehelperport/common.go",
       "source_sha256": "a2fcb23219d3e57f8a830cacad70c4253afcad6599bb27f82654534ad1d0c6a7",
-      "export_sha256": "a66d20590f880a3a118e9ab3a47029bee72e695c25cff00594339b1dfd80eb66",
+      "export_sha256": "c8b6fc13ee9694fad72349fece437cba3b3b0c7908469ec6cd0ced66583024a4",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/default_dispatch.go",
       "export": "internal/nativehelperport/default_dispatch.go",
       "source_sha256": "e9e38409d39d7fc4b9bdf534941921e7ea8fd00b006476cb1164f3acbb8d85f5",
-      "export_sha256": "ad4a7a2feff008039234ea0b35d742f071a6179b25d67545aed4ccda21515a7b",
+      "export_sha256": "190351e0c79f818872c587cfe63bf8d12db06472f37653ab078674b81bc66959",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/dynamic.go",
       "export": "internal/nativehelperport/dynamic.go",
       "source_sha256": "a96214abac44a8edc7e83b4d564491d39f16854392a18785978901618c18230e",
-      "export_sha256": "3e656894750a4e342af88138fc191197632c1bb01de0c5ee9b6e7dcd022dd35f",
+      "export_sha256": "c0eae0c9b40df26f7a26ae72e200d8a39422cae115b4a3484587e39495498c4e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/fs_at_darwin.go",
       "export": "internal/nativehelperport/fs_at_darwin.go",
       "source_sha256": "d5563d928622671dda47166dad275a45011bd1e5c7a5b387a6a50a3f41d705fe",
-      "export_sha256": "579150ed358b8999d1a80d28012f8f3e9f8af15267ac4a12ecf5cb4aad1a55ab",
+      "export_sha256": "13867fbc1a2ddfbf303278179db008d4297d06ec55a6a4405527a0ec18bd9e88",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/fs_at_linux.go",
       "export": "internal/nativehelperport/fs_at_linux.go",
       "source_sha256": "1f974450d525942732e53de9b7b69baad7e733a55349b4f884d4fa6c3223852b",
-      "export_sha256": "def2a50cf067c0267e40eb5de6b86ac01c1eebd6a1616991fb81267fdfe484ba",
+      "export_sha256": "62a8932fa9b11c65d6617514f437c0808f523216de17ada0ae026d43bdb6c432",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/fs_unix.go",
       "export": "internal/nativehelperport/fs_unix.go",
       "source_sha256": "5ad137b0b75a726db5e501628242e8aee423942b6469d62160a0047dc807e558",
-      "export_sha256": "dba7ea79b7a97a4767407a07ae8829ba93f5ccdd1c489cd1e1f3845d0d2d4f99",
+      "export_sha256": "b136f6c44ea022bfbc4ef64dae0c810de2c0f4ba7f9270751ec3fa889494d623",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/native_sources.go",
       "export": "internal/nativehelperport/native_sources.go",
       "source_sha256": "036941de51ad824615327dcf144588e5590862cd61bab8fac03a462e2c14010c",
-      "export_sha256": "e180a679ab098abb42a88bf663d6b9ef0c021305f852f952f227843108a5daf3",
+      "export_sha256": "2afec768b7be24c71c6612a58c6462ae05afcab3e844e83f9ab99fbc2a0c0a8b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/observe_config.go",
       "export": "internal/nativehelperport/observe_config.go",
       "source_sha256": "c880b5a77a74426a12336dc6bf599eda42d6b7dfed8604a7a1fef5e05778a010",
-      "export_sha256": "c20256131ecf6833d5bade494b0fd37b142b5ef4da8ce7495b2c0a6022f76f06",
+      "export_sha256": "d5a035b215c8fe629ca620f1731b5b2f5de69a8954e924ba4694730ad8250d44",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/profile.go",
       "export": "internal/nativehelperport/profile.go",
       "source_sha256": "8fb27d2039b8254859ebb1b371d15f6b3def3d45d4437079acff7ba3528d2d6d",
-      "export_sha256": "1a1c2d3c85b91efa00e6cbf2412a336cff0d4b739d43efd5b669444dc031bf14",
+      "export_sha256": "f5eae8ec15aeefef796e0ff3418746d4200a9fadb1af1d8bc5cb4474c8b62455",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/raw.go",
       "export": "internal/nativehelperport/raw.go",
       "source_sha256": "1e6ed19c0b1dc449e50a5976eb7e91c73944c8317e8cc66e65462ada37d9548c",
-      "export_sha256": "0f2bce0e117b3b9cfecce80a426f50c31dbc8bb70cdd23b2926b05440509d7be",
+      "export_sha256": "cd0fe8dd38fc1c4f1128556d8a677952fa958c018646ad33a4fdb0ea46a4425b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/recheck.go",
       "export": "internal/nativehelperport/recheck.go",
       "source_sha256": "2c8f8295469f8e6833e517a3a02f9459c9041df510d71d32be8956dc6a2ddf0e",
-      "export_sha256": "c7192d6eb09bd43dbb96de42f8de4f88c8ec28cdedac9ad3639982b418fae5a8",
+      "export_sha256": "779a44981bd3ec23710dfa2306d60147defb3eb79965a02d87a00e0823d69ab3",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/shell_primitives.go",
       "export": "internal/nativehelperport/shell_primitives.go",
       "source_sha256": "790f84595fc9437cd8f63d6557399018fc7598a5237b322a260399b1b972ff96",
-      "export_sha256": "ab88e43925eed5bc10872074fc44813363075f80624931fa27e9e150f6898e00",
+      "export_sha256": "ca4f610962ddc8e21c27193815cf51a9259e6e0ae545e1adb87c6aef7679fefe",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/source_change.go",
       "export": "internal/nativehelperport/source_change.go",
       "source_sha256": "b4711fcd88750b4bed1a7511e2a977bffdbfc1634f1bd99a9dcb6a7292d96b76",
-      "export_sha256": "848fb62b9a8b93d15fc1a909ef77edee2b30d11acd70a9ea565b10c8f9792072",
+      "export_sha256": "39787b7fd513461f3c6e6deb10a72557dd3fb267e5c45942074a13737a76bc89",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/nativehelperport/toml_decode.go",
       "export": "internal/nativehelperport/toml_decode.go",
       "source_sha256": "fb0c2cfd96415ddca030c4b51bd18959a7fb060eee5f7cdf568892b87dee1283",
-      "export_sha256": "a87cfd88e4c42d6d1ab3fa2e3a645e3bfd7140ce86f8f2c608a83ba8ca16231c",
+      "export_sha256": "18f61da888ab51475f080f56d4eadc0aeaf2d753d9a9f76f2bbcac603e3adb4c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/plan/admission.go",
       "export": "internal/plan/admission.go",
       "source_sha256": "96e5fe8e4dd5f515314e5fea2834a90d7b1055fad4498a1297f08a1cd9e503ab",
-      "export_sha256": "ec32b8101e67cc3375dbb3d0f5972c75f13e72dbeefe88d7644652a6a126a9a9",
+      "export_sha256": "5e0585f27b86ca69c2cc8db27ebaa858722eef96cf9711124d1531dd7dbd66e1",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/plan/cargo_wall.go",
       "export": "internal/plan/cargo_wall.go",
       "source_sha256": "164bedb89cf5e853374b8c8d9ed7e21d20c1b31f4ed8d10ac29994c83b086ed3",
-      "export_sha256": "791d0f858e4ab1d6795acbad8adef76b3142287c07a0210c498a6bba1d55a08d",
+      "export_sha256": "96c4d60c7a06911831971e8ef7acafe33d153a413c55d505bda678ea79b7ac1a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/plan/path_class_binding.go",
       "export": "internal/plan/path_class_binding.go",
       "source_sha256": "37ce5a17ee6368affc554f24ed864642f7f529a8fd19aff4b3ec28e7b8c8934a",
-      "export_sha256": "d83647768ba7cd53b09fb4f9f447ddbcbc78c72381a7eb4d5673c473015cae52",
+      "export_sha256": "0e6a574bf5778feb5db13b1ad6862b526167d7eccddd21d5d827a3be19e4ecea",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/plan/plan.go",
       "export": "internal/plan/plan.go",
       "source_sha256": "92d0ce02d983996756f3186b3b58a2ef77707223207e22bc21544f155f22e588",
-      "export_sha256": "6c6cc1f24aef89b755ea8a8987e8b8469a4748d9382172edad472e39a050186a",
+      "export_sha256": "195e509edce3d9624635047cd55f8ee5d077375db178375d6d5993ae498a2a88",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/plan/profile.go",
       "export": "internal/plan/profile.go",
       "source_sha256": "29d3550f4e6e6c202db492136554b03b28f86ebc828da7ebf14f94acc99af3a0",
-      "export_sha256": "8b78c7f79aed5229704d25844004158d82894f30b6c3801ce3e827d887ec3469",
+      "export_sha256": "67f7c6b0e3bca98c561cc9222fd7bd7138add5f1c14570c41bcde37217afa05e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/plan/qualification_profile.go",
       "export": "internal/plan/qualification_profile.go",
       "source_sha256": "fa360efd52ea399586f71d51954099007f150baff880efe53e7424d96a813f39",
-      "export_sha256": "078869d68ac4238d1ebece3c81201f12122c03daa83486b7fb3711b2de5ef848",
+      "export_sha256": "6d6872bd810f4267576f13fbbdeec0b59b40b92d52cb5dee0e756a52b003c696",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/plan/render.go",
       "export": "internal/plan/render.go",
       "source_sha256": "9c626ea951b02d17c61e7ca6410261a2104442f0c8a8553b72724b20a9f8fb1c",
-      "export_sha256": "456c6dcd63b6074ae3c8433fb98ff36d24024305c7b30dfe656d49ef75140ee0",
+      "export_sha256": "820a3e5d8a69586b07817500454223ecd1e70cff8497730802d9dd8b780a63bf",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/plan/store.go",
       "export": "internal/plan/store.go",
       "source_sha256": "d76110b7168a9d085a760e074c2909f5889955bbc69776f64352328871043985",
-      "export_sha256": "71f15a60f1a7d65faebf643afe2b47cd09ef781f92645df0781b43c75abefad1",
+      "export_sha256": "e046b90f3610937982cc0597ab9947a190e76f7a298e7e3cae55173e8bcb002d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/procview/mount.go",
       "export": "internal/procview/mount.go",
       "source_sha256": "d378c96c62c3110760ba481187a114c1bbd72c37e9b5923a0a5d2b7894d95564",
-      "export_sha256": "39d933e13f16ec3807de9eef59ba6893bc28c4e8e20d084168d6b7faba0ddf89",
+      "export_sha256": "bfeafbe8bb931bb84733921062b7a74c9548cfd53c042beaf13f3e142e82799e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/profile/reference.go",
       "export": "internal/profile/reference.go",
       "source_sha256": "72aeb2b23a55b21dff54b722b2b33a62dee36c0b3df655b8a8da8e89f5658464",
-      "export_sha256": "8e5dc49c42a00f2f5bdfa73ca0126a0cca88f0de504f8bd62a5ccef838deeea8",
+      "export_sha256": "379fb62fc77a598c7cd2a497d479c923cc4f40438139757674b33d4ee22629cf",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/advice.go",
       "export": "internal/qualification/advice.go",
-      "source_sha256": "9a2ff60d820641e715d34f1e96916b81e0a04e2ba14cede39113494de63299dc",
-      "export_sha256": "8adfd280c5b08e5142a178d020adeecf3d59ef3f2fe217c44f5225be17a700be",
+      "source_sha256": "680caed35732e47d0f8bb1dafe3679a92c7863ab1a386f885226c9a65d9f6b38",
+      "export_sha256": "1b90408fb78ea72dda32f603e23840a6e8288d3d6e1f85c88ef402412d7d903b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/annex.go",
       "export": "internal/qualification/annex.go",
       "source_sha256": "78700c4b5328d5d3fc237f4ac29370aed199d22b51539f34b4c5b5c01595f75d",
-      "export_sha256": "de340451d1e103060727ae9fa2f1468ca71f26b4ee6a9be2a72ec3cf929d5c62",
+      "export_sha256": "b09bdb5c74a2305577d936f82deef4af8d5de0b4f9109e570b1f0129763f4f67",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/batch.go",
       "export": "internal/qualification/batch.go",
       "source_sha256": "6042930c06c7865ec09718c40ae0a065017a38bb8abddcc35079e486ca182427",
-      "export_sha256": "633abaf08f15fc5d11ff1d543f209473361da4e43dc3400a70ee3759f8df5294",
+      "export_sha256": "62e839a01d2a2ef57ec3e2c2ea5a35efe12155f1c6d059af98de9296b9d6c83d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/busy_observe.go",
       "export": "internal/qualification/busy_observe.go",
       "source_sha256": "aad532b079bcc60f4c37561601822aa0ad8321b2c142e7a36ff6e3e6ba2be1d9",
-      "export_sha256": "74e9692d3b023befa5cea030d03426fdcacfc8565bc896ccce6a0fe378ee99f5",
+      "export_sha256": "ff5526cadfd716458d62fe4808f6931ab0d6d2375e2fdb14af85f9af75dc5397",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/busy_observe_leases.go",
       "export": "internal/qualification/busy_observe_leases.go",
       "source_sha256": "65df6b4de4cce6e2f27863512a3d9de54ba71b1081c33ec7eff5768205f753f1",
-      "export_sha256": "d034cde67a3923e62b3f658fdf4f4b3251a631e06b488e4ea18f9ad968e144ba",
+      "export_sha256": "fdb3537ac6ac8eb472076193b901f69ff92f5faf6d7c435f37943babf6fe0ff5",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/cargo_toolchain.go",
       "export": "internal/qualification/cargo_toolchain.go",
       "source_sha256": "6f62f03233f82d30b631dd72a85824441d7c7b851666cb08a21d967703b3e8fa",
-      "export_sha256": "548ca9546dc25c07a0cf22d2831f4b1c708ee3267c000f724a3fb6ff16344a31",
+      "export_sha256": "4341b706fd599e2251d76ad5a07eb31643e97fe7a962a878475829dc4ac8e739",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/context_finalization.go",
       "export": "internal/qualification/context_finalization.go",
       "source_sha256": "10d4ff1e85e7f612f6892c1c145308afa09d27adcbf52354c983f255559848c1",
-      "export_sha256": "449e70339cec4137f983eb80d2afe3b48817ca2af24fad7154e6148b54c961f5",
+      "export_sha256": "97436cd407c39155908ca8da7cbc646b86f0790a13d2c7d74b51a0d329483fa5",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/custody_preflight.go",
       "export": "internal/qualification/custody_preflight.go",
       "source_sha256": "aac04bf932709f1b80d8505486be05cd2f42ef59ea39017a0e2548861330500e",
-      "export_sha256": "3646f41c582bc2fc4f88b1872b9a871dc2d9de81ac71688e127e77f043394112",
+      "export_sha256": "4dbeed9ba29828fd9abbcfc1611a526a6059dba6480a1ceb2cd6033855e3c2bf",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/fold.go",
       "export": "internal/qualification/fold.go",
       "source_sha256": "3ad336b9ed4b47901a8f7da1abf60b6b4b6df82cf73dff0b965fe4d8b973541e",
-      "export_sha256": "314c73be7e91ead369fb7820eefa6af20054626f6c0799afc182868225f434b5",
+      "export_sha256": "28e85e48fc82c4bf1fe6a41103e224e6420076979bb2f7a7066722b917817e3d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/iso_copy_exec.go",
       "export": "internal/qualification/iso_copy_exec.go",
       "source_sha256": "5249f9453de69a51e52d142b5756b34a1b53bdf4225328385e5c4f4354cf1088",
-      "export_sha256": "405f092cc3ea4f9309f9b5df7c2f1ab72adf69870f9cbe97d3e9767cc64ec01f",
+      "export_sha256": "3d61e9d83294adde24472bca0246f4d7cae02adc1c36c3d7ef10cc46f67c87c3",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/isolation.go",
       "export": "internal/qualification/isolation.go",
-      "source_sha256": "4430874ba4911d6dee99a2153c5a706054f3bc1cf24671bfd8025377c08fc69e",
-      "export_sha256": "dc0e7f08dd87883e4186ae209036e91a89ec3703846a435fcfd9904fbecfaa9b",
+      "source_sha256": "3ee83306693b70f00eec5969dd42142731f3a80f3c622440720ae1c235d9c0a6",
+      "export_sha256": "52f7df0283fbba4303e3af43155730e96daad365f968e59dc2d723a4df438dbd",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/lane_unit_error.go",
       "export": "internal/qualification/lane_unit_error.go",
       "source_sha256": "77d1e34dd1276a4f8740c0bce34d6d8cdaded962ca5cb136ca5b1318a346b0e6",
-      "export_sha256": "6df191964b753f35e534cfb0ba369f2fb88825c258d5b09553363bd1ac578ae3",
+      "export_sha256": "a74bdf7b346a971c32f48208f0e50293a0073e266c30ddcf19abfd9f0a4f82ee",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/node_adapter.go",
       "export": "internal/qualification/node_adapter.go",
       "source_sha256": "618e308078cf7f9ae8e5249fda76a2dd9ee37e57e3faa960612c229550dfff57",
-      "export_sha256": "853c68d4c812feab16601ea01c722d89dc389af03f1dcaad2a67efbccb2a15a2",
+      "export_sha256": "ee0f21bde4c211adcb395464b4f94f11125c910fbbcae00c51487ba7ea33e785",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/node_lanes.go",
       "export": "internal/qualification/node_lanes.go",
       "source_sha256": "b5a4732f8890dcbe6cb5df9f62f5602dd2ec9e69b688f9586324bcf34f943eeb",
-      "export_sha256": "fe92a4cfa2c970b0172c00a36344daadfdb938b4f7a0e87a80b15226c24235e7",
+      "export_sha256": "6034a0181e79dc9e74a5a3e14e4169079a950bd52d153b639c7068544a50cbf6",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/off_launch_linux.go",
       "export": "internal/qualification/off_launch_linux.go",
       "source_sha256": "474c629be1293a8598bc4497dbcde6d0e55dc588f52679fe89d76a9f41e2237d",
-      "export_sha256": "28d06b69b5166ee456aa060834522c4b05a2193deb1387efce9c03f7d4189806",
+      "export_sha256": "7b1e7bcfe5bf6981d4494c99dfea95648d0f7dc5b89acffd5bdb93d124f38ceb",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/off_launch_other.go",
       "export": "internal/qualification/off_launch_other.go",
       "source_sha256": "c95010c34a882ffda5ad7ccdd8c973e5ad21f60280f0da8df877dad07f711a0a",
-      "export_sha256": "c35bcd1c781539a5010ea44f3f8d3477cb3ff9b0dcbee43ece3ffdbc22af1fdc",
+      "export_sha256": "7224d08353fe9a233ac210267269d1c44c0564d3c7fa7d502e796ebef6dd9c16",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/off_native.go",
       "export": "internal/qualification/off_native.go",
       "source_sha256": "d6c6466eb8d16de47d11f06bf6666020c8ed1fc069652904c00df20248cb14e5",
-      "export_sha256": "f5ba9ad2df8b151b2b70ec89a436d8892baf08190754477b4ec5673cfeaef47e",
+      "export_sha256": "b5834252a49334e6cf7e695b64d3aed55e92993d2ebbf39b49731cc5e3cdab59",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/predecessor.go",
       "export": "internal/qualification/predecessor.go",
       "source_sha256": "1ce1c8c65fd4da68d9592c4895fe4f477a3ea1e815fc1570c9ebbdd617ed5f5e",
-      "export_sha256": "e0d3e2f4438756fdbe4703eee1e629354d1702546fbc96dbb46f8ad992bfefc1",
+      "export_sha256": "3de7a3d3306f45ae5830c629ecd0b8331a8ab7d5ac930a0c9a6d7f04c3305322",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/qualifying_scope.go",
       "export": "internal/qualification/qualifying_scope.go",
       "source_sha256": "11f4f5fd6a0aa49aae5fbe8048f7bc765dca3307b41bc5217060c130667dfc54",
-      "export_sha256": "16f8d3f0a4e47393b4e6ce0b4ba80a79a29012f12e8b38f5515e6c57c913f1f9",
+      "export_sha256": "a700922cc151e16ab542e914e98e95c98972b97362f49aae15d26525bb52130a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/queue.go",
       "export": "internal/qualification/queue.go",
       "source_sha256": "e40227f094f17c05fa4368258114358e044754ddf271f2ee3523b1fdfc4b5bd2",
-      "export_sha256": "ac36bf30a6ada9d2de5e31fe6077f4fb856c0523af4142150be4e4d4ca418dbd",
+      "export_sha256": "9540dfc076f89a648b570dbcf6e2f49ed39ed7ac3d9a302896f40094fb61ef1c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/rebind.go",
       "export": "internal/qualification/rebind.go",
       "source_sha256": "2d9f5d8632b3c98eaae8f6f6dba11ffdc5518722656e0353a5ebdba1dca2a96d",
-      "export_sha256": "e4507ca2012a9926ad52762774a769fd0789ee25f2fccee38a81e3c70fa2b855",
+      "export_sha256": "e9c53978c9da6585701987b57ed04d1d67ad9dbe0ee7e8c1e4d382861b49d962",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/record.go",
       "export": "internal/qualification/record.go",
       "source_sha256": "4c58b03e15e776062062b40933a0231a28d607d7ec20739412167bf7b0e3edd0",
-      "export_sha256": "f88c63f6aec70529cc39d5bd0481490e76db6b7b956d7c688f3ec8b941b95e87",
+      "export_sha256": "f99124e24b56b9e3d7dd557601e23cc195990f839c1d2903780835deecd398dc",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/reuse.go",
       "export": "internal/qualification/reuse.go",
       "source_sha256": "281012247dd8ab19885e2cc00143e720ce497dcb213832007763caafd1b837a3",
-      "export_sha256": "048634f4e2f2ab578b9daff8b17c5cc3cbf3ba6162360e6c587f2a6aad738fea",
+      "export_sha256": "0f6bbd37b36b2ce21a7a68259b500ef53898691b27b2aefdc51f983ef2741984",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/runner.go",
       "export": "internal/qualification/runner.go",
-      "source_sha256": "b78c7c2d4100f8cfd5ea4e9304fd973863bc026d380a551e6211b36b5f369612",
-      "export_sha256": "4cadebbf4fbf9285e6ab10edebfc5ff5da810b8c09f9e39de39b47ac0bc864cf",
+      "source_sha256": "808034ca75dc1712f20270f0fff0a0de3af3ec0938e71809331933cbfc55c4e8",
+      "export_sha256": "f5ef98cc068515db0f67f8252a1ebb55e4310d582b77727334a5d5a985bc161f",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/runner_lease.go",
       "export": "internal/qualification/runner_lease.go",
       "source_sha256": "abb237294fe84c47d393fc3eb0d3562d5e46de62da46f9b7e008dba3f288175f",
-      "export_sha256": "16deab020f631a1b1b4f8072d57bbab6b291e8c9cfab2ee1cbb193db5226726e",
+      "export_sha256": "c75c8962b6e79a6637cc5f7c1fbfd6052516af37c388a06ab11001886d2d3746",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/runner_settle.go",
       "export": "internal/qualification/runner_settle.go",
       "source_sha256": "2b6f61b96b262dbeae290f03beb4c48f19a1672d9e909247313f65b20146faeb",
-      "export_sha256": "f5606a3abf497bb3a4b7dd80293898c0905eab44a78a8e8a5470bc45fac7c914",
+      "export_sha256": "a8b9ea8543a4e6cede2bf7b6342e83f70d969af21a42858a2d600c860f653fbf",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/seal.go",
       "export": "internal/qualification/seal.go",
       "source_sha256": "474f550447cf74276a4aeea079386eb07386da4d46864134d1b64a8097a329d9",
-      "export_sha256": "84bff5dfed92282e69f298988981b6cef7f907e964a9c95b20477b8f52479551",
+      "export_sha256": "67dc758073d3623c0173e5e312712efa94caf1e495515ca03f9aee99c789fe00",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/store.go",
       "export": "internal/qualification/store.go",
       "source_sha256": "badd1cc965f0ae65b063edfd2c163619cc4c5edbf1377689bcf25fec1adcfb71",
-      "export_sha256": "0b194a15978ae3a97804520c482e995da48c6fcf2f536930fffe13aea0c10ceb",
+      "export_sha256": "71d283857fd640bab2300e5aba4390e3930591421b3fbbfb0eacd1552569fd82",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/transport.go",
       "export": "internal/qualification/transport.go",
       "source_sha256": "89afa6dccdd686cb31bb97bf0d0bc9581573ab06c9ba35aa0356a97f8d0a5220",
-      "export_sha256": "7fa8f960942571e7571f87c93f993df0e584688283d0ae3947bc7043d161a9db",
+      "export_sha256": "5ffc298e69189315560008793e395f01fd4d119743cbbc0867fb433b4e442398",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/transport_context.go",
       "export": "internal/qualification/transport_context.go",
       "source_sha256": "b5e67f65a9233ecc88bba65282da4d32ddd75a1640be395bea853338cd1336e2",
-      "export_sha256": "35d7ade2e925a0f45584ac38e2ef2d2eca63b790364e2473a95f27be1178a274",
+      "export_sha256": "bda58b237a6db3da10f4dc27659ea5c9355d6383792746d4bd0887474e204f7f",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/transport_mount.go",
       "export": "internal/qualification/transport_mount.go",
       "source_sha256": "6307c9baa69723d5e32693c7a117218f1a2ee2ba22c404cf423b6cb6c79c216d",
-      "export_sha256": "9a2d3e4073ecaead09df358024996f692686afabd353e1a5c7cf69fef94a6cb7",
+      "export_sha256": "9550c1bfc77e390e7bd34135d256b5b02886e210d8239f7afb3aa3ffba1c5ff8",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/transport_readback.go",
       "export": "internal/qualification/transport_readback.go",
       "source_sha256": "97232ddf3ff6b0f3ef9a9f487fb298bb905aaf20264bc3ed2c5b4c6499418380",
-      "export_sha256": "2709a67f45302ee3a7050850563436f27bc7504594657321fa3057637c40e2a4",
+      "export_sha256": "8a75cba88ab1627a767498084420db4d7a61754d0db0d8ff83c8f00730b3c763",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/qualification/transport_settings.go",
       "export": "internal/qualification/transport_settings.go",
       "source_sha256": "7d4d32f4f01706933f10c4b83018b279c20d632ef5ae9b74e4044028b7486436",
-      "export_sha256": "2bd11e40782e5aa6fc2796502f9a3dff8917c7447b98300dbab38d015662627a",
+      "export_sha256": "49417c78ef55afd6f9e84c2007253eb4cd48d5b2424bc547a559fe3d31885f36",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/rawtree/check.go",
       "export": "internal/rawtree/check.go",
       "source_sha256": "4e4bce1dfee1db204db731b7674f276282fd8e8aa5631d29b800ebf20702450d",
-      "export_sha256": "1fdc4f75dae7a365f9b995cfe1637a8be8d6dc9f08ed34c9f6430f408c74791c",
+      "export_sha256": "2c6c0881b42a207d6a843c4474a08b8d291406c80ba0b3dcc8abb355a1b14f58",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/rawtree/git.go",
       "export": "internal/rawtree/git.go",
       "source_sha256": "26bf1f37ffc1f7937ced1dc17b3630c1b4c007d8bbdb609b83e23e40905d1791",
-      "export_sha256": "343086c3f4784dabaa902a31996e70bf08171347bca15661fe2c18973b6bcde1",
+      "export_sha256": "40df6f872d8972aa78ff1deb8c8d9554ef34245804d9049adaf66b293dc455d4",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/rawtree/ignore.go",
       "export": "internal/rawtree/ignore.go",
       "source_sha256": "3a06a07c680a1340d707c22a749fbbd9d5fd7b6c66272b0f297ee747456790e3",
-      "export_sha256": "4dc8947ba04699c122b269ed3e9e3957676d72341544b26c0efb20417766c6dd",
+      "export_sha256": "7d3631d903938641900280ee18189be1eb4f6a4440c0467c680c5a6b14391158",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/readwork/readwork.go",
       "export": "internal/readwork/readwork.go",
       "source_sha256": "3d604d9c2c7556518482874bc7b250fc0c6a492a88a33a7c14534cd627a0f2b2",
-      "export_sha256": "ac2aa9e8c9fd91a938c564d9b0bb05b412e278f4aae6274088b5e231b10e319d",
+      "export_sha256": "b6949b2448813770b9bcd540f1a830ec816df8be7b25f96641fda6a23b67b2b4",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/busy_observe.go",
       "export": "internal/receipt/busy_observe.go",
       "source_sha256": "20817716ee408cce2848a1710bf0cf8465e5561fa7657a8c788e133fc72bcd68",
-      "export_sha256": "4ecf5d43325a696d7a11badd8b6c9d4f0cef44f6f83beff34d700270e46560e6",
+      "export_sha256": "a160c70134db15bdd968feaecfcec569e6d4005dc9c82011b7cd2322caebb81e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/commit_references.go",
       "export": "internal/receipt/commit_references.go",
       "source_sha256": "6ff3d0675a1cfbe7a265d6bca353d5450fec3ee2810144a0d29b4f4207d45b97",
-      "export_sha256": "bedeef3b76dff98d3ac25aeb51b9a610895f848ea60ae3f75051000b2dfa19ab",
+      "export_sha256": "726f3d3def7c1598ed42d6de615cb6c69058f793b1c360c8669239ad9ba27796",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/existing_generation_lease.go",
       "export": "internal/receipt/existing_generation_lease.go",
       "source_sha256": "6616652121c8042ecc19bcbbeedc3eee4e84dbfd6461f945854afa3bb0acb7c6",
-      "export_sha256": "58955f866f878a3136abfc2eba8eed1bc5de1418befbb4be1850dc253dfa8e19",
+      "export_sha256": "cdb8892332bfd93a455eb3900161c98c1078628622e39055d5c0f7ed9fd12274",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/family_archive.go",
       "export": "internal/receipt/family_archive.go",
       "source_sha256": "a069f43c37d2d1a6a3385bf9e3da6467825827ddb82103fcb42f4f62a0dffc43",
-      "export_sha256": "3280bf591f20dff5e80d5d096690d95c00d0d82e0697e9d7b88dc5075699eefa",
+      "export_sha256": "a069f43c37d2d1a6a3385bf9e3da6467825827ddb82103fcb42f4f62a0dffc43",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/family_detach_repair.go",
       "export": "internal/receipt/family_detach_repair.go",
       "source_sha256": "56c7faedf83599ad4bc9063878ec61aa35f6126b3ede5265f1798c734e28cbba",
-      "export_sha256": "f0b17643b1e0f20234d558a47464d598681c0a4d4c513c573fe6652759763d59",
+      "export_sha256": "7a46d8675ceb86518209360daca22700eb979a4a9bf275202a0bcb9323f94e6e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/family_generation.go",
       "export": "internal/receipt/family_generation.go",
       "source_sha256": "4502e9184575324cc1f3a2f91852e6e7f5606eaa8acce039a96d6b7fc9f0753b",
-      "export_sha256": "a55ea1e70151f8e61feafa4619fbef9193bed456207d2ca82160560b9173c3f1",
+      "export_sha256": "672dc74a5c3aad2cf27acca922792b5dd3e2a1b860d115037c336d89897b4cf9",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/family_jq.go",
       "export": "internal/receipt/family_jq.go",
       "source_sha256": "501140af5cb1f7181ecac4644161eb6be6d725682a87f2b0c41d7809f20ca110",
-      "export_sha256": "6224612489c3a441c321c888d2bab35e4461e0bd566e2a31b0bbc6b09d5c65f7",
+      "export_sha256": "5fa4801e97986a9160f18c9c6d169f414111d32df7e85dac64e3311a1e8cd990",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/family_refresh.go",
       "export": "internal/receipt/family_refresh.go",
       "source_sha256": "87ccc1b1868bbb1c5bbd2d636d673cb5ba01e02e69094391766abcd1862c977b",
-      "export_sha256": "1938dbc59578352734e7da5d0652c8089937bd8447e46bf0cb075a079f04add7",
+      "export_sha256": "06ec6b3aa78fb40d506d3255eb038353e40912a553385c935aaa3d02eb30ee3f",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/family_scan.go",
       "export": "internal/receipt/family_scan.go",
       "source_sha256": "d6f40f5d2010e1bc13338f3cdeab723fc79a773b628b3541f7120613bf6ff672",
-      "export_sha256": "f1329cec3b17080d5584fc7fcbaa6325831a2248304a3f095f4f0b8ec1ed3cf4",
+      "export_sha256": "0f598775e048085437c2aa6b07340a5128de4f74b8acc13f23c4e019455de931",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/family_validation.go",
       "export": "internal/receipt/family_validation.go",
       "source_sha256": "25493819bfcd3aac5e98283dffd6fca860625f4b089f91bd257494538165e10d",
-      "export_sha256": "315710229427e030f606459e73aa1fc261b39b535af2132a4dbe1a1ed407b2c4",
+      "export_sha256": "9ad32ca95b090e8457875ffdfe5f9b5574fe52c2507f0edce28a2b3c3d79fb2c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/family_value.go",
       "export": "internal/receipt/family_value.go",
       "source_sha256": "caff6ee75ac09e319bab97b060a8ea9f7726b7055b639381aff10a1e3dff9041",
-      "export_sha256": "75f3e31000b89826d8adc9314859be0e0cb66aeecb621464805e87015ae1588a",
+      "export_sha256": "03063249e9a941a4279e9648ea78d7eec111926cf3905d343c185f6e75491265",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/local.go",
       "export": "internal/receipt/local.go",
-      "source_sha256": "b7aedfe3ed61a8f6e6587e9f9deb5a08ee4207ce9596fc0d81211f9991be7ee2",
-      "export_sha256": "a96279c3eaa31eaf86a7ac3d4799bcc18180918a4bb38742a781c44be967c482",
+      "source_sha256": "dffaa81d512a4db8cf5b7bd7ca19d141678f66531e7114c25b059d396d163c80",
+      "export_sha256": "cdbca90091af50c211c2072428fd131d38ea42049d0af2144f6dc583861bb0c4",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/no_evidence.go",
       "export": "internal/receipt/no_evidence.go",
       "source_sha256": "379108ab73f24ee0ea0aed76b6d7725f1e62ee9ab7ae7de1b81a294ca350cc78",
-      "export_sha256": "34870826bc1ff3d34dc2480924bf087338a3624911bf032ca122f9e2fcd2165e",
+      "export_sha256": "ff4334b758a74202ce0bbe7b096ed9c36e7b579218a11c8faea3c3e5fd886a86",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/pending_intent.go",
       "export": "internal/receipt/pending_intent.go",
       "source_sha256": "3a93ba76e11245d48f0bd34722d68351f59d3ad16d76bb0342a443174f867ba8",
-      "export_sha256": "4c2013f2082afb1aa0c88a59444704f2f44e48d4276ea520d64e31d74a4d87e6",
+      "export_sha256": "e7aa0f4bfba9df2b288614c862555aedbdec7815887ad7a1ed30b821db7d9755",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/portable.go",
       "export": "internal/receipt/portable.go",
-      "source_sha256": "f079728b028989d280c79fb4f1accc061a77d78efdcba3250810594dcbb4a2a4",
-      "export_sha256": "dd996780d6e2e39da01cc70cb003f258411704654f2d97665ddb5d191bcdeacc",
+      "source_sha256": "f6f538704258d066dfb70630f6ddcfddc49efc945e3d31d7de9ea670ec71f8b5",
+      "export_sha256": "ef5734fc130644976b1888918bc7bd2b3aa73b6309a5ee24f18e543a5abb78fe",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/receipt/store.go",
       "export": "internal/receipt/store.go",
-      "source_sha256": "d865c9bcd570f0897c0c865be56bc310c8edc1d86b310a1d5bd5d436debe2456",
-      "export_sha256": "cbfba940ebc7b547b0fde87f42df389e970b4b1e310656979e5473d23b6f33e6",
+      "source_sha256": "e5c6c83f86e8b00fca0d89834aaf0be83a1f1c353325ef25ceb6a96847d14cd0",
+      "export_sha256": "490f42267f6260715f1d3601bdfe3f6ac24fc0e747bc022f6829983f46ceca7c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/refcas/move.go",
       "export": "internal/refcas/move.go",
       "source_sha256": "99d2686868de3b6ca02f71079dcf71cc41dc3c7c8b247e67620de9d123ed054a",
-      "export_sha256": "8d98f4665f95c8f4e2b3669f4c045cdff849f02281dd0b794cf8613175508691",
+      "export_sha256": "e7b0e72f634e4275ab83abdf31ffae056ec9d38472b11ab730613b0ff230343d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/refcas/physical.go",
       "export": "internal/refcas/physical.go",
       "source_sha256": "ff7664815a7eb8939da45a2ad80d870153d6994ffc97247cb85fc1bbfb682ec2",
-      "export_sha256": "38d0e8f1e3026ec818f8813da6cbc3a3759f70a0a822b6f14a88e573d16e97dd",
+      "export_sha256": "952e2a0deaa751a7abd2488471898d24f1d26d613ee18a8b2a3ff1fec7bb33cf",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/registrar/allocator_git.go",
       "export": "internal/registrar/allocator_git.go",
       "source_sha256": "27ca02e11fd74006590833960bef054367b795e94833269adb7c53d30fc8f234",
-      "export_sha256": "978d77c14cd864ba8cca58f837005069a564d458493f4cc711cb7aa6277bbf1d",
+      "export_sha256": "6cf9f4ea01feae15b6d7408cc31a30990efcbeb4aa99cc3011ccc390e5d9664c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/registrar/capacity.go",
       "export": "internal/registrar/capacity.go",
       "source_sha256": "a60a999af14939698ffa7eed655c127ef68de9df0285152c5cc40edfe0e34de7",
-      "export_sha256": "5e39bead856f22b2571ad5249f2257f5249e6cb5b47ab606e09bbd48be4fbf3c",
+      "export_sha256": "140eb0cf53184265eb72361c891cc20b7e25d706ff332300372f47b1a2a3095a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/registrar/genesis.go",
       "export": "internal/registrar/genesis.go",
       "source_sha256": "d7c43916699c2975d84f9e92f7b407be477aec1d3e49cd52e94142d827e45700",
-      "export_sha256": "63aa9efcab9b354e88bc038d0dc174eb661de69215017646a7cb9187ffc022c6",
+      "export_sha256": "50194eef1d9c5cd2c46456044522a7ebde0dea4c3c6b2dad8b15744fc5091ef6",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/registrar/held.go",
       "export": "internal/registrar/held.go",
       "source_sha256": "fcc707e953fc8c655cdf301a0eb5a722804034e56446f7190a87977f39cdf9b4",
-      "export_sha256": "4b35cca60955ff81499f33aba37bacf01112de7bfcfba5fac2d78e02709be0e7",
+      "export_sha256": "c4f071cf5b9aa466c9a0573da9f7abc68d12da85899cdcce9588e16beb4b9945",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/registrar/pool.go",
       "export": "internal/registrar/pool.go",
       "source_sha256": "a5a912ef6dcbb5d52e8dcccd6c0e8deca515e6978edbe8d2ab49008d5fd3914b",
-      "export_sha256": "a03bce787240a6cba6211b6d5766d75989dc3a86e8e75e64917cd97f077d41a1",
+      "export_sha256": "c670ad0f8199e2f90e7f7bb65b07e176af62deabfefd69cd6f102cc76d1912cb",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/registrar/registrar.go",
       "export": "internal/registrar/registrar.go",
       "source_sha256": "6af84471a6ae10df1af197c431624cdf5af0708b60985e3be8146611428340c0",
-      "export_sha256": "fffc0b068991acb0bc7990c68c77156effc2b5e0b4fb21d7c159a95c85c25eb9",
+      "export_sha256": "74752749777d72e861adaff10cde362ad7b85bf596917b1df9766a6cd4fb598c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/registrar/return.go",
       "export": "internal/registrar/return.go",
       "source_sha256": "b31750455b29d8da6e3341d9402a7a956c01f81373a78f3a6f8f87c90c5e7887",
-      "export_sha256": "1fdbf1dfafff23deedd6bdc0b468e24d58d159365795c4cc1a1a084f6642c37e",
+      "export_sha256": "939604a1b848e6fe8dc3a6c674d995a3538760f43faf9225efda22c88fe8ab03",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/releasescan/adapters.go",
       "export": "internal/releasescan/adapters.go",
       "source_sha256": "864b7b5b9d491851328e639c84f7f99f07b485c6e79b787373844301d727cb29",
-      "export_sha256": "c0218251148aaa18950092bccf63bd6f82b72112225e4a1c7c1a8f19ab0db148",
+      "export_sha256": "1e2ac569ec2a8ccf6a520c4992973db10c01c32fc8fd396a9dc8a30dbd4f04e0",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/releasescan/policy.go",
       "export": "internal/releasescan/policy.go",
-      "source_sha256": "599770878882c65a0e1a41528f739a20730543ecef4dcbd822241c0e2bd94b5a",
-      "export_sha256": "d848be20a6a23cb9e84fdeb5399c2389ab84311e579b07f27bef9ef57db30101",
+      "source_sha256": "1146fd3a4375b5dd1e5f5d1570f11225a1259e663c4080c90b2cf2e9a0250aea",
+      "export_sha256": "2b4d7596d2c7f5357bf115d4d9017d9fc4521cab8e2384375e8c5e47e7760e6a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/releasesig/sig.go",
       "export": "internal/releasesig/sig.go",
       "source_sha256": "66104e52b28bfb148ee10888e2508b2acc8de7eb3a7a41bd2da10413d512f439",
-      "export_sha256": "71fc53339ec386edb1dbf28ff7ea1a71f04bfe70c7c01694856b54faf230539c",
+      "export_sha256": "5181aa56391c5acef5342893945082a3daec0757f1c901f7ae3a65d2343415b6",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/admission.go",
       "export": "internal/room/admission.go",
       "source_sha256": "62a87331ca53e2f5f6952d466a2a63db8a0ba98b274b420a644d06c3da4172be",
-      "export_sha256": "59d97571be6b51ebeb9a8f8b548e0442e42500e97b028752a72967b40a70ba6d",
+      "export_sha256": "594bcb18990d2a83ae69e46ad47ef3c3ffef10c5beecf78e8ced11629d96a94b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/close.go",
       "export": "internal/room/close.go",
       "source_sha256": "8ee7459be6ee0d373e4ff795850e04f5b147209ecccc32f43ddab21efd7af993",
-      "export_sha256": "69a40f632528efc30aabfd27d271a0ac476599281db9d1f2a8bf065d72f926c6",
+      "export_sha256": "673c7a28e2c9560e7c33aae4891b93f63380d82164c1023ec8501900efaabe3b",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/close_records.go",
       "export": "internal/room/close_records.go",
       "source_sha256": "0b5845beaaf5e2090a28b75d6a1714e93a58a8dcf17b9448737cc666c56f5b70",
-      "export_sha256": "c6c49cdae0da30016723ce6b5d5bad06774f9f415d2cb84f8d839b4ab1526f00",
+      "export_sha256": "5c78b57714845332657a0b307be02e5572d664e32c868b19d3b4a9d66313cb1c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/close_state.go",
       "export": "internal/room/close_state.go",
       "source_sha256": "0e9dba1b95ae2221a937e6481da61c2c196b0ab322fae037aa71d67d445de192",
-      "export_sha256": "fd4b4eb94db1fd9ce0f0bbe3323c9091deeb213a93dce2c335edd7d593fd1b81",
+      "export_sha256": "901243423b817e5b3d50409f86952c46a47fc6b3ce66ad825c42545062890a24",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/ledger_contract.go",
       "export": "internal/room/ledger_contract.go",
       "source_sha256": "c4cca8fcecdcfb7c73ccfed2f821821f20599e59098561121805144fcc5fdc36",
-      "export_sha256": "21f9c9495c7fb1131d009418cc7e5547835b6aabdebd062fcb3d8bac9586995a",
+      "export_sha256": "2711cb1b016590994c3d1e0d8aaafa20e032891273bf6f3361dcdfe96e030291",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/member.go",
       "export": "internal/room/member.go",
-      "source_sha256": "0ed0db3e78cfd020e1a8df47d9cf77947a91afbffe1651aa9aa6362f1cbe2187",
-      "export_sha256": "4f77323866e6e580e6be22104119e1cb3176c7dd8f67f7fddd3c1416be860107",
+      "source_sha256": "0dacdbc6d616dcf587f9f9d0384dc8920c56afff41d36eef4b9168f8733905cb",
+      "export_sha256": "90274c59264959cbe7f371dbb49a944d3f07af0b273c4e1cd3afab41b092a217",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/physical.go",
       "export": "internal/room/physical.go",
       "source_sha256": "0b09ca5094c05e8600b5acf795c8b3593a68e8cb4295d910343206642003d534",
-      "export_sha256": "4bba79d12c778aa3d7c70e35239d1a2e61384edb6490b330d862625f87c4ec94",
+      "export_sha256": "a881834546a19810a0f027f03127cd1a74b987bbd99f658d367d954ecd58010c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/proc_producer.go",
       "export": "internal/room/proc_producer.go",
       "source_sha256": "b8f93216f8b2e9f4e8abd8af2a642fd838dc8691fb5388ab06d4975a55a72970",
-      "export_sha256": "0efd2179957e1b095b8a3cf18ecbeb00ab5649eb1750142a410fb8df2f073992",
+      "export_sha256": "6c216581a65d9a12c2d23ab4bb6ff04cd39a3fe3afe97c7d74a7d77cef661f46",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/process.go",
       "export": "internal/room/process.go",
       "source_sha256": "1d4eadb8f3062800010c827f07c1af32f11790c8b6cc2577bbfa42ed62f67b5a",
-      "export_sha256": "3644e0ac98437f2d3a26500476ea3635cb70fc2293093e1b4d6f777140c7ecc9",
+      "export_sha256": "4675ee9339dd18e17044c7023be037809d08253d0375b125c7cbc2732d39ed8a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/process_object_identity.go",
       "export": "internal/room/process_object_identity.go",
       "source_sha256": "030fc7100a4f30607b7831feedaec13341ce70e2096d2faefffe1550e8088e70",
-      "export_sha256": "2fe6191a0e5a552f39cacb3a8c7154ddb70c99d98e8fe0e6e6ff5b657402b914",
+      "export_sha256": "79d3b86295d62b54646938d812c2af3c2f5de1306602b32ee62bf816afa44611",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/process_visibility.go",
       "export": "internal/room/process_visibility.go",
       "source_sha256": "f6bd83b3466a15d8bc00cf56208e8b92a80ff4decf22826f6d69e2627f2a2552",
-      "export_sha256": "f1568f0273d974fbd249700bf0858f476ef7bae303c449255901757568e383b8",
+      "export_sha256": "ecf7bee9afd856e8d22d6460683f22287f91be6cb3776f1dacaabdf34c0ee9df",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/report.go",
       "export": "internal/room/report.go",
       "source_sha256": "cb3c5b5f49f07a3a011a31ad6807b8e5cdb5e8dedddb5da16a567e0a5994d136",
-      "export_sha256": "917622b986725d2efd2e9350e72fff00263f9902f7abfd1ef964580fae6fd25f",
+      "export_sha256": "21ae40714313760550c7fba1c753800520c7914c48423b4af3dcc61b618de011",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/report_closure.go",
       "export": "internal/room/report_closure.go",
       "source_sha256": "72954ec3a58a5730539428d0fec48fb8b146d638afa64513ec76a2f67898b287",
-      "export_sha256": "c488c6bc729a9e6faf5260b99a8158f26260a9f601cf6c00eb791d2a161cade2",
+      "export_sha256": "7942a03e1b903addd0e5350cfcdb00822cabf904ac28f4633b0cf2900e8d42ca",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/rooms.go",
       "export": "internal/room/rooms.go",
       "source_sha256": "980f4c2f02b22800bbc3a94a9180a547f3a27927d9cd7bf1f28e0ea8f923a52f",
-      "export_sha256": "9385921e0700bdce7a77a1458bc3b17493eda6d6b296ea0b5f64b59a30d01170",
+      "export_sha256": "447eb1f0a85884d8cbe682218d90a61b5314f7c2047c1d9866c9e7978e2e431d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/standalone.go",
       "export": "internal/room/standalone.go",
       "source_sha256": "87272e017d30ba1bc02684e87026cd21febbd28946801be02ce8cc1bc962c1a6",
-      "export_sha256": "5a5b44f520be342b97d1847b612716cef9cbc2d2bbdd8370862edece615699ee",
+      "export_sha256": "c0355cf311abb83c5439315ea18fd72033a42faf0287067f91dfbbb742ac7b82",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/standalone_git.go",
       "export": "internal/room/standalone_git.go",
       "source_sha256": "f1a8ea138fa98a1d951996aafbfb690f6f5b84f434802ae68f09c11767ce29ef",
-      "export_sha256": "3b7d509174b5131dd95e2f807ce9e5748a248603c1541451e8ae42ab4bae23e9",
+      "export_sha256": "bf7080328b21123a4e29e64a1112e0b2fca0fdfef3b7bc68c5bdad81ee6ff30d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/standalone_selection.go",
       "export": "internal/room/standalone_selection.go",
       "source_sha256": "71a6051006021909a0a9098c2c1591d7bda2c6cabf9bb396fbfd9b27b03e4d1c",
-      "export_sha256": "c80450e0716ac300a2890e1a30b955c1737cc477399831480e289920082ec134",
+      "export_sha256": "4139d9357fbb7dd28d70e526c66b9d9d35e2ba515cae2f76a4b9808bd686316c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/room/standalone_stability.go",
       "export": "internal/room/standalone_stability.go",
       "source_sha256": "7cb70f73291d0796e8841b3ef65458ee351342f816afc9b5504e21acffa874af",
-      "export_sha256": "80f1eb661c62135aaea3391fbc6b6b8b2faea638dfcc9b3bf56d09c478ca3270",
+      "export_sha256": "546aa4e16a489c95446573601594661d5b80af4b0dac9dd935a15f49d75890f3",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomarchive/canonical.go",
       "export": "internal/roomarchive/canonical.go",
       "source_sha256": "00a6d22d9499b5b611c4f142a16a8f7a96fbd60d35777dec8efbfadc1f85a442",
-      "export_sha256": "e3f5cb819fa200c4b58945552234da3721d94752b3af83c85e17073abeda85d7",
+      "export_sha256": "5192c3f57eb829d4c757e63781e7f247269cac219150c62c26d8aa0047fefc2d",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomarchive/hranadriver/driver.go",
       "export": "internal/roomarchive/hranadriver/driver.go",
       "source_sha256": "3b7fac1f976b54f410536e211aaed77501d4cdaea0d62b9507dff9ba47b76a17",
-      "export_sha256": "7a360629cb0c2d9ab82a15d1b30aa142357219140ae1b34301b744bc009d0e7c",
+      "export_sha256": "9e1e33b17e48aff842567c8a342b7d5d961112c15cfaee365c9c658c0b4c6b14",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomarchive/hranadriver/hrana.go",
       "export": "internal/roomarchive/hranadriver/hrana.go",
       "source_sha256": "2dc7f2ffe07d9ad3d9a032cc3a39cff82fb1df32bca06ab939ff095e9a7c8cb1",
-      "export_sha256": "6dcda8971e450a4ed181b88a129fd6617edf49bd21fcd925ebad9978fd7b9029",
+      "export_sha256": "e5bd35bbf3a3864b6d7877adffdddec1f956b05820e00c15b5c592d88d99e06e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomarchive/memory.go",
       "export": "internal/roomarchive/memory.go",
       "source_sha256": "840d3fffedb74c6ebe8ea88d6e6b5456a0a7872e1f484fe4bce2b5d7fc3d3eb0",
-      "export_sha256": "91bf5808d1d4b4c8dfcf700227b066ec0e712562f10779af66d2f2d477c6aae8",
+      "export_sha256": "108fb2c9d1d50ec8b1dad481e9db86b40fba745d9830f5b3445d8310b1e964ca",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomarchive/reconcile.go",
       "export": "internal/roomarchive/reconcile.go",
       "source_sha256": "f3cf87426c4c0594de1cfc3fb4e32ec515bf695b018ccce856c51820672d4009",
-      "export_sha256": "bcaa421e42ab5672f822178fef4737f1416838c549a0adc70244902a076fc366",
+      "export_sha256": "e2b4e830f3b021a8a8c96e64ab145b0f7415cf44e5aaa20b68a740fe407cef49",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomarchive/sqlstore/export.go",
       "export": "internal/roomarchive/sqlstore/export.go",
       "source_sha256": "af775cdbe0eda36386e15ea1e317233f3216648dd4b055f7948dc633f9b51f22",
-      "export_sha256": "c6ec611ee3f7c2c2a6170a71cdf0c636a88cde1f4341973de463864d330059e1",
+      "export_sha256": "463356ef8d5f820eab24aa6991eed44b428078fc91cd51b8fd44b2f037eb64ab",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomarchive/sqlstore/migrator.go",
       "export": "internal/roomarchive/sqlstore/migrator.go",
       "source_sha256": "04d80db22681d1ccfdea20d52ba4b570e6772bf7c19751ed46fe37e1384da9ea",
-      "export_sha256": "6724788bc15a311790ae7c8548161680bcf1d4d400e2d7f31f211e813e15b384",
+      "export_sha256": "7cf2ed3330979d8747fc093220a6d6ba1b7a9d36e03d648ebcd57ed5526f20ef",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomarchive/sqlstore/schema.go",
       "export": "internal/roomarchive/sqlstore/schema.go",
       "source_sha256": "81066149c54bee5cb56ff1349af861a4da3cce028801cbf0065f6ec25582de0f",
-      "export_sha256": "aa686774677e44b207d5f9ae908950b41d0fd006b7cb0f7d8b0c42dd67d3fc60",
+      "export_sha256": "f06185a5f08bfb94171583a94ca5c9e39cb59cb864938fd69e85751d9fe4882c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomarchive/sqlstore/store.go",
       "export": "internal/roomarchive/sqlstore/store.go",
       "source_sha256": "9d4b8be077d3a03413a4183c78825451fd036c6dedb528d274952ed2e5e6ba98",
-      "export_sha256": "475d3f93811d4054c38c67efa60a9244187430cd7cc721c59deb9e65862782fb",
+      "export_sha256": "ce5849fc61058e0c89bd3d11be50185f6bbfced7335f08e4c69906ba12eba6a0",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomarchive/store.go",
       "export": "internal/roomarchive/store.go",
       "source_sha256": "fac98ab3cc3801d22be71a6dd3453574b6b788e4d093fecb010e3dbdae5ddf79",
-      "export_sha256": "0ec413b6f1453b147a138dd2cf5cb4e0082fb14c7d0b6cc4e3dae6099695c468",
+      "export_sha256": "8fccd321dec99ff6fca1dc130ea057a325aa82a347bc9dd52c4e5d54a9aaf7a7",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomarchive/types.go",
       "export": "internal/roomarchive/types.go",
       "source_sha256": "a3521d32221241a52c5a654f876c1544da071c8ce7b92f3e45e0d0e099810a02",
-      "export_sha256": "fa3baf9172ee57de2a2df15d8ec3285849105b38d1347709910166b0aa154587",
+      "export_sha256": "babdac0a8c4549a9293e6de4296c532000ae4c88f2ad9e5bc2ad72e7288b89b7",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roomcapacity/capacity.go",
       "export": "internal/roomcapacity/capacity.go",
       "source_sha256": "50330f73a801bf09d28f61b9bdac9bf409dd6fd385e97da7523e5ec6ca2bcc53",
-      "export_sha256": "1703ee28ca607286d6613f8b2934a75a56bec7c1477b0751a4503c100509146a",
+      "export_sha256": "a84f42c54c7df29f5329819647f8aa1efb41b7d9d30f5c5a4aa2fabc44fdf702",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roommaintenance/cursor.go",
       "export": "internal/roommaintenance/cursor.go",
       "source_sha256": "6175a054cc0b3f240568bcfe633a97455d4f6c60ae71e16572c5eed4c0b6dc8f",
-      "export_sha256": "e6e36d4489829d1ab5a48380f397d3a7f44ed1d1eb2000ad3830564d8b6c2317",
+      "export_sha256": "e4e7e168e1d4216af5dda7f2ff817ac30711082908e862ca4c2b2f74a77bc2d8",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roommaintenance/maintenance.go",
       "export": "internal/roommaintenance/maintenance.go",
       "source_sha256": "4589727b1984fe5c90374f04e1affd0e55d8f2fe0afe6f18a5ac48008500a05f",
-      "export_sha256": "e40c44475e2282d89fc964c0d5306a4ccf4b79e9f3aefa5de6cc912cc0d412cd",
+      "export_sha256": "0a2dcfb4c61657ee3368c474ad8eb7fb0e4a880ec38316ac0fea73a29febec44",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roommaintenance/profile.go",
       "export": "internal/roommaintenance/profile.go",
       "source_sha256": "68bf4b5c07ac451b8ebf2b8934654155361513606b899adfc72544272c5e0f82",
-      "export_sha256": "837d75334e91ef80dceffa478926c2960dd68a6b6f0896c55f8921c87fd365d3",
+      "export_sha256": "ea8d6437db07a65110f2cf94f42b8cd87556937cb3828faeeccbf13f9b67233a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roompool/inspect.go",
       "export": "internal/roompool/inspect.go",
       "source_sha256": "7861dc7b9688d5fb5e709c30ce770ae4ee17ecb0a9ee2853bca0bcfc1bfec595",
-      "export_sha256": "47608d8f1752d69ee6310dd7c49362419ecb4304fc5dfb5adbfa126609f072e5",
+      "export_sha256": "ebdd7a9a5af2a6bc791cb413eef6e618cd67956f48fcdd3a03b05fb3c714647c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roompool/records.go",
       "export": "internal/roompool/records.go",
       "source_sha256": "6fca5414b72e5358c7d9dfc00818f6e8d2cc735efc27d75fd8ba7d4131c28a0b",
-      "export_sha256": "989240901551887f5960ba03a8b66922093ad7302e1283e7c6f3330eda8c7e5c",
+      "export_sha256": "d162dbbc6c5b6171eb8a805b13d15d9f2c6791445e54c7eb0c0f22f33a0055f0",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/roompool/return_records.go",
       "export": "internal/roompool/return_records.go",
       "source_sha256": "a77879563b046260598e272c102da649023c31a71022354ed65606b98d8cd4a0",
-      "export_sha256": "676dcf97faf5cdda21cb745a51124db7ec25ecc8fd18546814a4c8f7f211a8d2",
+      "export_sha256": "e909fb33692a187509ac02882e9bbdf1099e3c4833bdd5a0fa55ee3f1c4a383c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/runtime/signals.go",
       "export": "internal/runtime/signals.go",
       "source_sha256": "07a7ea0f43e9cc7824e294fdb1ad0342cb16712e842711708c05c6d30b2bd7c7",
-      "export_sha256": "697a101285afbaa20cdca7554eb61e5943abf566c09d74c0a69a5e4a5c26f73d",
+      "export_sha256": "0bf8b5b1a72cdb5594cf6fccfdf4929e5acfec5e4ebb16546c7e64643404a1d2",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/runtime/streams.go",
       "export": "internal/runtime/streams.go",
       "source_sha256": "d8f63178fab0c5bd91b66fcf8d6f1cffad2cf8e8fa7fdce7aed34473f6e75d06",
-      "export_sha256": "ab3773f5921ac0ed0285f0e5e7ddece6e80b5a28c567d48001bf5d6b46c48f9c",
+      "export_sha256": "10ebac8874c7efe1c17482d57c3e76f24500025d48a17cb2a085e8f44e5970fe",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/settings/config_home.go",
       "export": "internal/settings/config_home.go",
       "source_sha256": "c0300733b7ec42e0065e4fd3542c30fa0108be12b3b3d5fadb229417e98ace28",
-      "export_sha256": "87379f5cc6e48fd230cd08ec6104e439e9cd9d01c6f07b14b5a22910a0a9eb73",
+      "export_sha256": "fe67c503bdfb1ba65bfce2b99f91c4146a68e7af71565397c2fcd41b6c0857db",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/settings/directories.go",
       "export": "internal/settings/directories.go",
       "source_sha256": "a3aff27df72b60b41feaa7819965baf5e7ca53258d5dcffcedfb3c6e1d6a3cdc",
-      "export_sha256": "4bf68824910fa32f3575e4d57ec297ee04d1120121b14287c0fb6f9b4fc5d150",
+      "export_sha256": "da1e3a9490207dc15d6f9be725a4f1cfa47264c8cbc90fffcf9b2120e5cf1e47",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/settings/freeze.go",
       "export": "internal/settings/freeze.go",
       "source_sha256": "6cb444e1612fcb72616adda6f4abcf58cc83d77a63e183f2820657b7b1e23c29",
-      "export_sha256": "62b2dad2ac6f3dc25052a6dc2763e4abe472905bc298eaa00e93ca81f6e72afe",
+      "export_sha256": "52cb03056ef522ffba2128626b382578772977350d9f7e3cd6f0235a3e6839c8",
       "transform": "go-imports-comments-and-public-stones-configure"
     },
     {
       "source": "native/trunk-guard/internal/settings/jj_guards.go",
       "export": "internal/settings/jj_guards.go",
       "source_sha256": "e773db6cdf17f718b9ca6d1ca3df9af6549ec9685cadd5c084e839932fed4200",
-      "export_sha256": "70802340b271baac144e5c72a5b2813eb2bb6acd0332fd2c85f1c2ff3eb52702",
+      "export_sha256": "45775a0ba1f7917fbdbb2ed41477c195d8d9ec1922d8859fbe8686abc1f2a122",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/settings/local_toolchain.go",
       "export": "internal/settings/local_toolchain.go",
       "source_sha256": "153b7861ccb67cc1f7f22c187525516cba68d1460555117dac5cbf0aa1c0d417",
-      "export_sha256": "75a95ad51f46fcc30f6edc85e3c0b9b0295cdc9ca0de5143a971a36e5ffe84e0",
+      "export_sha256": "58e5efc2961ec542ffd7d9986fec2bd8d0a40566c336c08864e6ec3c8924ee88",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/settings/repository.go",
       "export": "internal/settings/repository.go",
       "source_sha256": "2f7831a4d7e6af05cf6f8aca4c9da2b005e7488ecce8622ea92a136c39b3ed1e",
-      "export_sha256": "f2f632ec8fdea2e3509438c67eb7746694444ad02fb89ded64c8ed9911544ff0",
+      "export_sha256": "f062250a1b1e792df051f4a5fb24274a2045a0bd85f68cbe97171bffc3f35e9e",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/settings/room_maintenance.go",
       "export": "internal/settings/room_maintenance.go",
       "source_sha256": "c9c130c09a6bd17f52ccc244f7f919c95104d712f06c46b89c81322999e11461",
-      "export_sha256": "a6828f5cffcaaaf750efa20c9ad7a673d12edcd2fa46de28c90f57d2faaa7206",
+      "export_sha256": "1ff60c8d05588b8100950c0ad3b22998425544934fbe582b05680592f91af6e0",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/settings/settings.go",
       "export": "internal/settings/settings.go",
-      "source_sha256": "e543dd52ef3de8bf196ca4ff34259a376c935d57530320b07065c7f2debcc799",
-      "export_sha256": "2f65f8c5b94f884e0dfd796eb354acc8f316ef4ccf22189791fb772e4769ab4a",
+      "source_sha256": "a7ab2a2fa98b2cd93aa0e69cf210311990bf6ebf3b324eb415cc92963b0003a9",
+      "export_sha256": "1ce2f29ecafe9c3501d2a3182257fe9cbbb825224dce8ffd6b412c2510553006",
       "transform": "go-imports-comments-and-public-stones"
     },
     {
       "source": "native/trunk-guard/internal/state/reference.go",
       "export": "internal/state/reference.go",
       "source_sha256": "6d37af34bd6b1ca8715e76e781d1ca21ac9af635bb80cf9ee7ac311edded68b3",
-      "export_sha256": "3e40cafd51b1050575a14642e17eabc6f60d3b3a8dc300e39607221f44203320",
+      "export_sha256": "7b5b6aff5ff66d1f6bafc46fcd11fa654b2109b4e3e23b6e3a81529d30fa07cb",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/state/schema.go",
       "export": "internal/state/schema.go",
       "source_sha256": "c9a969fd10e3486eaeb4029408a0075e477bc7ca0cb1fdbfbf220286d8b7ce80",
-      "export_sha256": "d07c42d03f1204f94e6438bb4c06750565642014f959101365af8ca289a21515",
+      "export_sha256": "636672fa8df1e71b9803df1e3ec261373ff726ce55c462d2fc30ec6fe39d1d45",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/state/store.go",
       "export": "internal/state/store.go",
       "source_sha256": "70242c52c00b39f35e7248d30ffb070df6df78a95116c774a1ba6694e105f7db",
-      "export_sha256": "ca5c304e206ed529373fb7c45d9a2982ab85358617fd387b2e05adecb215f679",
+      "export_sha256": "46d1ec3355ccb595dc1cffd9dacb2867402a1fd877ec97ada3601fe1cdf048ac",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/sysport/sysport_darwin.go",
       "export": "internal/sysport/sysport_darwin.go",
       "source_sha256": "9c4b7095d06e1b5aeed26a571994e25f2e560889c35c87e88e0a9347b2b884dd",
-      "export_sha256": "372d985e09301919cb4e716c8be4258340fa8ffe14d85e3b9b1059906db5f1eb",
+      "export_sha256": "f33895bd01e317ca79a1fbdc27c510142c7dc99b2f25c4a26776bb205c22b7f0",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/sysport/sysport_linux.go",
       "export": "internal/sysport/sysport_linux.go",
       "source_sha256": "d16aef9552ca9c1bcf0a0d84ce3eb97810144231e0826bab96eb441043e7c39c",
-      "export_sha256": "94bd8a1f0af714aa7b197427f1a22f0fd95f4c23328ad3a15bb664ba5b518ad0",
+      "export_sha256": "5a422c8cbbe8c02454d12bf728d6319d6b73bfc7da922cc1df299587f7c240e7",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/timing/timing.go",
       "export": "internal/timing/timing.go",
       "source_sha256": "2cffd859b998098315002a035f657207349f7b1c916d752ce9e36dec7a97b501",
-      "export_sha256": "2ddfa07b7c538fd4b250a8dda21afaf23252591aa84c49daf6abe7e75889f70f",
+      "export_sha256": "65b5c7b1d6d764fc8ea5899438323af06eb172bd60d80ccbcfcbbf7c87c26024",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/transition/ladder.go",
       "export": "internal/transition/ladder.go",
       "source_sha256": "6377e99f42a5b281f0cdda8298be7a55e3fae921f59f66f55c0e32fe0730ad0c",
-      "export_sha256": "4fcd24a717c9509d0526ef41b5d6dd696a9c325822ad233f636bdf1f35dba5be",
+      "export_sha256": "b9de5372bb87fd4cd2fff1b39aa3131f89093651355efa9b994a65f9e994db0f",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/zshcompat/paste.go",
       "export": "internal/zshcompat/paste.go",
       "source_sha256": "de1febb17e2e933f80429642741dce38760c7cfc7d8582968d6606d00a1c55d4",
-      "export_sha256": "b5c9f6178801229fff8fdd746b54ef1a77faa11784476c5c3b79ad3e4d990b27",
+      "export_sha256": "e3418c7b5f522e9e0ff2d35330a5892a1634d063fb7c4d5a5f15df13dbdb6caf",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/zshcompat/physical.go",
       "export": "internal/zshcompat/physical.go",
       "source_sha256": "353323fa0c3bd88516ceb48f84a1338861c0883ddf9783712945b098eb0dbf2e",
-      "export_sha256": "12dc4e1d25def22ddb26bac4c7fdd72e0c1234c8e88dac4289682fa49ab3de34",
+      "export_sha256": "740fc83fde3ae41f1e9f4796fa3cf4a6ecf7d74c6eb948e9bb828dba4ba13511",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/zshcompat/print.go",
       "export": "internal/zshcompat/print.go",
       "source_sha256": "a285a29f8b73f543246b796d6f8897d966eb0b3ed4e4e84006c0b784e9377c20",
-      "export_sha256": "f1b8ad7f2a4f0ea6b8ec8a6cf41022b3b606b5ade155eb4ae5f656a1787cc987",
+      "export_sha256": "d220fa17477c4fc2ed00a95ca3fc82e944eefac55a333ba3c152049b993577cc",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/zshcompat/quote.go",
       "export": "internal/zshcompat/quote.go",
       "source_sha256": "d68dc1198c2093c9db4d06c7c9d98d78558df816b723473753beef98fbd51157",
-      "export_sha256": "8cda1dffdc674ec299983f4d87af8140f2b5eb3197fa7b32d126e5dc9ad49c68",
+      "export_sha256": "8c7f9ee3d5d8b288ce096f61edf3962d96e5f8200414a46b116a33d1d8b67b4a",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/internal/zshcompat/text_length.go",
       "export": "internal/zshcompat/text_length.go",
       "source_sha256": "1cd7f0b1cb955ebf09259dd99b3065f7844afd9f978bf61e16032275bd1ba64e",
-      "export_sha256": "ff9c7204e59c45d941c7bb8e64a20e0f4437a47c3378e3e268c44743ea475220",
+      "export_sha256": "40f600ae0095c8c07df1616bd1b915f2ae21bee1401e59d44e1bb358a9af1556",
       "transform": "go-imports-and-comments"
     },
     {
@@ -2328,6 +2328,13 @@
       "transform": "exact-bytes"
     },
     {
+      "source": "native/trunk-guard/release/NEXT.md",
+      "export": "NEXT.md",
+      "source_sha256": "0380fee6598f76797d096d1ae2cb58962fbd2c95c1c1a6038b15ce8d4ab6ff30",
+      "export_sha256": "0380fee6598f76797d096d1ae2cb58962fbd2c95c1c1a6038b15ce8d4ab6ff30",
+      "transform": "exact-bytes"
+    },
+    {
       "source": "native/trunk-guard/release/NOTICE",
       "export": "NOTICE",
       "source_sha256": "cd4855b85e8c13a0e440eab1d953195c299de0ee9de44a2338f99ad75f1999a8",
@@ -2337,15 +2344,15 @@
     {
       "source": "native/trunk-guard/release/README.md",
       "export": "README.md",
-      "source_sha256": "40a18009195cbe26966ea259c83f4bbd08588ef31e35446c7e3c06f9283566d4",
-      "export_sha256": "40a18009195cbe26966ea259c83f4bbd08588ef31e35446c7e3c06f9283566d4",
+      "source_sha256": "aa416bb133833ec2c9f694ee752fd024c4f0eff8235f978e08f103d5b7524471",
+      "export_sha256": "aa416bb133833ec2c9f694ee752fd024c4f0eff8235f978e08f103d5b7524471",
       "transform": "exact-bytes"
     },
     {
       "source": "native/trunk-guard/release/RELEASE_NOTES.md",
       "export": "RELEASE_NOTES.md",
-      "source_sha256": "1e628aa2c314714d9d51f297fa0367eafcdd3921973e32a60d348b6dfb9e6bd8",
-      "export_sha256": "1e628aa2c314714d9d51f297fa0367eafcdd3921973e32a60d348b6dfb9e6bd8",
+      "source_sha256": "2c8c1ae9d413a6cee09fcc54cc8b36ffd893db11bc5c6ae5d581dabd9f19ca20",
+      "export_sha256": "2c8c1ae9d413a6cee09fcc54cc8b36ffd893db11bc5c6ae5d581dabd9f19ca20",
       "transform": "exact-bytes"
     },
     {
@@ -2365,8 +2372,8 @@
     {
       "source": "native/trunk-guard/release/TRUST_ROOT.md",
       "export": "TRUST_ROOT.md",
-      "source_sha256": "26232cf0f4db62a983e463d3cd9e82bca9b9c8f30623b2bbf3e64f04ba156491",
-      "export_sha256": "26232cf0f4db62a983e463d3cd9e82bca9b9c8f30623b2bbf3e64f04ba156491",
+      "source_sha256": "e9c3cb25091ecef7867d34e8880586b84f08425b7ea9719ce3800274585a3c87",
+      "export_sha256": "e9c3cb25091ecef7867d34e8880586b84f08425b7ea9719ce3800274585a3c87",
       "transform": "exact-bytes"
     },
     {
@@ -2387,105 +2394,105 @@
       "source": "native/trunk-guard/switchgate/api.go",
       "export": "switchgate/api.go",
       "source_sha256": "50da5bc0fa8002ef56082763fc267ff924a6530908d1e293e74af83cc1482654",
-      "export_sha256": "ae597db366be19c4611faefb7847af1c0a1118afee04ba3a360f990a8f0246c9",
+      "export_sha256": "15230ab64e68dbe01f37bca649e0c3abf8642b7fd02753db9cda624d9cf34ea3",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/census.go",
       "export": "switchgate/census.go",
       "source_sha256": "4f3e48ea4ab15e4b690877ccb111481332b5895e41748156276e4b894995da41",
-      "export_sha256": "9f9d891cdaa1ddb35619aae7697d2562533cfcebc5783d1de85478923a836b95",
+      "export_sha256": "5cb2e175c98bd6ac8b16e1b23f14f6be8f4e4b3778eaa6d2aadc008bafd91152",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/codes.go",
       "export": "switchgate/codes.go",
       "source_sha256": "e0532f195082b33549bdeece719e7308acf62eec541dab06c7307202fe18147d",
-      "export_sha256": "a5de62da839b9d5e3c577bf6d654793ea39dfc883d84de02958425043527057b",
+      "export_sha256": "e6284b08d7097c24e858744fa0a59a570e46e5270fba7ffac7e34b3862ef8e66",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/finish.go",
       "export": "switchgate/finish.go",
       "source_sha256": "6f80297d5addbb147f8f8be27e65e5d84b742defab22146b658ef8505c64b5fe",
-      "export_sha256": "81e1d5f4d3f1443f23ed751164430b06f731115f5e71e9d054b021009bb0a54d",
+      "export_sha256": "f392a08acb548fc0be24441b57261709931d28975f3811baba2bd91f03b4fb2c",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/identity.go",
       "export": "switchgate/identity.go",
       "source_sha256": "10e86298c77b090ae697063086780dd1c93cc514b55738360337ba8cfc5e6117",
-      "export_sha256": "2d6a54a42519d010726fff554ec67fb86a74df6887ab94b3b8fdd4d69d2b38eb",
+      "export_sha256": "c53cff7392a7da42f9bb8dcd2de245ef8e79178c96ce6871811b141871442c13",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/lineid.go",
       "export": "switchgate/lineid.go",
       "source_sha256": "57ef4d43672c110b4bc3744a92d37b9615962258772e05d341ba72f7504f966e",
-      "export_sha256": "298cfd794601833a5d90e27b88ffc0b8e94dba7fd4bde87fde19eb2cbc23a6a3",
+      "export_sha256": "15c0180238e9f644629d4076eb838d14359803f17c89d392d3d1dd1546bda0c2",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/lock.go",
       "export": "switchgate/lock.go",
       "source_sha256": "8c4f837acac3781801ac10451061f9e25a5085694e173361727065824d4bd5b8",
-      "export_sha256": "68bccbaea9297e05adcd14fada5920e2d9ebf0e2bb921c20fcb95f6c035f9f69",
+      "export_sha256": "e6f47867db8fa285be2f2d42e08e06264cd688af2ad31048482bc02780b5582f",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/network_guard_linux.go",
       "export": "switchgate/network_guard_linux.go",
       "source_sha256": "b2a1fbc73251f3d913a8632957cabc5306644b7106e3fddb99115a051bd6fd6b",
-      "export_sha256": "19068be31d2f59af22056cde9ae273e5914c675718c572bd80274725730ce8b1",
+      "export_sha256": "627768505f55dcd635b7e10f2946d2bc188f7f79943257c00d64f7f96faf57fa",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/network_guard_other.go",
       "export": "switchgate/network_guard_other.go",
       "source_sha256": "d7148a0b1992dc9ec1d43b9247c23aaeed42673d1db03af794a642fd573ad115",
-      "export_sha256": "44c506ebe23a37f7046355a06a1bddb94df4b20fc3fc63163ab3e2ccf88e13a9",
+      "export_sha256": "e9d933e89eb7464a72fd4e2751b408cc1632f5b9f2279964a95ee21d50b695b7",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/network_guard_records_linux.go",
       "export": "switchgate/network_guard_records_linux.go",
       "source_sha256": "234cdc176fba788436b12e43a62e52ee95b392c6b45d49620c07a8dfa7cdf1bf",
-      "export_sha256": "dadbfced28f05a57e138f1adbbd762afb64921adfbb71de75f9eacb58fbd9308",
+      "export_sha256": "24bcc6a436cfa37f4ee6160bfe91a5b967c3267e5385dae2d71335b737da13d5",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/network_route.go",
       "export": "switchgate/network_route.go",
       "source_sha256": "be68d7d14988ebbc5bb72e35e86ceb594f025b959582c98590621b51468d2eb2",
-      "export_sha256": "806a033af4e26214cf707d4f31ac00d2c1cd85021816ca0cf347c9e543cb72dd",
+      "export_sha256": "1f12481ef86b1282f38a1d31ef681a1f9bfe011ab356d98f094bef319d25b222",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/never_enrolled.go",
       "export": "switchgate/never_enrolled.go",
       "source_sha256": "103b008e70e62b9cd5e895d75489e4102fe07590e11ad239d9b58afeef5ec4a6",
-      "export_sha256": "e10b48f94f5f58be4981c3fef2d9ca3de31a7fdcc3fd57e0b0aa9f8cd62c85bd",
+      "export_sha256": "ac1de591e7a37c6b56b372d5189225350e288f730dd82d387277978552def52f",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/owned.go",
       "export": "switchgate/owned.go",
       "source_sha256": "380c36e878749146b58c82244984fc6a21cf0a386c9c5bc1c7e3ac16e232e55b",
-      "export_sha256": "b0f7018340e7068280bf7bd9a0fecda06a9f9bc5ea743b302175afa18b7a5a65",
+      "export_sha256": "ea7a4d5bb696a3c32ca89f614512b24b9f4d039e0488e7340c73a4b5f8d4fc77",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/repolock.go",
       "export": "switchgate/repolock.go",
       "source_sha256": "6a6aa014c467190816663c2e4d732e9bea0b749a6bf157e2e56bc5294aef8201",
-      "export_sha256": "59ce8358a7ae23a2876eb31d0431ebac88868e12954405db3346070662ba463f",
+      "export_sha256": "bc2df92f89d158f12eddcd73142daf65856fd5dc261b7d770bb937158d23e966",
       "transform": "go-imports-and-comments"
     },
     {
       "source": "native/trunk-guard/switchgate/resolve.go",
       "export": "switchgate/resolve.go",
       "source_sha256": "1a92b38c9d58b887ab6d8ccff82c806211a04b291207e31ad831a969faf0b17f",
-      "export_sha256": "915656a6c1233fda5040724047c1e39cdfbf8a6d2777c497c2e9ecd2fa3e623c",
+      "export_sha256": "dc5710a8e6c5586380872696cf311eccb6ec0394b110ddb61f6e54e950208062",
       "transform": "go-imports-and-comments"
     },
     {

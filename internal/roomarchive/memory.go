@@ -586,4 +586,3 @@ func (m *MemoryStore) Close() error {
 	m.closed = true
 	return nil
 }
-

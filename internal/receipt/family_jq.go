@@ -149,4 +149,3 @@ func ValidateSnapshot(snapshot RootSnapshot, policy ValidationPolicy) Validation
 func ValidateSnapshotMemo(snapshot RootSnapshot, policy ValidationPolicy, memo *PairMemo) ValidationReport {
 	return validateSnapshotWithMemo(snapshot, policy, jqSubstrate{}, memo)
 }
-

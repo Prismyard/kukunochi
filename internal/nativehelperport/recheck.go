@@ -283,4 +283,3 @@ func (c ConfigSource) Recheck(workspace, profile, path string) ([]byte, error) {
 	}
 	return c.RecheckBytes(workspace, profile, raw)
 }
-

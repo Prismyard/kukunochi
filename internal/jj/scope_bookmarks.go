@@ -202,4 +202,3 @@ func (s *scopeBookmarkStream) finish() error {
 	}
 	return s.rowErr
 }
-

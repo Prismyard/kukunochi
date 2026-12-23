@@ -334,4 +334,3 @@ func generationJSON(value any) ([]byte, error) {
 	}
 	return append(raw, '\n'), nil
 }
-

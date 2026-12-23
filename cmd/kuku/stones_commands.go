@@ -414,4 +414,3 @@ func reconcileStones(ctx context.Context, args []string, runtime stonesRuntime, 
 		return unavailable(err)
 	}
 }
-

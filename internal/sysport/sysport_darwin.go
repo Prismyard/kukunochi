@@ -127,4 +127,3 @@ func OnSealedSystemVolume(f *os.File) bool {
 	const readOnly, rootFS = 0x1, 0x4000
 	return fs.Flags&readOnly != 0 && fs.Flags&rootFS != 0
 }
-

@@ -235,4 +235,3 @@ func ReadPredecessorAnnex(ctx context.Context, reader jj.Reader, directory strin
 	}
 	return found, nil
 }
-

@@ -35,4 +35,3 @@ func invalidCause(reason string, cause error) error {
 func invalid(reason string) error {
 	return refused("STONES_SWITCH_INVALID", reason, switchSetupUnavailable)
 }
-

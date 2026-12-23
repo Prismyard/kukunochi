@@ -274,4 +274,3 @@ func observe(ctx context.Context, bound *kukulocal.Binding, name string) (out ob
 	}
 	return out, nil
 }
-

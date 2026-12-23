@@ -369,4 +369,3 @@ func (r neverReader) capture(ctx context.Context, repositorySHA256 string) (w *N
 	}
 	return w, nil
 }
-

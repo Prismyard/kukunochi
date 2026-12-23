@@ -476,4 +476,3 @@ func (e *engine) laneMismatch(head, revision, path string) (bool, error) {
 }
 
 var _ io.Writer = (*diffStream)(nil)
-

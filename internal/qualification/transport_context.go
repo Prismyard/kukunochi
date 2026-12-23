@@ -535,4 +535,3 @@ func (p SupervisorPlanReceipt) ValidateReady(c SupervisorCapability, capabilityS
 	}
 	return nil
 }
-

@@ -11,4 +11,3 @@ import (
 func containedProcessCommand(context.Context, ProcessSpec) (*exec.Cmd, processContainment, error) {
 	return nil, nil, errors.New("descendant containment requires Linux; no child started")
 }
-

@@ -66,4 +66,3 @@ func throughWorkingCopySeal(root string, command func() (MutationResult, error))
 func (m Mutator) run(ctx context.Context, root string, args ...string) (MutationResult, error) {
 	return (refcas.Mutator{Executable: m.Executable, Env: m.Env, Dir: m.Dir, ExtraFiles: m.ExtraFiles}).Run(ctx, root, args...)
 }
-

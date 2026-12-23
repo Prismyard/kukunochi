@@ -16,4 +16,3 @@ func displayCheck(argv []string) string {
 	}
 	return strings.Join(words, " ")
 }
-

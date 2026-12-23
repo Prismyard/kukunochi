@@ -49,4 +49,3 @@ func translateFinalNewlineAnchors(pattern string) string {
 	}
 	return out.String()
 }
-

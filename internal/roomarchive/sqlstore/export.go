@@ -337,4 +337,3 @@ func computeBackupContentRoot(lines []string) string {
 	}
 	return state.Digest(buf.Bytes())
 }
-

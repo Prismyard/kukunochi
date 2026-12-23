@@ -802,4 +802,3 @@ func (r GitRepository) readDurableLooseReference() (oid string, resultErr error)
 	}
 	return string(raw[:40]), nil
 }
-

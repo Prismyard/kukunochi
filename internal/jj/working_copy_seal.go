@@ -106,4 +106,3 @@ func setWorkingCopyWritable(path string, directory, writable bool) error {
 	}
 	return os.Chmod(path, mode)
 }
-

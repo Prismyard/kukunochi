@@ -257,4 +257,3 @@ func ValidateQueuedPredecessor(ctx context.Context, reader jj.Reader, record *Re
 	}
 	return nil
 }
-

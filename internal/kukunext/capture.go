@@ -170,4 +170,3 @@ func captureHistory(ctx context.Context, histories map[string][]qualification.Qu
 	}
 	return s, nil
 }
-

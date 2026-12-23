@@ -92,4 +92,3 @@ func (m Mutator) Run(ctx context.Context, root string, args ...string) (Result, 
 	}
 	return out, nil
 }
-

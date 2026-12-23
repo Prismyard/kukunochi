@@ -274,4 +274,3 @@ func validateCargo(kind string, raw []byte) error {
 	}
 	return nil
 }
-

@@ -158,4 +158,3 @@ func physical(path string, depth int) (string, error) {
 	}
 	return resolved, nil
 }
-

@@ -973,4 +973,3 @@ func (v RunnerLeaseDispositionValidation) Subjects() []RunnerLeaseSubject {
 	})
 	return subjects
 }
-

@@ -613,4 +613,3 @@ func (n *NodeLane) Close() error {
 	errs = append(errs, syscall.Flock(int(n.global.Fd()), syscall.LOCK_UN), n.parent.Close())
 	return errors.Join(errs...)
 }
-

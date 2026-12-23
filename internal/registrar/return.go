@@ -395,4 +395,3 @@ func returnCapacity(cfg Config, cards *state.Store, rows map[string]row, exclude
 	}
 	return nil
 }
-

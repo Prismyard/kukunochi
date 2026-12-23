@@ -42,4 +42,3 @@ func OperatorStatus(ctx context.Context, rc int) int {
 	}
 	return rc
 }
-

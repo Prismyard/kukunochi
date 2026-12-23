@@ -68,4 +68,3 @@ func BindPathClasses(input Profile, bindings []PathClassBinding) (Profile, error
 	}
 	return profile, nil
 }
-

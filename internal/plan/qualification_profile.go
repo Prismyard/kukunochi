@@ -322,4 +322,3 @@ func parseRequiredCheck(value string) (string, string, bool) {
 	}
 	return parts[0], parts[1], true
 }
-

@@ -34,4 +34,3 @@ func (s *foldScratch) Close() error {
 	s.closed = true
 	return s.World.Close()
 }
-

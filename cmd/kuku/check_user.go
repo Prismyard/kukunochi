@@ -158,4 +158,3 @@ func runCheckUserRenderUnits(args []string, out, diag io.Writer) int {
 	}
 	return 0
 }
-

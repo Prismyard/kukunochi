@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -148,6 +149,58 @@ func SelectWallChecks(p WallProfile, wallSets [][]string, paths []string) ([]Wal
 		return nil, fmt.Errorf("wall check union of %d checks needs %d bytes of runner reply in the worst case; the budget is %d bytes; fix: narrow the wall or the paths the candidate changes", len(checks), needed, MaxRunnerResponseBytes)
 	}
 	return checks, nil
+}
+
+type WallCheckOmission struct {
+	ID     string
+	Class  string
+	Reason string
+}
+
+func OmittedWallChecks(p WallProfile, wallSets [][]string, paths []string, selected []WallCheck) ([]WallCheckOmission, error) {
+	p, err := plan.CanonicalProfile(p)
+	if err != nil || p.Qualification == nil {
+		return nil, errors.New("wall qualification profile unavailable")
+	}
+	scopedSets := map[string]bool{}
+	if len(p.Classes) > 0 && p.FullCheckSet != "" {
+		scopedSets[p.FullCheckSet] = true
+	}
+	for _, class := range p.Classes {
+		for _, name := range class.CheckSets {
+			scopedSets[name] = true
+		}
+	}
+	selectedIDs := make(map[string]bool, len(selected))
+	for _, ch := range selected {
+		selectedIDs[ch.ID] = true
+	}
+	omittedSeen := make(map[string]bool)
+	var omitted []WallCheckOmission
+	for _, set := range p.CheckSets {
+		for _, check := range set.Checks {
+			if selectedIDs[check.ID] || omittedSeen[check.ID] {
+				continue
+			}
+			omittedSeen[check.ID] = true
+			reason := "not selected"
+			if len(paths) > 0 && scopedSets[set.Name] {
+				reason = "skipped by scope"
+			}
+			omitted = append(omitted, WallCheckOmission{
+				ID:     check.ID,
+				Class:  set.Name,
+				Reason: reason,
+			})
+		}
+	}
+	sort.Slice(omitted, func(i, j int) bool {
+		if omitted[i].ID != omitted[j].ID {
+			return omitted[i].ID < omitted[j].ID
+		}
+		return omitted[i].Class < omitted[j].Class
+	})
+	return omitted, nil
 }
 
 type RunnerBundleIdentity struct {
@@ -1454,4 +1507,3 @@ func keepHeadAndTail(f *os.File, size int64, cap int) ([]byte, error) {
 	kept = append(kept, tailBytes...)
 	return kept, nil
 }
-

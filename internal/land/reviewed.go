@@ -125,4 +125,3 @@ func reviewedSeparator(cells []string) bool {
 	}
 	return true
 }
-

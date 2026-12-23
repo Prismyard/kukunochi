@@ -23,4 +23,3 @@ func DefaultTreeMatched(ctx context.Context, repository, commit, home, execution
 	_, err := RawTree(ctx, rawtree.Options{GitDir: filepath.Join(repository, ".git"), Commit: commit, Workspace: repository, ExcludeRoots: []string{".jj", ".git"}, AllowTrackedIgnoreExtras: true, Environment: []string{"PATH=" + executionPath, "LC_ALL=C", "HOME=" + home, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_NO_REPLACE_OBJECTS=1", "GIT_OPTIONAL_LOCKS=0"}})
 	return err == nil
 }
-

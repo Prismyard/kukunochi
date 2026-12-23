@@ -451,4 +451,3 @@ func (v *publicDispositionState) recheck() error {
 	}
 	return nil
 }
-

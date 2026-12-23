@@ -454,4 +454,3 @@ func (f *Failure) ObservationDiagnostic(stage DiagnosticStage) string {
 	}
 	return f.observationDiagnostic.render(stage)
 }
-

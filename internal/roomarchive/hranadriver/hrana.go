@@ -388,4 +388,3 @@ func redactToken(msg, token string) string {
 	}
 	return strings.ReplaceAll(msg, token, "[REDACTED]")
 }
-

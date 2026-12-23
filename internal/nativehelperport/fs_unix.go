@@ -244,4 +244,3 @@ func directoryRecord(path, role string, optional bool) (object, []member, string
 func absent(path, role string) object {
 	return object{"role": role, "path_sha256": pathDigest(path), "state": "absent"}
 }
-

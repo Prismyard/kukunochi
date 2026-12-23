@@ -524,4 +524,3 @@ func VerifyRecordRunnerLease(record *Record) error {
 	}
 	return nil
 }
-

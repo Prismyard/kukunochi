@@ -220,4 +220,3 @@ func ObserveSupervisorRoots(c SupervisorContext) ([]SupervisorObservedRoot, erro
 	}
 	return roots, nil
 }
-

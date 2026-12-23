@@ -86,4 +86,3 @@ func compareRunningText(r io.ReaderAt, offset, length, headerLength int64, pc ui
 	}
 	return nil
 }
-

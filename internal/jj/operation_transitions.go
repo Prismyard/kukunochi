@@ -389,4 +389,3 @@ func (r Reader) ProtectedTransitions(ctx context.Context, root, from, to, primar
 	}
 	return r.landingTransitions(ctx, root, from, to, primary, primary == "trunk", true, true)
 }
-

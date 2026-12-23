@@ -416,4 +416,3 @@ func validateUpdate(v Live, origin string, u PhaseUpdate) error {
 	}
 	return nil
 }
-

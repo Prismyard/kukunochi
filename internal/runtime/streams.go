@@ -14,4 +14,3 @@ type Streams struct {
 func OSStreams() Streams {
 	return Streams{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
 }
-

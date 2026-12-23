@@ -168,4 +168,3 @@ func ReconcilePending(repo string) (err error) {
 	defer func() { err = errors.Join(err, lock.Close(), stage.Close()) }()
 	return reconcileAt(root, stage)
 }
-

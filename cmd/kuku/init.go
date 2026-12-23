@@ -23,11 +23,16 @@ func runInitInput(ctx context.Context, args []string, input io.Reader, terminal 
 	var command string
 	seen := map[string]bool{}
 	asJSON := false
+	allowBoughsHeld := false
 	for len(args) != 0 {
 		key := args[0]
 		args = args[1:]
 		if key == "--json" && !asJSON {
 			asJSON = true
+			continue
+		}
+		if key == "--allow-boughs-held" && !allowBoughsHeld {
+			allowBoughsHeld = true
 			continue
 		}
 		if (key == "--green-reuse" || key == "--no-green-reuse") && !seen["--green-reuse"] {
@@ -86,7 +91,7 @@ func runInitInput(ctx context.Context, args []string, input io.Reader, terminal 
 	if err != nil {
 		var retained *retainedPublicBoughHold
 		if errors.As(err, &retained) {
-			return reportHeldProject(ctx, result, retained, asJSON, out, diag)
+			return reportHeldProjectWithOptions(ctx, result, retained, asJSON, allowBoughsHeld, out, diag)
 		}
 		jsonFix, fix := "inspect the named repository/tool/custody condition and use a fresh private settings destination; initialization grants no authority", "inspect the named repository, tool and private custody paths; no existing profile is replaced"
 		var known interface{ Remedy() string }
@@ -101,6 +106,7 @@ func runInitInput(ctx context.Context, args []string, input io.Reader, terminal 
 		}
 		humanText := func(value string) string {
 			value = strings.ReplaceAll(value, "BIFROST_", "")
+			value = strings.ReplaceAll(value, "House policy", "project policy")
 			return strings.ReplaceAll(value, "remove this setting", "use a dedicated Kuku home")
 		}
 		if _, writeErr := fmt.Fprintf(diag, "kuku: INIT_REFUSED: %s\nfix: %s\n", strconv.QuoteToGraphic(humanText(err.Error())), humanText(fix)); writeErr != nil {
@@ -122,12 +128,39 @@ func runInitInput(ctx context.Context, args []string, input io.Reader, terminal 
 }
 
 func reportHeldProject(ctx context.Context, result kukusetup.Result, retained *retainedPublicBoughHold, asJSON bool, out, diag io.Writer) int {
+	return reportHeldProjectWithOptions(ctx, result, retained, asJSON, false, out, diag)
+}
+
+func reportHeldProjectWithOptions(ctx context.Context, result kukusetup.Result, retained *retainedPublicBoughHold, asJSON, allowBoughsHeld bool, out, diag io.Writer) int {
 	if retained == nil || retained.held == nil {
 		return reportWriteFailure(diag, errors.New("held setup reporting result is unavailable"))
 	}
 	observed := observeHeldProject(ctx, result, retained.held)
 	if err := writeHeldProjectDiagnostic(diag, retained, observed); err != nil {
 		return reportWriteFailure(diag, err)
+	}
+	partialReady := observed.mainUsable && retained.saved && retained.persistenceErr == nil && observed.err == nil
+	exitCode := 1
+	if partialReady {
+		if allowBoughsHeld {
+			exitCode = 0
+			note := "Exit status 0 (--allow-boughs-held): main is ready while Boughs remain held on this copy."
+			if observed.finished {
+				note = "Exit status 0 (--allow-boughs-held): main is ready while the last Boughs step did not finish."
+			}
+			if _, err := fmt.Fprintln(diag, note); err != nil {
+				return reportWriteFailure(diag, err)
+			}
+		} else {
+			exitCode = 2
+			note := "Exit status 2: main is ready and Boughs are waiting. Pass --allow-boughs-held if a script (such as set -e) should exit 0 when main is ready."
+			if observed.finished {
+				note = "Exit status 2: main is ready (the last Boughs step did not finish). Pass --allow-boughs-held if a script (such as set -e) should exit 0 when main is ready."
+			}
+			if _, err := fmt.Fprintln(diag, note); err != nil {
+				return reportWriteFailure(diag, err)
+			}
+		}
 	}
 	held := retained.held
 	if asJSON {
@@ -159,6 +192,5 @@ func reportHeldProject(ctx context.Context, result kukusetup.Result, retained *r
 	} else if _, err := fmt.Fprintln(out, result.ProfileReference); err != nil {
 		return reportWriteFailure(diag, err)
 	}
-	return 1
+	return exitCode
 }
-

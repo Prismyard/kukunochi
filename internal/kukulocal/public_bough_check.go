@@ -128,6 +128,20 @@ func ValidatePublicBoughChecks(ctx context.Context, cfg settings.Configuration, 
 	if !reflect.DeepEqual(want, run.Specs) {
 		return errors.Join(ErrBoughCheckInput, errors.New("qualification omitted or substituted a mandatory check"))
 	}
+	wallOmitted, err := qualification.OmittedWallChecks(d.Qualification, req.WallSets, ordered, checks)
+	if err != nil {
+		return err
+	}
+	var wantOmitted []receipt.LocalCheckOmitted
+	if len(wallOmitted) > 0 {
+		wantOmitted = make([]receipt.LocalCheckOmitted, 0, len(wallOmitted))
+		for _, o := range wallOmitted {
+			wantOmitted = append(wantOmitted, receipt.LocalCheckOmitted{ID: o.ID, Class: o.Class, Reason: o.Reason})
+		}
+	}
+	if run.OmissionsStatus != receipt.PortableOmissionsRecorded || !reflect.DeepEqual(wantOmitted, run.ChecksOmitted) {
+		return errors.Join(ErrBoughCheckInput, errors.New("qualification omitted-check record differs from complete selection"))
+	}
 	if err := receipt.ValidateLocalChecks(run.Specs, run.Results); err != nil {
 		return err
 	}
@@ -1036,4 +1050,3 @@ func (o *PublicBoughObservation) nativeObserver(ctx context.Context, row boughpu
 	}
 	return observer, nil
 }
-

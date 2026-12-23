@@ -436,4 +436,3 @@ func sameTreeGeneration(a, b os.FileInfo) bool {
 	y := b.Sys().(*syscall.Stat_t)
 	return x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
-

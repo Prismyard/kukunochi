@@ -429,4 +429,3 @@ func gitHistoryOptions(cmd string, args []string) (bool, error) {
 	}
 	return rewrite, nil
 }
-

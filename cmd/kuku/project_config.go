@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/prismyard/kukunochi/internal/kukulocal"
+	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/kukuproject"
 	"github.com/prismyard/kukunochi/internal/kukusetup"
 )
@@ -49,6 +50,13 @@ func projectReference(ctx context.Context, input io.Reader, terminal bool, diag 
 			return "", errors.New("kuku.toml is absent from this workspace; run kuku init here to create and review project settings, or pass --profile <immutable-path@sha256> to use an existing setup")
 		}
 		return "", err
+	}
+	if config.CheckUser != nil {
+		return "", &kukupolicy.Error{
+			Code:    "CHECK_USER_UNAVAILABLE",
+			Message: "check_user is not available in this release",
+			Fix:     "remove [check_user] from kuku.toml; dedicated check-user execution is not available in this release",
+		}
 	}
 	if ref, err := kukuproject.Trusted(repo, raw); err == nil {
 		return ref, nil
@@ -168,4 +176,3 @@ func runConfig(args []string, out, diag io.Writer) int {
 	}
 	return usageRefusal(diag, "config export takes no arguments; config import takes one TOML file", "redirect export output to a file for migration")
 }
-

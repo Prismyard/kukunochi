@@ -154,4 +154,3 @@ func ReadLease(path string) (Lease, error) {
 	}
 	return DecodeLease(raw)
 }
-

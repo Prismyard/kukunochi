@@ -52,6 +52,7 @@ type PhaseOutcome struct {
 	Binding                PhaseBinding
 	Proven                 bool
 	Native, Apply, Release []byte
+	Receipt                string
 }
 
 type Transitions interface {
@@ -80,6 +81,7 @@ type Engine struct {
 type FoldRequest struct{ Name, ExpectedBough, ExpectedMain string }
 type FoldResult struct {
 	State, Phase, Record string
+	Receipt              string `json:",omitempty"`
 	Bough                boughpublic.Generation
 	Primary              string
 	PrimaryProven        bool
@@ -195,7 +197,7 @@ func (e Engine) Fold(ctx context.Context, request FoldRequest) (result FoldResul
 			if proofErr != nil {
 				return result, proofErr
 			}
-			return completed(RetainedFold{Live: row, Origin: row.Event}, prior), nil
+			return completed(RetainedFold{Live: row, Origin: row.Event}, prior, e.primaryReceipt(ctx, row, prior)), nil
 		}
 	}
 	nonce, err := randomToken()
@@ -367,4 +369,3 @@ func (e Engine) hold(ctx context.Context, current RetainedFold, ref state.Refere
 	defer cancel()
 	_, _ = e.advance(bounded, current, ref, "hold", nil)
 }
-

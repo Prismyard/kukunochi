@@ -178,4 +178,3 @@ func DiscoverStandaloneTransaction(snapshot receipt.RootSnapshot, policy receipt
 	}
 	return index.Find(workspace, target, candidate)
 }
-

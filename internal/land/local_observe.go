@@ -170,4 +170,3 @@ func (o LocalObserver) VerifyHistory(ctx context.Context, request LocalRequest, 
 	}
 	return nil
 }
-

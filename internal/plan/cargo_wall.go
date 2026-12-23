@@ -146,4 +146,3 @@ func validateCargoWallVectors(p Profile) error {
 	}
 	return nil
 }
-

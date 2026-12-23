@@ -835,4 +835,3 @@ func (o *PublicBoughObservation) publicRooms(ctx context.Context, operation stri
 	}
 	return rows, nil
 }
-

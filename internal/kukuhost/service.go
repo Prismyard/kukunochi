@@ -326,4 +326,3 @@ func deferral(reason string, cause error) *ReconcileDeferred {
 	}
 	return &ReconcileDeferred{Reason: reason}
 }
-

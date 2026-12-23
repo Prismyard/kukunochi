@@ -121,13 +121,17 @@ func projectRunnerSelected(request kukusetup.Request, selected kukusetup.ToolSel
 	return kukusetup.ProjectRunner(request, selected)
 }
 
+const concreteToolInitRemedy = "pass an existing concrete installed binary with --check-tool (for Cargo, run `rustup which cargo` and keep the matching concrete compiler in that toolchain directory or a committed #!/bin/sh wrapper)"
+
 func checkProjectTools(selected kukusetup.ToolSelection, request kukusetup.Request) error {
 	if err := kukucheck.ConcreteTool(selected.CheckExecutable.Path); err != nil {
-		return fmt.Errorf("check executable: %w", err)
+		wrapped := fmt.Errorf("check executable: %w", err)
+		return initRemedyError{message: wrapped.Error(), fix: concreteToolInitRemedy, cause: wrapped}
 	}
 	if selected.CheckInterpreter != nil {
 		if err := kukucheck.ConcreteTool(selected.CheckInterpreter.Path); err != nil {
-			return fmt.Errorf("check interpreter: %w", err)
+			wrapped := fmt.Errorf("check interpreter: %w", err)
+			return initRemedyError{message: wrapped.Error(), fix: concreteToolInitRemedy, cause: wrapped}
 		}
 	}
 	_, _, err := kukulocal.CheckCommand(append([]string{request.CheckTool}, request.CheckArgs...), nil)
@@ -174,10 +178,12 @@ func showProjectTools(diag io.Writer, config kukuproject.Config, selected kukuse
 type initRemedyError struct {
 	message string
 	fix     string
+	cause   error
 }
 
 func (e initRemedyError) Error() string  { return e.message }
 func (e initRemedyError) Remedy() string { return e.fix }
+func (e initRemedyError) Unwrap() error  { return e.cause }
 
 func initializeProject(ctx context.Context, request *kukusetup.Request, command string, seen map[string]bool, scanner *bufio.Scanner, terminal bool, diag io.Writer) (kukusetup.Result, error) {
 	var result kukusetup.Result
@@ -557,4 +563,3 @@ func verifyProjectPersistence(workspace, repository string, raw []byte, request 
 	}
 	return kukusetup.VerifyTools(request)
 }
-

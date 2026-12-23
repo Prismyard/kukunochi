@@ -88,4 +88,3 @@ func VerifyConfigHome(d DTO) error {
 	}
 	return nil
 }
-

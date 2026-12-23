@@ -500,4 +500,3 @@ func (h *PublicBoughHistory) snapshotAt(ctx context.Context, op, candidate strin
 	}
 	return s, nil
 }
-

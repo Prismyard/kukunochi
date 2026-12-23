@@ -78,4 +78,3 @@ func writeVerifyReleaseError(out, diag io.Writer, asJSON bool, code string, err 
 	fmt.Fprintf(diag, "%s: %s\n", code, err.Error())
 	return 1
 }
-

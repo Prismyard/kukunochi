@@ -88,4 +88,3 @@ func Publish(directory string, key Key, receiptSHA256 string) error {
 	}
 	return nil
 }
-

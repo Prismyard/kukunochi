@@ -31,4 +31,3 @@ func ObservePhysicalGitRef(ctx context.Context, executable, repository, referenc
 	}
 	return string(raw[:40]), nil
 }
-

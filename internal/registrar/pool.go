@@ -837,4 +837,3 @@ func poolTaggedSuccessor(ctx context.Context, cfg Config, op, parent, tag string
 	parts := strings.Split(oneLine(raw), "\x1f")
 	return err == nil && len(parts) == 3 && parts[0] == op && parts[1] == parent && strings.HasPrefix(parts[2], tag+"@")
 }
-

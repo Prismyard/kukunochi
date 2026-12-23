@@ -23,4 +23,3 @@ func (l Ladder) Run(ctx context.Context) error {
 	}
 	return l.Terminal(ctx)
 }
-

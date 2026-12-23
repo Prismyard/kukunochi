@@ -21,6 +21,17 @@ import (
 var ErrCheckIsolationUnavailable = errors.New("CHECK_ISOLATION_UNAVAILABLE: requested OS check isolation boundary is unavailable")
 
 type checkIsolationContextKey struct{}
+type isolationObserverKey struct{}
+
+func WithCheckIsolationObserver(ctx context.Context, observe func(string)) context.Context {
+	return context.WithValue(ctx, isolationObserverKey{}, observe)
+}
+
+func observeIsolation(ctx context.Context, policy *kukupolicy.CheckIsolationPolicy) {
+	if observe, _ := ctx.Value(isolationObserverKey{}).(func(string)); observe != nil {
+		observe(policy.Describe())
+	}
+}
 
 func WithCheckIsolation(ctx context.Context, policy kukupolicy.CheckIsolationPolicy) context.Context {
 	if ctx == nil {
@@ -85,7 +96,7 @@ func (s *sealedExec) verify() error {
 	return nil
 }
 
-func runIsolatedCheck(parent context.Context, policy kukupolicy.CheckIsolationPolicy, check AdviceCheck, limits AdviceLimits) (AdviceResult, error) {
+func runIsolatedCheck(parent context.Context, policy kukupolicy.CheckIsolationPolicy, check AdviceCheck, limits AdviceLimits) (result AdviceResult, resultErr error) {
 	eff := policy.Effective()
 	if err := eff.Validate(false); err != nil {
 		return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, err)
@@ -96,12 +107,27 @@ func runIsolatedCheck(parent context.Context, policy kukupolicy.CheckIsolationPo
 	if runtime.GOOS != "linux" && (eff.Mode == kukupolicy.IsolationUnshare || eff.Mode == kukupolicy.IsolationBwrap) {
 		return AdviceResult{}, errors.Join(ErrCheckIsolationUnavailable, errors.New(eff.Mode+" isolation needs Linux namespaces and is not available on "+runtime.GOOS+"; use isolation off or env"))
 	}
-	if eff.Mode == kukupolicy.IsolationBwrap {
-		return isoRunBwrap(parent, eff, check, limits)
-	}
 
 	started := time.Now()
-	result := AdviceResult{
+	defer func() {
+		if resultErr == nil {
+			h := sha256.Sum256(result.Output)
+			result.OutputSHA256 = hex.EncodeToString(h[:])
+			result.DurationMillis = time.Since(started).Milliseconds()
+		}
+	}()
+	if eff.Mode == kukupolicy.IsolationBwrap {
+		result, resultErr = isoRunBwrap(parent, eff, check, limits)
+
+		if resultErr == nil {
+			switch result.Code {
+			case "GREEN", "CHECK_FAILED", "OUTPUT_CAPTURE", "PROCESS_CLEANUP":
+				observeIsolation(parent, &eff)
+			}
+		}
+		return result, resultErr
+	}
+	result = AdviceResult{
 		ID:     check.ID,
 		Argv:   append([]string{}, check.Argv...),
 		Env:    append([]string{}, check.Env...),
@@ -111,13 +137,6 @@ func runIsolatedCheck(parent context.Context, policy kukupolicy.CheckIsolationPo
 		Output: []byte{},
 		Code:   "CHECK_INVALID",
 	}
-	finish := func() {
-		h := sha256.Sum256(result.Output)
-		result.OutputSHA256 = hex.EncodeToString(h[:])
-		result.DurationMillis = time.Since(started).Milliseconds()
-	}
-	defer finish()
-
 	if parent.Err() != nil {
 		result.Code = "CHECK_CANCELLED"
 		return result, nil
@@ -203,6 +222,9 @@ func runIsolatedCheck(parent context.Context, policy kukupolicy.CheckIsolationPo
 	}
 
 	waitErr, captureErr, cleanupErr := adviceExecute(cmd, output)
+	if cmd.Process != nil {
+		observeIsolation(parent, &eff)
+	}
 	if eff.Mode == kukupolicy.IsolationUnshare && waitErr != nil {
 		var exitErr *exec.ExitError
 		if !errors.As(waitErr, &exitErr) && parent.Err() == nil && deadline.Err() == nil && !errors.Is(context.Cause(ctx), errAdviceOutputLimit) {
@@ -391,4 +413,3 @@ func verifyRecordIsolationLauncher(path string) error {
 func pathOverlapsAncestor(root, target string) bool {
 	return target == root || strings.HasPrefix(target, root+"/")
 }
-

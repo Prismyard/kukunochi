@@ -859,4 +859,3 @@ func verifyModeAt(root *os.Root, name string, max int64, mode os.FileMode, consu
 	}
 	return nil
 }
-

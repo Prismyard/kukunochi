@@ -1241,4 +1241,3 @@ func (o *PublicBoughObservation) recoverPublicBoughLand(ctx context.Context, row
 	}
 	return raw, nil
 }
-

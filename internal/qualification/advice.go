@@ -292,6 +292,9 @@ func runAdviceCheckUsing(parent context.Context, check AdviceCheck, limits Advic
 		cmd.WaitDelay = adviceWaitDelay
 		cmd.Cancel = func() error { return adviceKillGroup(cmd.Process.Pid) }
 		waitErr, captureErr, cleanupErr = adviceExecute(cmd, output)
+		if cmd.Process != nil {
+			observeIsolation(parent, nil)
+		}
 	}
 	result.Output, result.OutputBytes, result.Truncated = output.snapshot()
 	result.RC = adviceExitCode(waitErr)
@@ -564,4 +567,3 @@ func RemoveScratch(root string) error {
 	_ = confined.Close()
 	return os.RemoveAll(root)
 }
-

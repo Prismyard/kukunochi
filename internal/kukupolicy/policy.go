@@ -472,6 +472,21 @@ func (p Policy) SelectedIDs() []string {
 	return append([]string(nil), p.CheckProfiles[p.Line.Checks]...)
 }
 
+func (p Policy) UnselectedIDs() []string {
+	selected := make(map[string]bool, len(p.CheckProfiles[p.Line.Checks]))
+	for _, id := range p.CheckProfiles[p.Line.Checks] {
+		selected[id] = true
+	}
+	var unselected []string
+	for id := range p.Checks {
+		if !selected[id] {
+			unselected = append(unselected, id)
+		}
+	}
+	sort.Strings(unselected)
+	return unselected
+}
+
 func (p Policy) Raw() []byte    { return append([]byte(nil), p.raw...) }
 func (p Policy) Digest() string { return p.digest }
 
@@ -693,4 +708,3 @@ func checkEnvironmentKey(key string) bool {
 	}
 	return true
 }
-

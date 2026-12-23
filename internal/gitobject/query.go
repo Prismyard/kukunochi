@@ -135,4 +135,3 @@ func (s *Store) Query(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	return nil, errors.New("unsupported native object query")
 }
-

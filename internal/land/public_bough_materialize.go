@@ -118,7 +118,11 @@ func (b *PublicBoughBackend) foldGit(ctx context.Context, git PublicBoughGitTool
 	}
 	env := []string{"HOME=/nonexistent", "LC_ALL=C", "TZ=UTC", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1"}
 	argv := append([]string{"--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-C", b.observer.Repository}, args...)
-	return publicBoughRunProcess(ctx, b.process, PublicBoughProcessRequest{Executable: git.Path, SHA256: git.SHA256, Dir: b.reader.Dir, Args: argv, Env: env, Stdin: stdin, ExtraFiles: []*os.File{fd}, OutputLimit: publicBoughNativeReadBytes})
+	r, err := publicBoughRunProcess(ctx, b.process, PublicBoughProcessRequest{Executable: git.Path, SHA256: git.SHA256, Dir: b.reader.Dir, Args: argv, Env: env, Stdin: stdin, ExtraFiles: []*os.File{fd}, OutputLimit: publicBoughNativeReadBytes})
+	if err == nil && r.Exit == 0 {
+		b.confirmContainedExit(fd)
+	}
+	return r, err
 }
 func (b *PublicBoughBackend) foldGitRefs(ctx context.Context, git PublicBoughGitTool) (map[string]foldImportRef, error) {
 	r, err := b.foldGit(ctx, git, nil, "for-each-ref", "--sort=refname", "--format=%(refname)%00%(objectname)%00%(symref)")
@@ -155,6 +159,7 @@ func (b *PublicBoughBackend) foldNativeImport(ctx context.Context) error {
 	if err != nil || r.Exit != 0 {
 		return errors.Join(err, errors.New("native fold import outcome is uncertain"))
 	}
+	b.confirmContainedExit(fd)
 	return b.store.Recheck()
 }
 func (b *PublicBoughBackend) foldImportView(ctx context.Context, candidate string, git PublicBoughGitTool) (view foldImportView, err error) {
@@ -460,4 +465,3 @@ func publicBoughSameFile(a, b os.FileInfo) bool {
 	y, other := b.Sys().(*syscall.Stat_t)
 	return ok && other && x.Uid == y.Uid && x.Nlink == y.Nlink && sysport.Ctim(x) == sysport.Ctim(y)
 }
-

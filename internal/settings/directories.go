@@ -53,4 +53,3 @@ func EnsurePrivateRoot(path string, forbidden []string) error {
 	}
 	return f.Sync()
 }
-

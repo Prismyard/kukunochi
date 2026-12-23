@@ -76,4 +76,3 @@ func normalizeRoomMaintenance(d *DTO) error {
 	d.RoomMaintenance = &v
 	return nil
 }
-

@@ -436,4 +436,3 @@ func (o *PublicBoughObservation) PublicBoughRetireEvidence(ctx context.Context, 
 	}
 	return bytes.Clone(custody), effect, errors.Join(o.nativeSnapshot(ctx, row), o.ready(ctx))
 }
-

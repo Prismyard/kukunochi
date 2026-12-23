@@ -331,4 +331,3 @@ func verifyProtectedUnchanged(ctx context.Context, q scopeQuery, root, from, to,
 	}
 	return nil
 }
-

@@ -12,4 +12,3 @@ const (
 func openRunningVersionSelf() (*versionSelf, error) {
 	return nil, errors.New("running-file measurement is implemented only on Linux and macOS")
 }
-

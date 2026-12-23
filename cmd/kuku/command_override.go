@@ -251,4 +251,3 @@ func (a *overrideAttempt) finish(child *exec.Cmd, runErr error) error {
 	}
 	return a.store.Publish(a.intent.ID+".outcome.json", raw)
 }
-

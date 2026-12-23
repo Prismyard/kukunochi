@@ -72,4 +72,3 @@ func writePublicBoughLandResult(p publicBoughArgs, result kukuland.Result, out i
 	}
 	return errors.Join(outcome, err)
 }
-

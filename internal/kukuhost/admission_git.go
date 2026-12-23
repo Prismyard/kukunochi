@@ -387,4 +387,3 @@ func (a GitAdmission) Admit(ctx context.Context, submission Submission, pack []b
 	recordAdmissionEvidence(ctx, beforePolicy, checkIDs)
 	return nil
 }
-

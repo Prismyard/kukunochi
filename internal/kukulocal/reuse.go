@@ -300,4 +300,3 @@ func validateLocalGreenChecks(checks []land.LocalCheckResult, commands []localRe
 	}
 	return nil
 }
-

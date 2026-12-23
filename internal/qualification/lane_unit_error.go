@@ -56,4 +56,3 @@ func laneUnitError(id string, index int, cause error) *LaneUnitError {
 	}
 	return result
 }
-

@@ -991,4 +991,3 @@ func TrustedSourceTools(repo string, raw []byte) (*kukustate.SourceTools, error)
 	current, err := kukustate.ReadCurrentProfile(root)
 	return current.SourceTools, err
 }
-

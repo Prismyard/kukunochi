@@ -427,4 +427,3 @@ func validateContentBytes(ctx context.Context, entry Entry, raw []byte) (int64, 
 	}
 	return count, ctx.Err()
 }
-

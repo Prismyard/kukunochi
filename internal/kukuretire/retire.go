@@ -340,4 +340,3 @@ func (e *Engine) Recover(ctx context.Context, name string, key boughpublic.Gener
 	})
 	return result, err
 }
-

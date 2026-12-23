@@ -62,4 +62,3 @@ func (v NativeSources) Recheck() error {
 	}
 	return nil
 }
-

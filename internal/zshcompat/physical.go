@@ -24,4 +24,3 @@ func Physical(ctx context.Context, cwd, value string, env []string) (string, err
 	}
 	return string(result.Stdout[:len(result.Stdout)-1]), nil
 }
-

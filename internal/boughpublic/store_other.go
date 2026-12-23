@@ -17,4 +17,3 @@ func Begin(Roots, Held, Snapshot, Intent, []byte, []byte) (Generation, string, e
 func Advance(Roots, Held, Snapshot, Generation, string, PhaseUpdate) error {
 	return ErrPublicBoughsUnavailable
 }
-

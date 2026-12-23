@@ -304,4 +304,3 @@ func readArtifact(directory, name string, max int64, wantSize int64) ([]byte, er
 	}
 	return raw, nil
 }
-

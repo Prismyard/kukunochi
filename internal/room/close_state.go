@@ -217,4 +217,3 @@ func (e Engine) history(r Request, key string) (*CloseRecord, *state.Reference, 
 	}
 	return closed, unknown, nil
 }
-

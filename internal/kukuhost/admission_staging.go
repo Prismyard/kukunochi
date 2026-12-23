@@ -1134,4 +1134,3 @@ func removeAdmissionDirectoryAt(parent *os.File, name string) error {
 
 	return syscall.Rmdir(path + "/" + name)
 }
-

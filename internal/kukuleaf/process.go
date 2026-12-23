@@ -140,4 +140,3 @@ func recheckAcknowledgments(acks []processAcknowledgment) error {
 	}
 	return nil
 }
-

@@ -300,4 +300,3 @@ func removeControl(root *os.Root, name string, before observation) error {
 	}
 	return root.Remove(name)
 }
-

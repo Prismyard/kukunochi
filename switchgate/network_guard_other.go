@@ -21,4 +21,3 @@ func (*NetworkGuard) RecheckProject(context.Context, string) error {
 }
 
 func (*NetworkGuard) Release() error { return nil }
-

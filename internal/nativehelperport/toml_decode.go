@@ -526,4 +526,3 @@ func DecodeTOML(data []byte) (map[string]any, bool) {
 	value, _, ok := decodeProfileTOML(data)
 	return value, ok
 }
-

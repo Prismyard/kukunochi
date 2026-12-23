@@ -104,4 +104,3 @@ func writeCursor(cfg Config, last string) error {
 	defer dir.Close()
 	return dir.Sync()
 }
-

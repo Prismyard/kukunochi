@@ -944,4 +944,3 @@ func externalFinding(scanner, rule, file string, line int, secret string, key []
 	return Finding{Scanner: scanner, RuleID: rule, Severity: severityForVerified(false), File: file, Line: line,
 		LengthClass: lengthClass, SnippetRedacted: redacted, SecretFingerprint: fp}, nil
 }
-

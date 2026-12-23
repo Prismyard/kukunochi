@@ -60,4 +60,3 @@ func matchVersionRunningImage(f *os.File, size int64) error {
 		return unsafe.Slice((*byte)(unsafe.Add(pc, delta)), n)
 	})
 }
-

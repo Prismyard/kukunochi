@@ -314,4 +314,3 @@ func (r Reader) StableComparison(ctx context.Context, root string, policy Stable
 		}
 	}
 }
-

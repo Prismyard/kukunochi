@@ -14,16 +14,22 @@ import (
 )
 
 const (
-	receiptExportUsage = "run kuku receipt export --terminal FILE[@SHA256] [--qualification FILE] [--state-dir DIR] [--out FILE] [--json]"
-	receiptVerifyUsage = "run kuku receipt verify --file FILE [--candidate SHA] [--tree SHA] [--line NAME] [--expected-operation OP] [--expected-platform OS/ARCH] [--policy-sha256 HEX] [--expected-state STATE] [--require-tool-sha256 NAME=SHA256] [--require-member SHA] [--exact-members] [--forbid-omitted] [--json]"
+	receiptExportSynopsis = "kuku receipt export --terminal FILE[@SHA256] [--qualification FILE] [--state-dir DIR] [--out FILE] [--json]"
+	receiptVerifySynopsis = "kuku receipt verify --file FILE [--candidate SHA] [--tree SHA] [--line NAME] [--expected-operation OP] [--expected-platform OS/ARCH] [--policy-sha256 HEX] [--expected-state STATE] [--require-tool-sha256 NAME=SHA256 ...] [--require-member SHA ...] [--exact-members] [--forbid-omitted] [--json]"
+
+	receiptExportUsage = "run " + receiptExportSynopsis
+	receiptVerifyUsage = "run " + receiptVerifySynopsis
 
 	receiptLocationsNote = `Where local receipts live:
-  kuku land / kuku rollback / kuku qualify: printed as Receipt: FILE@SHA256
-    (stored at <kuku-home>/.local/state/kukunochi/<project-key>/receipts/<tx>.terminal.json alongside <tx>.intent.json)
-  kuku bough fold: <kuku-home>/.local/state/kukunochi/<project-key>/receipts/trunk-generation-native-<sha256>.terminal.json
-  kuku land --bough NAME: printed as record="FILE@SHA256"
-    (stored at <base>/boughs/public-v1/requests/<intent_sha256>.json, verified against
-     <base>/boughs/public-v1/history and <base>/state/public-bough-anchor.v1.json)
+  <receipt-root> is <kuku-home>/.local/state/kukunochi/<project-key>/receipts.
+  <base> is the parent of <receipt-root>, the project's local state directory.
+  kuku land, kuku rollback, kuku qualify and a trunk kuku workset promote print
+    Receipt: FILE@SHA256 for <receipt-root>/<tx>.terminal.json.
+  kuku bough fold prints Receipt: FILE@SHA256 for
+    <receipt-root>/trunk-generation-native-<sha256>.terminal.json.
+  For a Bough land, kuku land --bough NAME prints record="FILE@SHA256" under
+    <base>/boughs/public-v1/requests/<intent_sha256>.json. Export verifies it against
+    <base>/boughs/public-v1/history and <base>/state/public-bough-anchor.v1.json.
 `
 )
 
@@ -411,4 +417,3 @@ func readPortableReceiptFile(path string, limit int64) ([]byte, error) {
 	}
 	return data, nil
 }
-

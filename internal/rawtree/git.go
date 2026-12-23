@@ -173,4 +173,3 @@ func (reader *blobReader) compareFile(id string, file *os.File, relative string)
 	}
 	return uint64(len(expected)), nil
 }
-

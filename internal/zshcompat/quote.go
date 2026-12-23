@@ -27,4 +27,3 @@ func QuoteWord(ctx context.Context, cwd, value string, environment []string) (st
 	}
 	return string(raw), nil
 }
-

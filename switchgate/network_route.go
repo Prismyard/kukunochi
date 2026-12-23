@@ -227,4 +227,3 @@ func CheckNetworkProfile(d NetworkDemand, repository string) error {
 	}
 	return nil
 }
-

@@ -148,4 +148,3 @@ func (p *foldContinuityReader) Verify(request land.PublicBoughProcessRequest, re
 	}
 	return nil
 }
-

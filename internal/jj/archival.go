@@ -77,4 +77,3 @@ func (r Reader) ResolveHistoricalOperation(ctx context.Context, root, literal st
 
 	return finish(nil)
 }
-

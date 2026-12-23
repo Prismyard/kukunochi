@@ -30,6 +30,7 @@ import (
 )
 
 type Request struct {
+	WorksetOutput                                                   bool
 	Action, Name, Purpose, RecordSHA256, Candidate, Expected, Actor string
 	Destination, Bough                                              string
 	Member, With                                                    string
@@ -82,21 +83,112 @@ type Result struct {
 	ConflictMembers  []string        `json:"conflict_members,omitempty"`
 }
 
+type WorksetResult struct {
+	Result
+	BranchSchema string `json:"branch_schema,omitempty"`
+	BranchCode   string `json:"branch_code,omitempty"`
+}
+
+type RevisionResolver func(ctx context.Context, reference, repository string, names []string, diag io.Writer) ([]string, error)
+
 func Run(ctx context.Context, reference string, request Request, asJSON bool, streams guardruntime.Streams, admit kukulocal.AdmissionFactory, promote Promote) int {
+	return RunWithResolver(ctx, reference, request, asJSON, streams, admit, promote, nil)
+}
+
+func RunWithResolver(ctx context.Context, reference string, request Request, asJSON bool, streams guardruntime.Streams, admit kukulocal.AdmissionFactory, promote Promote, resolve RevisionResolver) int {
 	if streams.Stdout == nil {
 		streams.Stdout = io.Discard
 	}
 	if streams.Stderr == nil {
 		streams.Stderr = io.Discard
 	}
-	result, err := run(ctx, reference, request, streams, admit, promote)
+	result, err := run(ctx, reference, request, streams, admit, promote, resolve)
+	return reportResult(request, result, err, asJSON, streams)
+}
+
+func (r *Request) pinRevisions(ctx context.Context, reference string, diag io.Writer, resolve RevisionResolver) error {
+	var names []string
+	switch r.Action {
+	case "collect":
+		names = r.Commits
+	case "compose", "promote":
+		names = []string{r.Expected}
+		if r.Action == "promote" && r.Candidate != "" {
+			names = append(names, r.Candidate)
+		}
+	default:
+		return nil
+	}
+	if len(names) > maxMembers {
+		return nil
+	}
+	symbolic := false
+	for _, name := range names {
+		if name == "" || strings.HasPrefix(name, "-") {
+			return nil
+		}
+		symbolic = symbolic || !state.Hex(name, 40)
+	}
+	if !symbolic {
+		return nil
+	}
+	ref, err := state.ParseReference(reference)
+	if err != nil {
+		return err
+	}
+	cfg, err := settings.Load(ref)
+	if err != nil {
+		return err
+	}
+	d := cfg.View()
+	if d.JJ.Provenance != settings.LocalBytePin {
+		return nil
+	}
+	ids, err := resolve(ctx, reference, d.Roots.Repository, append([]string(nil), names...), diag)
+	if err != nil {
+		return err
+	}
+	if len(ids) != len(names) {
+		return errors.New("incomplete workset revision resolution")
+	}
+	for i, id := range ids {
+		if !state.Hex(id, 40) || state.Hex(names[i], 40) && id != names[i] {
+			return errors.New("workset revision resolution changed an exact ID or returned an invalid commit")
+		}
+	}
+	if r.Action == "collect" {
+		r.Commits = ids
+	} else {
+		r.Expected = ids[0]
+		if len(ids) == 2 {
+			r.Candidate = ids[1]
+		}
+	}
+	return nil
+}
+
+func worksetCode(code string) string {
+	if suffix, ok := strings.CutPrefix(code, "BRANCH_"); ok {
+		return "WORKSET_" + suffix
+	}
+	return code
+}
+
+func (r Request) diagnostic(code string) string {
+	if next := worksetCode(code); r.WorksetOutput && code != next {
+		return code + ": (" + next + ")"
+	}
+	return code + ":"
+}
+
+func reportResult(request Request, result Result, err error, asJSON bool, streams guardruntime.Streams) int {
 	result.Schema = "kuku.branch-result.v1"
 	if err != nil {
 		var conflictErr *ComposeConflictError
 		switch {
 		case errors.As(err, &conflictErr):
 			result.Code = "BRANCH_COMPOSE_CONFLICT"
-			result.Fix = "resolve the conflict between the named members and expected tip in a separate workspace, then create a new workset with the resolved commit in place of the conflicting members; no protected ref was moved"
+			result.Fix = fmt.Sprintf("no protected ref was moved. Check cleanup errors first. In the same workset, use kuku workset replace %[1]s --member OLD --with NEW for a resolved commit or kuku workset drop %[1]s --member OLD for a redundant member. Then preview with kuku workset compose %[1]s --expected TIP --preview", request.Name)
 			result.Error = err.Error()
 			result.ConflictPaths = append([]string(nil), conflictErr.Paths...)
 			result.ConflictMembers = append([]string(nil), conflictErr.Members...)
@@ -105,17 +197,30 @@ func Run(ctx context.Context, reference string, request Request, asJSON bool, st
 			result.Fix = "inspect live Bough ownership and public Bough custody before promoting this candidate; no PROMOTING record was written"
 			result.Error = err.Error()
 		default:
-			result.Code, result.Fix, result.Error = "BRANCH_REFUSED", "inspect the selected profile, exact members and retained branch records; never replay an unknown promotion or member-anchor effect", err.Error()
+			result.Code, result.Error = "BRANCH_REFUSED", err.Error()
+			if result.Fix == "" || held(result.State) {
+				result.Fix = "inspect the selected profile, exact members and retained branch records; never replay an unknown promotion or member-anchor effect"
+			}
 		}
 		if result.State == "" {
 			result.State = "REFUSED"
 		}
+	} else if request.Action == "drop" {
+
+		result.Code = "BRANCH_DROPPED"
 	} else {
 		result.Code = "BRANCH_" + result.State
 	}
 	var outputErr error
 	if asJSON {
-		outputErr = json.NewEncoder(streams.Stdout).Encode(result)
+
+		var report any = result
+		if request.WorksetOutput {
+			paired := WorksetResult{Result: result, BranchSchema: result.Schema, BranchCode: result.Code}
+			paired.Schema, paired.Code = "kuku.workset-result.v1", worksetCode(result.Code)
+			report = paired
+		}
+		outputErr = json.NewEncoder(streams.Stdout).Encode(report)
 	} else if err == nil {
 		if request.Action == "list" {
 			if len(result.Worksets) == 0 {
@@ -141,7 +246,11 @@ func Run(ctx context.Context, reference string, request Request, asJSON bool, st
 				}
 			}
 		} else {
-			_, outputErr = fmt.Fprintf(streams.Stdout, "%s %s\n", result.Code, request.Name)
+			if request.WorksetOutput {
+				_, outputErr = fmt.Fprintf(streams.Stdout, "%s %s (%s)\n", result.Code, request.Name, worksetCode(result.Code))
+			} else {
+				_, outputErr = fmt.Fprintf(streams.Stdout, "%s %s\n", result.Code, request.Name)
+			}
 			if outputErr == nil && result.Destination != "" && result.Destination != "trunk" {
 				_, outputErr = fmt.Fprintf(streams.Stdout, "DESTINATION=%s\n", result.Destination)
 			}
@@ -157,11 +266,22 @@ func Run(ctx context.Context, reference string, request Request, asJSON bool, st
 			if outputErr == nil && result.AnchorsStatus != "" {
 				_, outputErr = fmt.Fprintf(streams.Stdout, "ANCHORS=%s\n", result.AnchorsStatus)
 			}
+			if outputErr == nil && request.Action == "show" && result.Record != nil {
+				record := result.Record
+				_, outputErr = fmt.Fprintf(streams.Stdout, "PURPOSE=%s\nMEMBERS=%d\n", strconv.QuoteToGraphic(record.Purpose), len(record.Members))
+
+				for i, member := range record.Members {
+					if outputErr != nil {
+						break
+					}
+					_, outputErr = fmt.Fprintf(streams.Stdout, "  MEMBER[%d]=%s\n", i+1, member.Commit)
+				}
+			}
 			if outputErr == nil && len(result.RetainedCommits) > 0 {
 				_, outputErr = fmt.Fprintf(streams.Stdout, "RETAINED_COMMITS=%s\nRETAINED_REASON=%s\n", strings.Join(result.RetainedCommits, ","), result.RetainedReason)
 			}
 			if outputErr == nil && result.Preview {
-				_, outputErr = io.WriteString(streams.Stdout, "PREVIEW=true (temporary commits removed; no state persisted)\n")
+				_, outputErr = io.WriteString(streams.Stdout, "PREVIEW=true (workset unchanged, preview recorded in the jj operation log)\n")
 			}
 			if outputErr == nil && request.Action != "reconcile" && result.Composed != nil {
 				_, outputErr = fmt.Fprintf(streams.Stdout, "COMPOSED_CANDIDATE=%s EXPECTED=%s\n", result.Composed.Candidate, result.Composed.Expected)
@@ -178,25 +298,37 @@ func Run(ctx context.Context, reference string, request Request, asJSON bool, st
 		}
 	}
 	if outputErr != nil {
-		fmt.Fprintln(streams.Stderr, "BRANCH_REPORT_FAILED: inspect retained branch and landing records before retrying")
+		fmt.Fprintln(streams.Stderr, request.diagnostic("BRANCH_REPORT_FAILED"), "inspect retained branch and landing records before retrying")
 		return 1
 	}
 	if err != nil {
-		fmt.Fprintf(streams.Stderr, "%s: %s\nfix: %s\n", result.Code, strconv.QuoteToGraphic(result.Error), result.Fix)
+		fmt.Fprintf(streams.Stderr, "%s %s\nfix: %s\n", request.diagnostic(result.Code), strconv.QuoteToGraphic(result.Error), result.Fix)
 		return 1
 	}
 	return 0
 }
 
-func run(ctx context.Context, reference string, r Request, streams guardruntime.Streams, admit kukulocal.AdmissionFactory, promote Promote) (result Result, err error) {
-	if ctx == nil || (r.Action != "list" && !validWorksetName(r.Name)) {
+func run(ctx context.Context, reference string, r Request, streams guardruntime.Streams, admit kukulocal.AdmissionFactory, promote Promote, resolve RevisionResolver) (result Result, err error) {
+	if ctx == nil {
 		return result, errors.New("an exact neutral purpose-group name and context are required")
 	}
+	if r.Action != "list" && !validWorksetName(r.Name) {
+		result.Fix = "use a workset name like feat/auth (1 to 128 ASCII bytes). Separate nonempty parts with '/'. Start each part with a letter or digit and use only letters, digits, '.', '-' or '_'. Avoid '..' and parts ending in '.' or '.lock'"
+		return result, errors.New("invalid workset name")
+	}
+	if resolve != nil {
+		if err := r.pinRevisions(ctx, reference, streams.Stderr, resolve); err != nil {
+			result.Fix = "use a jj name that selects one commit in a trusted local project or pass the full lowercase 40-character commit ID"
+			return result, err
+		}
+	}
 	if err := validRequest(r); err != nil {
+		result.Fix = requestFix(r)
 		return result, err
 	}
 	ref, err := state.ParseReference(reference)
 	if err != nil {
+		result.Fix = "supply --profile FILE@SHA256 with the canonical absolute file path and its 64 lowercase hex digest"
 		return result, err
 	}
 	configuration, err := settings.Load(ref)
@@ -269,6 +401,7 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 	setResult()
 	if r.Action == "show" {
 		if h.count == 0 {
+			result.Fix = "check the name with kuku workset list or create the workset explicitly with kuku workset create NAME --purpose TEXT"
 			return result, errors.New("purpose group does not exist; create it explicitly")
 		}
 		operation, readErr := binding.Reader.CaptureOperation(ctx, d.Roots.Repository)
@@ -305,6 +438,7 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 	}
 	if r.Action == "create" {
 		if h.count != 0 {
+			result.Fix = "inspect the existing workset with kuku workset show " + r.Name + " --json or choose an unused name"
 			return result, errors.New("purpose group already exists; no group is inferred or replaced")
 		}
 		dest, destErr := resolveDestination(r.Destination, r.Bough)
@@ -313,6 +447,7 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 		}
 		if boughName, isBough := boughNameFromDestination(dest); isBough {
 			if boughName == d.Lines().Primary {
+				result.Fix = "use --destination trunk for the primary line"
 				return result, errors.New("the primary line cannot be selected as a bough destination")
 			}
 		} else {
@@ -327,6 +462,9 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 		return result, closeWorkset(ctx, binding, guard, store, d, configuration.Digest(), r, &h, op, &result, setResult)
 	}
 	if h.count == 0 || held(h.latest.State) || h.latest.State == "PROMOTED" || h.latest.State == "CLOSED" {
+		if h.count == 0 {
+			result.Fix = "check the name with kuku workset list or create the workset explicitly with kuku workset create NAME --purpose TEXT"
+		}
 		return result, errors.New("branch must exist and be open, with no unresolved lifecycle effect")
 	}
 	if err := verifyMembers(ctx, binding.Reader, d, op, h.latest.Members); err != nil {
@@ -339,6 +477,7 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 	record.Composed, record.Survival = nil, nil
 	if r.Action == "collect" {
 		if len(record.Members)+len(r.Commits) > maxMembers {
+			result.Fix = "check kuku workset show " + r.Name + " --json and keep the total at or below 64 members"
 			return result, errors.New("purpose group exceeds 64 exact members")
 		}
 		seen := map[string]bool{}
@@ -348,6 +487,7 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 		newMembers := []Member{}
 		for _, commit := range r.Commits {
 			if seen[commit] {
+				result.Fix = "check kuku workset show " + r.Name + " --json and pass each new commit only once"
 				return result, errors.New("member is already collected or duplicated in this request")
 			}
 			seen[commit] = true
@@ -426,10 +566,12 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 	}
 	if r.Action == "compose" {
 		if len(record.Members) == 0 {
+			result.Fix = "add members first with kuku workset collect " + r.Name + " COMMIT using full 40-character commit IDs"
 			return result, errors.New("an empty purpose group cannot compose work")
 		}
 		dest := effectiveDestination(h.latest.Destination)
 		boughName, isBough := boughNameFromDestination(dest)
+		var warn io.Writer
 		if isBough {
 			row, boughErr := lookupPublicBough(ctx, configuration, boughName)
 			if boughErr != nil {
@@ -438,12 +580,14 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 			if row.Event.Head != r.Expected {
 				return result, fmt.Errorf("bough %q is at %s, not at the expected tip %s; nothing was composed or moved", boughName, row.Event.Head, r.Expected)
 			}
+		} else {
+			warn = streams.Stderr
 		}
 		guardFile, err := guard.HeldFile()
 		if err != nil {
 			return result, err
 		}
-		composed, composeOp, preComposeTargets, err := composeGroup(ctx, binding.Reader, d, guardFile, r.Name, r.Expected, record.Members, op, binding.Recheck)
+		composed, composeOp, preComposeTargets, err := composeGroupWithWarning(ctx, binding.Reader, d, guardFile, r.Name, r.Expected, record.Members, op, binding.Recheck, warn)
 		if err != nil {
 			return result, err
 		}
@@ -491,6 +635,7 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 		return result, nil
 	}
 	if len(record.Members) == 0 {
+		result.Fix = "add members first with kuku workset collect " + r.Name + " COMMIT using full 40-character commit IDs"
 		return result, errors.New("an empty purpose group cannot promote work")
 	}
 	dest := effectiveDestination(h.latest.Destination)
@@ -534,6 +679,7 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 			record.Survival = h.latest.Survival
 			result.CandidateSource = "reused"
 		} else if !r.Compose {
+			result.Fix = "preview the current members with kuku workset compose " + r.Name + " --expected TIP --preview or select an exact candidate with --commit"
 			if staleReason != "" {
 				return result, fmt.Errorf("saved composed candidate cannot be reused (%s); run compose or pass --compose", staleReason)
 			}
@@ -736,6 +882,35 @@ func checkDefaultBeforeMutation(ctx context.Context, action string, binding *kuk
 	return nil
 }
 
+func requestFix(r Request) string {
+	switch r.Action {
+	case "create":
+		if !boundedText(r.Purpose, 1024) {
+			return "supply --purpose with one nonblank line of at most 1024 bytes and no tabs"
+		}
+		return "choose --destination trunk or --bough NAME. Start the bough name with a lowercase letter and use up to 64 lowercase letters, digits, underscores or hyphens"
+	case "collect":
+		return "place --profile and --json before the first commit, then supply 1 to 64 full lowercase 40-character commit IDs"
+	case "drop":
+		return "choose one selector from kuku workset show " + r.Name + " --json. Use --member PREFIX, --commit with a full 40-character commit ID, or --index starting at 1"
+	case "replace":
+		return "select the old member with --member and supply the full lowercase 40-character replacement commit ID with --with"
+	case "compose", "promote":
+		if !state.Hex(r.Expected, 40) {
+			return "pass the destination tip's full lowercase 40-character commit ID as --expected"
+		}
+		if r.Action == "promote" && r.Candidate != "" && (r.Compose || !state.Hex(r.Candidate, 40) || r.Candidate == r.Expected) {
+			return "choose --compose or --commit alone. For --commit use a full lowercase 40-character candidate ID distinct from --expected"
+		}
+		if r.Action == "promote" {
+			return "use a single-line --actor of at most 128 bytes and at most 64 nonempty --check values of up to 1 MiB each"
+		}
+	case "reconcile":
+		return "inspect kuku workset show " + r.Name + " --json and verify the unresolved promotion's record_sha256 before supplying the 64 lowercase hex digits to --record. Never replay the promotion"
+	}
+	return "check the action and supported options with kuku workset --help"
+}
+
 func validRequest(r Request) error {
 	switch r.Action {
 	case "list":
@@ -856,13 +1031,26 @@ func verifyMembers(ctx context.Context, reader jj.Reader, d settings.DTO, operat
 }
 
 func workspaceTargets(ctx context.Context, reader jj.Reader, repository, operation string, additions []Member) ([]byte, error) {
-	rooms, err := reader.RegisteredRooms(ctx, repository, operation)
+	view, err := captureWorkspaceTargets(ctx, reader, repository, operation, additions)
 	if err != nil {
 		return nil, err
 	}
+	return json.Marshal(view)
+}
+
+type branchTargets struct {
+	Rooms []branchWorkspace    `json:"rooms"`
+	Refs  []jj.BookmarkBinding `json:"refs"`
+}
+
+func captureWorkspaceTargets(ctx context.Context, reader jj.Reader, repository, operation string, additions []Member) (branchTargets, error) {
+	rooms, err := reader.RegisteredRooms(ctx, repository, operation)
+	if err != nil {
+		return branchTargets{}, err
+	}
 	bookmarks, err := reader.BookmarkBindings(ctx, repository, operation)
 	if err != nil {
-		return nil, err
+		return branchTargets{}, err
 	}
 	allowed := map[string]string{}
 	for _, member := range additions {
@@ -874,7 +1062,7 @@ func workspaceTargets(ctx context.Context, reader jj.Reader, repository, operati
 
 		if target, added := allowed[row.Name]; added && (row.Remote == nil || *row.Remote == "git") {
 			if !row.Present || row.Conflict || row.Normal == nil || *row.Normal != target || len(row.Removed) != 0 || len(row.Added) != 1 || row.Added[0] != target || row.Remote != nil && !row.Tracked {
-				return nil, errors.New("new member anchor or its Git mirror differs from the exact clean collected commit")
+				return branchTargets{}, errors.New("new member anchor or its Git mirror differs from the exact clean collected commit")
 			}
 			continue
 		}
@@ -885,10 +1073,7 @@ func workspaceTargets(ctx context.Context, reader jj.Reader, repository, operati
 		workspaces = append(workspaces, branchWorkspace{Name: room.Name, Root: room.Root, Target: room.Target})
 	}
 	sort.Slice(workspaces, func(i, j int) bool { return workspaces[i].Name < workspaces[j].Name })
-	return json.Marshal(struct {
-		Rooms []branchWorkspace    `json:"rooms"`
-		Refs  []jj.BookmarkBinding `json:"refs"`
-	}{workspaces, kept})
+	return branchTargets{workspaces, kept}, nil
 }
 
 type branchWorkspace struct {
@@ -898,10 +1083,7 @@ type branchWorkspace struct {
 }
 
 func collectionBookmarksSettled(snapshot []byte) error {
-	var view struct {
-		Rooms []branchWorkspace    `json:"rooms"`
-		Refs  []jj.BookmarkBinding `json:"refs"`
-	}
+	var view branchTargets
 	if err := state.Decode(snapshot, &view); err != nil {
 		return err
 	}
@@ -1288,6 +1470,7 @@ func workspaceTargetsDelta(ctx context.Context, reader jj.Reader, repository, op
 func dropMember(ctx context.Context, binding *kukulocal.Binding, guard *receipt.Store, store *state.Store, d settings.DTO, profileSHA string, r Request, h *history, op string, result *Result, setResult func()) error {
 	idx, err := resolveMemberSelection(h.latest.Members, r)
 	if err != nil {
+		result.Fix = "inspect kuku workset show " + r.Name + " --json and select an existing member by its full commit ID with --member"
 		return err
 	}
 	dropped := h.latest.Members[idx]
@@ -1371,6 +1554,7 @@ func dropMember(ctx context.Context, binding *kukulocal.Binding, guard *receipt.
 func replaceMember(ctx context.Context, binding *kukulocal.Binding, guard *receipt.Store, store *state.Store, d settings.DTO, profileSHA string, r Request, h *history, op string, result *Result, setResult func()) error {
 	idx, err := resolveMemberSelection(h.latest.Members, r)
 	if err != nil {
+		result.Fix = "inspect kuku workset show " + r.Name + " --json and select an existing member by its full commit ID with --member"
 		return err
 	}
 	oldMember := h.latest.Members[idx]
@@ -1379,6 +1563,7 @@ func replaceMember(ctx context.Context, binding *kukulocal.Binding, guard *recei
 	}
 	for _, m := range h.latest.Members {
 		if m.Commit == r.With {
+			result.Fix = "inspect kuku workset show " + r.Name + " --json and choose a commit outside the workset for --with"
 			return errors.New("replacement commit is already a member of this workset")
 		}
 	}
@@ -1761,4 +1946,3 @@ func promoteBoughWorkset(
 	setResult()
 	return *result, errors.Join(appendErr, outcomeErr)
 }
-

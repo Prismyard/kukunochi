@@ -129,4 +129,3 @@ func (m Mutator) DiscardRollback(ctx context.Context, root, expected, good, cand
 	}
 	return nil
 }
-

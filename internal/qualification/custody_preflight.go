@@ -497,4 +497,3 @@ func (p *CustodyPreflight) recheck(compare bool) error {
 	}
 	return nil
 }
-

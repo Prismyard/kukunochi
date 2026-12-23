@@ -328,4 +328,3 @@ func (e *Engine) initiate(ctx context.Context, store *receipt.Store, held *recei
 	}
 	return result, err
 }
-

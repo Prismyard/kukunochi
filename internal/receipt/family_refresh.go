@@ -214,4 +214,3 @@ func mustFieldString(value jsonView, path ...string) string {
 func generationTerminalSchema(schema string) bool {
 	return schema == generationTerminalSchemaV2 || schema == generationTerminalSchemaV3 || schema == generationTerminalSchemaV4
 }
-

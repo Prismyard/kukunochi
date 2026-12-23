@@ -248,4 +248,3 @@ func bindCargo(ctx context.Context, argv []string, proxy string) ([]string, carg
 	bound = append(bound, "RUSTUP_AUTO_INSTALL=0", "RUSTC="+filepath.Join(bin, "rustc"), "RUSTDOC="+filepath.Join(bin, "rustdoc"), "RUSTC_WRAPPER=", "RUSTC_WORKSPACE_WRAPPER=", filepath.Join(bin, "cargo"))
 	return append(bound, argv[i+1:]...), b, nil
 }
-

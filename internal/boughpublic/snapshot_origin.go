@@ -6,4 +6,3 @@ func (s Snapshot) Origin() (Genesis, bool) {
 	}
 	return s.genesis, true
 }
-

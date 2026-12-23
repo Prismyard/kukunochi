@@ -280,4 +280,3 @@ func PhysicalInventory(path string, maxEntries int, maxBytes int64) (string, err
 	sort.Strings(rows)
 	return state.Digest([]byte(strings.Join(rows, "\n"))), nil
 }
-

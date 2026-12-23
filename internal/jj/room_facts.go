@@ -232,4 +232,3 @@ func (r Reader) RoomAncestry(ctx context.Context, root, op, descendant, ancestor
 	}
 	return nil, errors.New("DAG proof path unavailable")
 }
-

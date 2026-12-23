@@ -171,4 +171,3 @@ func (r SupervisorResponse) readContextResult(q SupervisorRequest, c SupervisorC
 	}
 	return raw, nil
 }
-

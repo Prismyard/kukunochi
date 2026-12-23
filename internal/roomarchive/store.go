@@ -496,4 +496,3 @@ func verifyEpochAgainstRemote(ctx context.Context, epoch Epoch, rows []EpochRow,
 		acceptance: acceptance,
 	}, nil
 }
-

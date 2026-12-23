@@ -508,4 +508,3 @@ func WriteReport(w io.Writer, report Report) error {
 	}
 	return nil
 }
-

@@ -19,7 +19,7 @@ import (
 )
 
 const usage = `Usage:
-  kuku init [--repo DIR] [--home DIR] [--jj FILE] [--check COMMAND | --check-tool FILE [--check-arg ARG ...]] [--green-reuse | --no-green-reuse] [--jj-guards | --no-jj-guards] [--direct-mode routed|shim] [--isolation off|env|unshare|bwrap] [--check-user NAME] [--git FILE] [--json]
+  kuku init [--repo DIR] [--home DIR] [--jj FILE] [--check COMMAND | --check-tool FILE [--check-arg ARG ...]] [--green-reuse | --no-green-reuse] [--jj-guards | --no-jj-guards] [--direct-mode routed|shim] [--isolation off|env|unshare|bwrap] [--check-user NAME] [--git FILE] [--allow-boughs-held] [--json]
   kuku check [--git-dir DIR] [--commit COMMIT] [--base BASE] [--profile FILE@SHA256] [--compare-check TREE@SHA256] [--policy FILE@SHA256] [--isolation off|env|unshare|bwrap] [--json]
   kuku check --bough NAME [--commit COMMIT] [--base TIP] [--profile PROFILE] [--json]
   kuku land [COMMIT_OR_JJ_NAME] --bough NAME --expected FULL_BOUGH_HEAD [--actor NAME] [--review-approval REF] [--profile PROFILE] [--json]
@@ -40,9 +40,9 @@ const usage = `Usage:
   kuku stones reconcile --list [--json]
   kuku stones receive
   kuku rollback --to GOOD_OR_JJ_NAME [--expected TIP_OR_JJ_NAME] [--profile FILE@SHA256] [--actor NAME] [--check EXTRA ...] [--json]
-  kuku doctor --profile FILE@SHA256 [--json]
+  kuku doctor [--profile FILE@SHA256] [--json]
   kuku doctor --cargo-root DIR [--proxy-sha256 HEX --closure-sha256 HEX] [--json]
-  kuku status --profile FILE@SHA256 [--json]
+  kuku status [--profile FILE@SHA256] [--json]
   kuku version [--json] [--buildinfo FILE@SHA256]
   kuku verify-release --dir DIR --pubkey HEX_OR_FILE [--tag TAG] [--json]
   kuku scan --detect [--json]
@@ -50,8 +50,8 @@ const usage = `Usage:
   kuku scan [--dir DIR] [--config FILE | --preset recommended|strict|offline] [--scanners LIST] [--human-review=true|false] [--api-verify=true|false] [--out FILE] [--json]
   kuku check-user audit --user NAME [--group GROUP] [--home DIR] [--socket PATH] [--setuid-socket PATH] [--setuid-check ID ...] [--json]
   kuku check-user render-units --user NAME --caller-group GROUP --home DIR --runner FILE [--group GROUP] [--socket PATH] [--setuid-socket PATH] [--setuid-check ID ...] [--memory-max LIMIT] [--runtime-max DURATION] [--json]
-  kuku receipt export --terminal FILE [--qualification FILE] [--out FILE] [--json]
-  kuku receipt verify --file FILE [--candidate SHA] [--tree SHA] [--line NAME] [--policy-sha256 HEX] [--expected-state STATE] [--require-member SHA ...] [--forbid-omitted] [--json]
+  ` + receiptExportSynopsis + `
+  ` + receiptVerifySynopsis + `
   kuku help [COMMAND [SUBCOMMAND ...]]
   kuku help exits
 
@@ -118,7 +118,7 @@ Next reports exit 0 on successful output, even on HOLD or RED.
 Next verify and compare exit 1 on mismatch. No Next result grants approval.
 `
 
-var version = "0.1.0"
+var version = unstampedVersion
 var sourceCommit string
 
 func helpText() string {
@@ -138,10 +138,13 @@ func commandContext() (context.Context, context.CancelFunc) {
 
 func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if len(args) == 0 {
-		return writeHelp(out, stderr, "kuku init      Set up a project\nkuku bough     Manage project Boughs and inspect their retained state\nkuku land      Check and land an exact commit\nkuku qualify   Check an externally moved protected tip\nkuku rollback  Restore an earlier tree with a new commit\nkuku config    Export or import portable project settings\nkuku stones    Submit to or query the designated Stones host\nkuku doctor    Inspect a profile or a Rust installation\nkuku status    Inspect the protected tip and finished change\nkuku next      Explain, preview and replay evidence offline\nkuku help      Commands and options\n")
+		return writeHelp(out, stderr, overview())
 	}
 	if text, ok := requestedHelp(args); ok {
 		return writeHelp(out, stderr, text)
+	}
+	if args[0] == "help" {
+		return invalidHelp(stderr, args)
 	}
 	if args[0] == "next" {
 		return runNext(ctx, args[1:], out, stderr)
@@ -297,4 +300,3 @@ func reportWriteFailure(stderr io.Writer, err error) int {
 	fmt.Fprintln(stderr, "kuku: REPORT_WRITE_FAILED:", strconv.QuoteToGraphic(err.Error()), "\nfix: provide a writable output destination")
 	return 4
 }
-

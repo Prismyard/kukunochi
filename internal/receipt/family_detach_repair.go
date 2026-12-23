@@ -228,4 +228,3 @@ func hasArray(value jsonView, path ...string) bool {
 	_, ok := fieldArray(value, path...)
 	return ok
 }
-

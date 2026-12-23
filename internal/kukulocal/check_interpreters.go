@@ -47,4 +47,3 @@ func verifyCheckInterpreters(ctx context.Context, d settings.DTO, selected []lan
 	}
 	return nil
 }
-

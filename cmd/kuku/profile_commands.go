@@ -98,6 +98,10 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 		var err error
 		reference, err = projectReference(ctx, os.Stdin, initTerminal(os.Stdin), diag)
 		if err != nil {
+			var pErr *kukupolicy.Error
+			if errors.As(err, &pErr) {
+				return kukulocal.WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate}, err, json, guardruntime.Streams{Stdout: out, Stderr: diag})
+			}
 			fmt.Fprintf(diag, "kuku: PROJECT_CONFIG_REFUSED: %q\n", err.Error())
 			return 1
 		}
@@ -259,6 +263,11 @@ func inferCheckInputs(ctx context.Context, req *kukucheck.Request, reference str
 		}
 		reference, err = projectReference(ctx, os.Stdin, initTerminal(os.Stdin), diag)
 		if err != nil {
+			var pErr *kukupolicy.Error
+			if errors.As(err, &pErr) {
+				req.Refusal = pErr
+				return nil
+			}
 			return err
 		}
 	}
@@ -383,4 +392,3 @@ func buildProfilePolicy(d settings.DTO, profileRef, profileSHA256 string) (*kuku
 	}
 	return pp, nil
 }
-

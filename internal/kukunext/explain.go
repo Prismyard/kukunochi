@@ -459,4 +459,3 @@ func predecessorCycles(rows []ExplanationRow, owners map[string][]string) map[st
 	}
 	return cyclic
 }
-

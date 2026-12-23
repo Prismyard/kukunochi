@@ -167,4 +167,3 @@ func (p *CheckUserPolicy) Describe() string {
 	}
 	return fmt.Sprintf("%s; per-check setuid exceptions: %s", base, strings.Join(exceptions, ", "))
 }
-

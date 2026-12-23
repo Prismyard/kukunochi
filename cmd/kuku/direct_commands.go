@@ -14,6 +14,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/commandguard"
 	"github.com/prismyard/kukunochi/internal/jj"
 	"github.com/prismyard/kukunochi/internal/kukulocal"
+	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/land"
 	"github.com/prismyard/kukunochi/internal/receipt"
 	"github.com/prismyard/kukunochi/internal/settings"
@@ -162,6 +163,11 @@ func runDirectCommand(ctx context.Context, args []string, out, diag io.Writer) i
 	if len(args) >= 2 && args[1] != "--profile" {
 		ref, err := projectReference(ctx, os.Stdin, initTerminal(os.Stdin), diag)
 		if err != nil {
+			var pErr *kukupolicy.Error
+			if errors.As(err, &pErr) {
+				fmt.Fprintf(diag, "kuku: %s: %q\nfix: %s\n", pErr.Code, pErr.Message, pErr.Fix)
+				return 1
+			}
 			fmt.Fprintf(diag, "kuku: PROJECT_CONFIG_REFUSED: %q\n", err.Error())
 			return 1
 		}
@@ -407,4 +413,3 @@ func runDirectCommand(ctx context.Context, args []string, out, diag io.Writer) i
 	}
 	return 0
 }
-

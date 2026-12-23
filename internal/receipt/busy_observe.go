@@ -816,4 +816,3 @@ func (e LegacyPendingEvidence) membership(ctx context.Context, root string, p Va
 	}
 	return extras, ctx.Err()
 }
-

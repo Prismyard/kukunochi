@@ -570,4 +570,3 @@ func publishDecision(row Project, before, after Request, recheck func() error) (
 	}
 	return errors.Join(dir.Sync(), open.Recheck(), checkPhysicalClaim(row, after))
 }
-

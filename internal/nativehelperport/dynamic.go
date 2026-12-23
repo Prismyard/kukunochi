@@ -269,4 +269,3 @@ func (d Dynamic) Evaluate(ctx context.Context) ([]byte, error) {
 }
 
 type jsonFloat15 struct{}
-

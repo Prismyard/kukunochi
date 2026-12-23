@@ -186,4 +186,3 @@ func currentProcessCreds() (ProcessCreds, error) {
 		Groups: groups,
 	}, nil
 }
-

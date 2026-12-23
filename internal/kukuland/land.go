@@ -460,4 +460,3 @@ func (e *Engine) Recover(ctx context.Context, name string, key boughpublic.Gener
 	}
 	return e.complete(ctx, held, result, row, qualification, native, origin.Phase == "initiated")
 }
-

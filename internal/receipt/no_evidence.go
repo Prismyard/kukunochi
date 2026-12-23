@@ -232,4 +232,3 @@ func scanNoLocalEvidence(root string, beforeOpen func()) (string, error) {
 	}
 	return NoLocalEvidence, nil
 }
-

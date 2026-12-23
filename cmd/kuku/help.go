@@ -62,7 +62,53 @@ func requestedHelp(args []string) (string, bool) {
 	} else if route[0] == "bough" {
 		body += boughHelp()
 	}
+	body += nestedHelp(route[0], route[1])
+	if route[0] == "workset" || route[0] == "branch" {
+		body += worksetOutputHelp
+	}
 	return "Usage:\n" + body + "\n" + exitHelp(route[0]), true
+}
+
+const worksetOutputHelp = `
+Use --json or --json=branch to keep the original schema. Use --json=workset
+for the new schema with both code names in one result. Both command spellings
+accept these options. Legacy output stays available through 0.5.
+`
+
+func nestedHelp(command, verb string) string {
+	switch command {
+	case "workset", "branch":
+		switch verb {
+		case "list":
+			return "\nList worksets, including closed ones, with their destination, member count,\nanchor status and saved candidate. Use --json for purposes and record digests.\n"
+		case "create":
+			return "\nStart an empty workset with a purpose. The destination defaults to trunk.\nUse --bough NAME as shorthand for --destination bough/NAME.\n"
+		case "collect":
+			return "\nAdd commits in the order given and anchor them with jj bookmarks. Put flags\nbefore the first commit. Collect up to 64 members. Local projects accept\njj names like @- and print the resolved IDs. Signed profiles require full\n40-character lowercase commit IDs.\n"
+		case "drop":
+			return "\nRemove one member and its anchor. Choose exactly one selector. --member\naccepts an unambiguous prefix of at least four hex digits. --commit takes\nthe full ID and --index starts at 1.\n"
+		case "replace":
+			return "\nKeep the member's position and clear the saved composition. Select OLD by ID\nor unambiguous prefix of at least four hex digits. For NEW use a full\n40-character lowercase commit ID.\n"
+		case "compose":
+			return "\nCompose ancestors before descendants on the tip given by --expected.\nLocal projects accept jj names like main. A stale trunk tip prints a warning\nand composition keeps the supplied base. A stale Bough tip refuses.\n--preview runs no checks and leaves the workset record unchanged. Cleanup\ncan retain referenced commits. The jj operation log records the preview.\n"
+		case "show":
+			return "\nInspect the purpose, anchors and full member IDs in --index order.\nUse --json for the record_sha256 needed by reconcile.\n"
+		case "promote":
+			return "\nLand through the destination's checks at the tip given by --expected.\nLocal projects accept jj names for --expected and --commit. Each resolves\nonce, and the command prints its full ID. Signed profiles need full IDs.\nSupply --commit, use --compose to build a candidate, or omit both to reuse an\nunchanged verified COMPOSED candidate. Extra --check flags are trunk-only.\n"
+		case "close":
+			return "\nRetire the workset and remove its anchors. Closing a nonempty unpromoted\nworkset requires --force. Resolve any unknown promotion first.\n"
+		case "reconcile":
+			return "\nResolve an UNKNOWN promotion from its retained result without repeating the move.\nPass record_sha256 from kuku " + command + " show NAME --json to --record.\n"
+		}
+	case "receipt":
+		switch verb {
+		case "export":
+			return "\nConvert a local receipt or Bough land record to unsigned, path-free JSON.\nUse --state-dir for the Bough anchor directory. By default the receipt goes\nto stdout. With --out, --json prints a summary and the file holds the receipt.\n\n" + receiptLocationsNote
+		case "verify":
+			return "\nCheck an unsigned portable receipt offline against your expectations. Repeat\n--require-member for each required commit. Add --exact-members to reject extras.\n--forbid-omitted rejects skipped checks and missing or nonempty omission lists.\n"
+		}
+	}
+	return ""
 }
 
 func usageLines(route string) string {
@@ -79,6 +125,8 @@ func usageLines(route string) string {
 func exitHelp(command string) string {
 	var meaning string
 	switch command {
+	case "init":
+		meaning = "0 completed (or main ready with --allow-boughs-held), 2 main ready while Boughs held, 1 refused or failed."
 	case "check":
 		meaning = "0 green, 1 red, 4 unavailable, 130 interrupted. A Bough refusal exits 1."
 	case "land", "rollback", "qualify":
@@ -112,8 +160,8 @@ func exitHelp(command string) string {
 func exitGuide() string {
 	var s strings.Builder
 	s.WriteString("Exit codes by command\nA report write failure can return 4. Read the operation status before retrying.\n")
-	for _, name := range commands {
-		s.WriteString("  " + name + "  " + exitHelp(name))
+	for _, cmd := range commands {
+		s.WriteString("  " + cmd.name + "  " + exitHelp(cmd.name))
 	}
 	return s.String()
 }
@@ -140,11 +188,54 @@ func nextHelp(verb string) string {
 	return detail[verb] + "\nExit 0 means report written, even on HOLD or RED. No checks run and no refs move.\n"
 }
 
-var commands = []string{"init", "check", "check-user", "receipt", "land", "rollback", "qualify", "config", "doctor", "status", "version", "verify-release", "scan", "jj", "git", "shim", "workset", "branch", "leaf", "bough", "stones", "next"}
+var commands = []struct{ name, summary string }{
+	{"init", "Set up a project"},
+	{"check", "Run checks without moving the protected line"},
+	{"land", "Check and land an exact commit"},
+	{"rollback", "Restore an earlier tree with a new commit"},
+	{"qualify", "Check an externally moved protected tip"},
+	{"status", "Inspect the protected tip and finished change"},
+	{"doctor", "Inspect a profile or a Rust installation"},
+	{"config", "Export or import portable project settings"},
+	{"workset", "Collect, compose and promote commits together"},
+	{"branch", "Alias for workset"},
+	{"leaf", "Open, inspect or close a workspace"},
+	{"bough", "Manage project Boughs and inspect their state"},
+	{"receipt", "Export or verify a portable receipt"},
+	{"check-user", "Audit an account or preview service units"},
+	{"stones", "Submit to or query the designated Stones host"},
+	{"next", "Explain, preview and replay evidence offline"},
+	{"jj", "Run a guarded jj command"},
+	{"git", "Run a guarded Git command"},
+	{"shim", "Manage optional jj and Git command wrappers"},
+	{"scan", "Scan for secrets before publication"},
+	{"verify-release", "Verify a release offline"},
+	{"version", "Show the running binary's version and identity"},
+}
+
+func overview() string {
+	var s strings.Builder
+	for _, cmd := range commands {
+		fmt.Fprintf(&s, "kuku %-15s %s\n", cmd.name, cmd.summary)
+	}
+	s.WriteString("kuku help            Show commands and options\n")
+	return s.String()
+}
+
+func invalidHelp(diag io.Writer, args []string) int {
+
+	for n := min(len(args)-1, 4); n >= 2; n-- {
+		if _, ok := requestedHelp(args[:n]); ok {
+			topic := "kuku " + strings.Join(args[:n], " ")
+			return usageRefusal(diag, "unexpected argument after "+topic+": "+args[n], "run "+topic+" to see the available options")
+		}
+	}
+	return usageRefusal(diag, "unknown help topic: "+args[1], "run kuku help to list commands")
+}
 
 func knownCommand(command string) bool {
-	for _, name := range commands {
-		if command == name {
+	for _, cmd := range commands {
+		if command == cmd.name {
 			return true
 		}
 	}
@@ -169,7 +260,7 @@ func commandHelp(command string) string {
 		result.WriteString("For the separate wall policy see kuku help bough.\n")
 		result.WriteString("--profile uses the local repository's frozen PATH and tool pins.\n--compare-check TREE@SHA256 compares a previous CHECK_IDENTITY for the same\ntree. Differences are diagnostic only. The check runs again.\n")
 	case "init":
-		result.WriteString("\n--repo selects the project; --home selects kuku's private settings folder.\n--jj selects Jujutsu. --check gives the check command; --check-tool and\nrepeatable --check-arg give it as explicit arguments. --green-reuse allows\nreuse of exact green results; --no-green-reuse disables it. --jj-guards enables\nexplicitly routed guards; --no-jj-guards disables those optional rails.\n--git selects the Git executable used to verify physical protected refs.\nOnly the portable command, line and choices enter project kuku.toml; resolved\ntool paths, hashes, execution home and trust remain private to this machine.\nBoth kuku check (when the base has no .kuku/policy.json) and kuku land use\nthe consented local profile created by kuku init.\n--check-user is not available in this release and is refused.\n--json writes machine-readable output.\n")
+		result.WriteString("\n--repo selects the project; --home selects kuku's private settings folder.\n--jj selects Jujutsu. --check gives the check command; --check-tool and\nrepeatable --check-arg give it as explicit arguments. --green-reuse allows\nreuse of exact green results; --no-green-reuse disables it. --jj-guards enables\nexplicitly routed guards; --no-jj-guards disables those optional rails.\n--git selects the Git executable used to verify physical protected refs.\n--allow-boughs-held exits 0 instead of 2 when main is ready while Boughs stay held.\nOnly the portable command, line and choices enter project kuku.toml; resolved\ntool paths, hashes, execution home and trust remain private to this machine.\nBoth kuku check (when the base has no .kuku/policy.json) and kuku land use\nthe consented local profile created by kuku init.\n--check-user is not available in this release and is refused.\n--json writes machine-readable output.\n")
 	case "land", "rollback", "qualify":
 		result.WriteString("\n--profile selects an immutable FILE@SHA256 settings generation.\nWith a native local-byte-pin profile, land defaults to @- onto main and JJ names\nare resolved once, shown, and pinned. Signed profiles require full commit IDs\nand an explicit --profile for every command. Project kuku.toml supplies native\nsettings when --profile is omitted. --actor labels the operation. Repeat\n--check to add checks. --json preserves the full transaction report.\nChecks use the project's isolation policy. The default is off.\n")
 		if command == "land" {
@@ -189,11 +280,39 @@ func commandHelp(command string) string {
 		if command == "doctor" {
 			result.WriteString("\nUse --cargo-root alone to measure the local Cargo proxy and a concrete Rust installation.\nSupply both digests to check a previous measurement. No compiler is run.\n")
 		}
-		result.WriteString("\nProject inspection is read-only and requires --profile. No profile is selected implicitly.\n--json writes the observations as JSON. status prints a complete land command\nusing the protected tip and your finished commit at @-.\n")
+		result.WriteString("\nProject inspection is read-only. A trusted kuku init project supplies the\nsettings when --profile is omitted. Pass --profile FILE@SHA256 elsewhere.\n--json writes the observations as JSON. status prints a complete land command\nusing the protected tip and your finished commit at @-.\n")
 	case "version":
 		result.WriteString("\nInspect the running binary and compare its identity with an optional pinned BUILDINFO file. Use verify-release for publisher signatures.\n")
 	case "branch", "workset":
-		result.WriteString("\nCreate an exact-revision workset (alias: branch) with a purpose targeting trunk (default) or a public Bough (--destination bough/NAME or --bough NAME). List worksets with list, add commits with collect, remove or swap members with drop/replace, and retire with close (--force for unpromoted non-empty worksets). Compose supports --preview (a disposable composition that runs no checks, with zero persisted state and full commit cleanup). Promotion accepts --commit, --compose, or omits both to reuse an unchanged verified COMPOSED candidate; bough destinations promote strictly through public Bough custody (kukuland) and record the bough receipt. Omit --profile inside a trusted kuku init project for autodiscovery. JJ-friendly names (including '/') are mapped to collision-free storage keys while preserving legacy flat names. Reconcile uses the retained record digest.\n")
+		result.WriteString(`
+A workset (alias: branch) groups exact commits for one landing. Create it
+with a purpose. Target trunk by default, or select a public Bough with
+--destination bough/NAME or --bough NAME. Use collect to add commits and
+drop or replace to resolve conflicts in the same workset.
+
+Use compose --preview to see the result without running checks or saving
+a COMPOSED record. Kuku removes unreferenced temporary commits and reports
+any it retains. The jj operation log keeps the preview operations.
+Promote with --commit or --compose, or omit both to reuse an unchanged
+verified COMPOSED candidate. Bough promotions record the Bough receipt.
+Reconcile uses the retained record digest. Close retires the workset
+and requires --force for an unpromoted workset with members.
+
+Inside a trusted kuku init project, you can omit --profile. Workset names
+like feat/auth use 1 to 128 ASCII bytes. Start each slash-separated part
+with a letter or digit. Use letters, digits, dots, hyphens and underscores.
+Avoid '..' and parts ending in '.' or '.lock'.
+
+Local projects accept jj names for collect, compose --expected and promote
+--expected or --commit. Each name must select one commit. Kuku resolves
+them once together and prints the full IDs on stderr. Signed profiles
+require full 40-character lowercase commit IDs.
+
+Omit both destination flags to choose trunk. An empty --bough or
+--destination is an error. For a literal starting with a dash, write
+--option=VALUE (for example --actor=-test).
+`)
+		result.WriteString(worksetOutputHelp)
 	case "leaf":
 		result.WriteString("\nOpen a named workspace at a revision or attach it to a Bough. Inspect it before closing. Preserve any unfinished changes.\n")
 	case "jj", "git":
@@ -205,9 +324,19 @@ func commandHelp(command string) string {
 	case "check-user":
 		result.WriteString("\nNot available in this release: no kuku command runs checks as a dedicated account yet,\nso every check_user setting is refused with CHECK_USER_UNAVAILABLE. audit and render-units\nonly help prepare such an account and change nothing.\naudit verifies account UID/GID separation, zero supplementary groups, nologin shell,\nprivate 0700 home, socket custody, and prints any per-check setuid exceptions.\nrender-units outputs deterministic systemd socket/service units (NoNewPrivileges=yes\nand empty CapabilityBoundingSet by default; a separate scoped setuid unit is rendered\nonly for explicitly named --setuid-check IDs) without writing to /etc or starting services.\n")
 	case "receipt":
-		result.WriteString("\nPortable path-scrubbed versioned receipts (kuku.portable-receipt.v1, unsigned content-addressed;\nno signature or SLSA build level is claimed in v1). export converts a local land, qualify,\nrollback, bough land, or bough fold receipt (and optional qualification report) into a path-free\nin-toto Statement v1 payload naming checks run and checks omitted. verify checks integrity,\npath hygiene, and caller expectations offline (candidate, tree, line, operation, platform,\npolicy digest, tool pins, terminal state, required/exact members, forbid-omitted) without the\nrepository or the rest of Kuku.\n\nWhere local receipt files live:\n  - Printed by kuku land, kuku rollback, kuku qualify and kuku workset promote as: Receipt: FILE@SHA256\n  - Stored under the project's local receipt directory (<receipt-root>/<tx>.terminal.json\n    alongside <tx>.intent.json; <receipt-root> is <kuku-home>/.local/state/kukunochi/<project-key>/receipts)\n  - Bough fold receipts: <receipt-root>/trunk-generation-native-<sha256>.terminal.json\n  - Bough land records: printed by kuku land --bough NAME as record=\"FILE@SHA256\" under\n    <base>/boughs/public-v1/requests/<intent_sha256>.json (verified against history and anchor)\n")
+		result.WriteString(`
+Export turns a local land, qualify, rollback, bough land or bough fold
+receipt into a portable in-toto Statement v1 (kuku.portable-receipt.v1).
+The file lists the checks run and names each configured check left out,
+with its reason. Receipts from kuku 0.4.0 and earlier leave omissions
+unrecorded, and so does a bough fold receipt exported without the
+project's Bough store next to the receipt root.
+Verify checks the digest, path hygiene and your expectations offline.
+A matching digest cannot authenticate the author of an unsigned receipt.
+
+`)
+		result.WriteString(receiptLocationsNote)
 	}
 	result.WriteString("\n" + exitHelp(command))
 	return result.String()
 }
-

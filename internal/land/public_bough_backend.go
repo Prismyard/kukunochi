@@ -779,9 +779,20 @@ func (b *PublicBoughBackend) MoveNonProjecting(ctx context.Context, n NonProject
 	result, err := publicBoughRunProcess(ctx, b.process, PublicBoughProcessRequest{Executable: b.reader.Executable, SHA256: b.executable, Env: b.reader.Env, Dir: b.reader.Dir, Args: args, ExtraFiles: []*os.File{lease}, OutputLimit: publicBoughNativeReadBytes})
 	if err != nil || result.Exit != 0 {
 		err = errors.Join(err, &refcas.Failure{Result: refcas.Result{Stdout: result.Stdout, Stderr: result.Stderr}, Exit: result.Exit, Err: err})
+	} else {
+		b.confirmContainedExit(lease)
 	}
 
 	return errors.Join(err, b.verify(ctx), b.store.Recheck())
+}
+
+func (b *PublicBoughBackend) confirmContainedExit(file *os.File) {
+	if b == nil || b.store == nil || file == nil {
+		return
+	}
+	if _, direct := b.process.(*publicBoughDirectProcess); !direct {
+		b.store.ConfirmContainedChildExit(file)
+	}
 }
 
 func (b *PublicBoughBackend) NonProjectingHistory(ctx context.Context, n NonProjectingRequest, from, to string) ([]receipt.GenerationStep, error) {
@@ -887,7 +898,38 @@ func (b *PublicBoughBackend) PrepareFold(ctx context.Context, fold *PreparedFold
 	if err != nil {
 		return Prepared{}, NonProjectingRequest{}, nil, err
 	}
-	qualification, err := state.Encode(fold.results)
+	var qualification []byte
+	if fold.omissionsStatus == receipt.PortableOmissionsRecorded {
+		type foldQualificationCandidate struct {
+			Commit         string
+			Tree           string
+			ManifestSHA256 string
+		}
+		type foldQualificationProof struct {
+			Candidate          foldQualificationCandidate
+			ProfileSHA256      string
+			CheckProfileSHA256 string
+			Specs              []LocalCheckSpec
+			Results            []LocalCheckResult
+			OmissionsStatus    string              `json:",omitempty"`
+			ChecksOmitted      []LocalCheckOmitted `json:",omitempty"`
+		}
+		qualification, err = state.Encode(foldQualificationProof{
+			Candidate: foldQualificationCandidate{
+				Commit:         fold.candidate.Commit(),
+				Tree:           fold.candidate.Tree(),
+				ManifestSHA256: fold.candidate.Digest(),
+			},
+			ProfileSHA256:      fold.intent.ProfileSHA256,
+			CheckProfileSHA256: fold.checkPolicySHA256,
+			Specs:              fold.specs,
+			Results:            fold.results,
+			OmissionsStatus:    fold.omissionsStatus,
+			ChecksOmitted:      fold.checksOmitted,
+		})
+	} else {
+		qualification, err = state.Encode(fold.results)
+	}
 	if err == nil {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -926,4 +968,3 @@ func (b *PublicBoughBackend) CheckScratch() []string {
 
 var _ TransactionBackend = (*PublicBoughBackend)(nil)
 var _ NonProjectingBackend = (*PublicBoughBackend)(nil)
-

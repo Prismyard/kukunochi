@@ -1,6 +1,7 @@
 package kukucheck
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -14,12 +15,14 @@ import (
 	"reflect"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"github.com/prismyard/kukunochi/internal/bundle"
+	"github.com/prismyard/kukunochi/internal/gitobject"
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/plan"
 	"github.com/prismyard/kukunochi/internal/qualification"
@@ -40,6 +43,7 @@ type Request struct {
 	ProfileGitDir string
 	ProfilePolicy *ProfilePolicy
 	Compare       string
+	Refusal       *kukupolicy.Error
 }
 
 type ProfileCheck struct {
@@ -104,6 +108,7 @@ type Report struct {
 	Code             string        `json:"code"`
 	Message          string        `json:"message"`
 	Fix              string        `json:"fix"`
+	Note             string        `json:"note,omitempty"`
 	Line             string        `json:"line,omitempty"`
 	Commit           string        `json:"commit,omitempty"`
 	Base             string        `json:"base,omitempty"`
@@ -258,6 +263,9 @@ func Run(ctx context.Context, req Request) (report Report) {
 	report = NewReport()
 	report.Commit, report.Base = req.Commit, req.Base
 	defer func() { report.DurationMillis = time.Since(started).Milliseconds() }()
+	if req.Refusal != nil {
+		return unavailable(report, req.Refusal.Code, req.Refusal.Message, req.Refusal.Fix)
+	}
 	if !fullID(req.Commit) || !fullID(req.Base) {
 		return unavailable(report, "REVISION_INVALID", "commit and base must be full lowercase SHA-1 commit IDs", "pass --commit and --base from git rev-parse; symbolic revisions are not accepted")
 	}
@@ -325,6 +333,18 @@ func Run(ctx context.Context, req Request) (report Report) {
 		return unavailable(report, "CANDIDATE_UNAVAILABLE", err.Error(), "fetch the complete SHA-1 candidate locally and resolve unsupported paths or links")
 	}
 	report.Tree, report.TreeSHA256 = candidate.Tree(), candidate.Digest()
+	conflicted, confErr := candidateHasJJConflict(ctx, gitDir, req.Commit, candidate)
+	if confErr != nil {
+		return unavailable(report, "CANDIDATE_UNAVAILABLE", confErr.Error(), "fetch the complete SHA-1 candidate locally and resolve unsupported paths or links")
+	}
+	if conflicted {
+		report.Outcome = "RED"
+		report.Code = "CANDIDATE_CONFLICTED"
+		report.Message = "candidate commit has unresolved Jujutsu conflicts"
+		report.Fix = "resolve the conflicts in Jujutsu (jj resolve or edit the conflicted files), then run jj describe and jj new before checking again"
+		report.Issues = append(report.Issues, Issue{report.Code, report.Message, report.Fix})
+		return report
+	}
 	policies := []kukupolicy.Policy{p}
 	candidatePolicyValid := false
 	var candidatePolicy kukupolicy.Policy
@@ -406,13 +426,17 @@ func Run(ctx context.Context, req Request) (report Report) {
 		}
 	}
 	if p.CheckUser != nil {
-		report.Isolation = p.CheckUser.Describe()
+		report.Isolation = "none (same uid)"
+		fix := "remove check_user from .kuku/policy.json; dedicated check-user execution is not available in this release"
+		if report.PolicySource == "local-profile" {
+			fix = "remove check_user from the selected profile (or remove [check_user] from kuku.toml and re-run kuku init); dedicated check-user execution is not available in this release"
+		}
 		return unavailable(report, "CHECK_USER_UNAVAILABLE",
 			"check_user is not available in this release ("+p.CheckUser.Describe()+"); refusing to run checks as the caller UID",
-			"remove check_user from your profile/kuku.toml and .kuku/policy.json; dedicated check-user execution is not available in this release")
+			fix)
 	}
 	if candidatePolicyValid && candidatePolicy.CheckUser != nil {
-		report.Isolation = candidatePolicy.CheckUser.Describe()
+		report.Isolation = "none (same uid)"
 		return unavailable(report, "CHECK_USER_UNAVAILABLE",
 			"check_user is not available in this release ("+candidatePolicy.CheckUser.Describe()+"); refusing to run checks as the caller UID",
 			"remove check_user from .kuku/policy.json; dedicated check-user execution is not available in this release")
@@ -426,10 +450,14 @@ func Run(ctx context.Context, req Request) (report Report) {
 			return unavailable(report, "WORK_ROOT_FULL", "candidate tree exceeds policy limits.work_bytes", "raise the reviewed input-tree limit or reduce the candidate tree")
 		}
 		if policy.CheckUser != nil {
-			report.Isolation = policy.CheckUser.Describe()
+			report.Isolation = "none (same uid)"
+			fix := "remove check_user from .kuku/policy.json; dedicated check-user execution is not available in this release"
+			if report.PolicySource == "local-profile" {
+				fix = "remove check_user from the selected profile (or remove [check_user] from kuku.toml and re-run kuku init); dedicated check-user execution is not available in this release"
+			}
 			return unavailable(report, "CHECK_USER_UNAVAILABLE",
 				"check_user is not available in this release ("+policy.CheckUser.Describe()+"); refusing to run checks as the caller UID",
-				"remove check_user from your profile/kuku.toml and .kuku/policy.json; dedicated check-user execution is not available in this release")
+				fix)
 		}
 		policyIso, err := resolveCheckIsolation(policy.Isolation, req.Isolation)
 		if err != nil {
@@ -471,7 +499,8 @@ func Run(ctx context.Context, req Request) (report Report) {
 			if check.Message != "" {
 				message += ": " + check.Message
 			}
-			issue := Issue{check.Code, message, checkFix(check.Code)}
+			isLocalProfileCheck := report.PolicySource == "local-profile" && check.PolicySHA256 == p.Digest()
+			issue := Issue{check.Code, message, checkFix(check.Code, isLocalProfileCheck, p.Limits.OutputBytes)}
 			if check.Code != "CHECK_FAILED" && unavailableCheck.Code == "" {
 				unavailableCheck = issue
 			}
@@ -501,7 +530,40 @@ func Run(ctx context.Context, req Request) (report Report) {
 		return unavailable(report, "NO_CHECKS_RAN", "no selected check could run", "resolve the named policy, tool or execution issue")
 	}
 	report.Issues = append(report.Issues, leftovers...)
+	if req.Commit == req.Base {
+		report.Note = "candidate equals base (no committed changes above base); if your changes are still in @, run jj describe -m \"...\" && jj new first"
+	}
 	return report
+}
+
+func candidateHasJJConflict(ctx context.Context, gitDir, commitID string, candidate *bundle.PortableTree) (bool, error) {
+	store, err := gitobject.Open(gitDir)
+	if err != nil {
+		return false, err
+	}
+	defer store.Close()
+	obj, err := store.Read(ctx, commitID)
+	if err != nil {
+		return false, err
+	}
+	if obj.Kind == "commit" {
+		headers := obj.Data
+		if idx := bytes.Index(headers, []byte("\n\n")); idx >= 0 {
+			headers = headers[:idx]
+		}
+		for _, line := range bytes.Split(headers, []byte("\n")) {
+			if bytes.HasPrefix(line, []byte("jj:trees ")) || bytes.HasPrefix(line, []byte("jj:conflict-labels ")) {
+				return true, nil
+			}
+		}
+	}
+	if candidate != nil {
+		if _, rerr := candidate.ReadFile("JJ-CONFLICT-README", 64); rerr == nil &&
+			bytes.Contains(candidate.CanonicalManifest(), []byte(".jjconflict-")) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func isolationRank(mode string) int {
@@ -776,9 +838,10 @@ func sameSelected(a, b kukupolicy.Policy) bool {
 }
 
 type CommittedResolution struct {
-	Governed     bool
-	PolicySHA256 string
-	CheckIDs     map[int]string
+	Governed      bool
+	PolicySHA256  string
+	CheckIDs      map[int]string
+	UnselectedIDs []string
 }
 
 func RefuseCommittedCheckUser(trees ...*bundle.PortableTree) error {
@@ -900,9 +963,10 @@ func ResolveCommittedList(base, candidate *bundle.PortableTree, line, path strin
 			}
 		}
 		resolved = CommittedResolution{
-			Governed:     true,
-			PolicySHA256: p.Digest(),
-			CheckIDs:     matchedIDs,
+			Governed:      true,
+			PolicySHA256:  p.Digest(),
+			CheckIDs:      matchedIDs,
+			UnselectedIDs: p.UnselectedIDs(),
 		}
 	}
 	return resolved, nil
@@ -1025,7 +1089,7 @@ func within(root, p string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
-func checkFix(code string) string {
+func checkFix(code string, localProfile bool, outputCap int64) string {
 	switch code {
 	case "TREE_CHANGED_DURING_CHECK":
 		return "keep tracked check inputs unchanged; write generated files or test mutations to temporary copies"
@@ -1042,8 +1106,14 @@ func checkFix(code string) string {
 	case "CHECK_DIRECTORY_INVALID", "DIRECTORY_INVALID", "DIRECTORY_CHANGED":
 		return "set params.dir to an existing stable directory inside the checked tree"
 	case "OUTPUT_LIMIT":
+		if localProfile {
+			return "the check wrote more than the profile's " + strconv.FormatInt(outputCap, 10) + " byte output cap; make it quieter, for example by sending verbose logs to a file under TMPDIR"
+		}
 		return "reduce check output or raise the reviewed limits.output_bytes and rerun"
 	case "CHECK_TIMEOUT":
+		if localProfile {
+			return "the check ran past its time limit; fix the slow or hanging step"
+		}
 		return "fix the slow check or adjust the reviewed limits.timeout_seconds and rerun"
 	case "CHECK_CANCELLED":
 		return "rerun the same candidate when ready"
@@ -1053,4 +1123,3 @@ func checkFix(code string) string {
 		return "fix the named check or local execution failure and rerun the same candidate"
 	}
 }
-

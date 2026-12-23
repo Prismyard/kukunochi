@@ -157,4 +157,3 @@ func (p Bough) Recheck() error {
 	}
 	return p.lines.ValidateHistoricalMain(p.historicalMain)
 }
-

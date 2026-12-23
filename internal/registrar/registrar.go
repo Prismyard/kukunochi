@@ -1020,4 +1020,3 @@ func clearOwnHold(cards *state.Store, name string, expected []byte) error {
 	}
 	return errors.Join(dir.Sync(), dir.Close())
 }
-

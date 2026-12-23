@@ -67,19 +67,27 @@ func runDiagnostics(ctx context.Context, args []string, out, diag io.Writer) int
 		return usageRefusal(diag, err.Error(), "run kuku "+command+" --help")
 	}
 	if fs.NArg() != 0 {
-		return usageRefusal(diag, command+" takes no positional arguments", "supply --profile FILE@SHA256 explicitly")
+		return usageRefusal(diag, command+" takes no positional arguments", "run kuku "+command+" --help")
 	}
+	profiled := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "profile" {
+			profiled = true
+		}
+	})
 	if root != "" || proxy != "" || closure != "" {
-		profiled := false
-		fs.Visit(func(f *flag.Flag) {
-			if f.Name == "profile" {
-				profiled = true
-			}
-		})
 		if profiled || root == "" || (proxy == "") != (closure == "") {
 			return usageRefusal(diag, "invalid Cargo diagnostic options", "supply --cargo-root alone or with both digests, without --profile")
 		}
 		return diagnoseCargo(ctx, root, proxy, closure, *asJSON, out, diag)
+	}
+	if !profiled {
+
+		discovered, err := publicBoughReference("")
+		if err != nil {
+			return boughFailure(diag, "PROJECT_CONFIG_REFUSED", err, "run from a trusted kuku init project or pass --profile FILE@SHA256")
+		}
+		*reference = discovered
 	}
 	ref, err := state.ParseReference(*reference)
 	if err != nil {
@@ -517,4 +525,3 @@ func diagnoseCargo(ctx context.Context, root, proxy, closure string, asJSON bool
 	}
 	return code
 }
-

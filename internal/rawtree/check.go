@@ -388,4 +388,3 @@ func bytesRepr(value string) string {
 	result.WriteByte(quote)
 	return result.String()
 }
-

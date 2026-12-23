@@ -724,4 +724,3 @@ func sameExecutable(cand, selfInfo, selfEvalInfo os.FileInfo) bool {
 	}
 	return false
 }
-

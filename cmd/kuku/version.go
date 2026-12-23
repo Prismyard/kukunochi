@@ -469,7 +469,13 @@ func isDevelopmentVersionReport(r versionReport) bool {
 	return (r.BuildChannel == "" || r.BuildChannel == "development") && r.PublicSourceCommit == "" && r.SourceCommit == "" && r.BuildInfo.Status == "unavailable" && len(r.Problems) == 0
 }
 
+const unstampedVersion = "0.1.0"
+
 func writeVersionText(out io.Writer, r versionReport) error {
+	if isDevelopmentVersionReport(r) && r.Version == unstampedVersion {
+		_, err := fmt.Fprintln(out, "kuku development build")
+		return err
+	}
 	if _, err := fmt.Fprintf(out, "kuku %s\n", r.Version); err != nil {
 		return err
 	}
@@ -628,4 +634,3 @@ func availableVersionText(value string) string {
 	}
 	return value
 }
-

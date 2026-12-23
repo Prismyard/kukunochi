@@ -454,4 +454,3 @@ func observeRoomsWithEvidence(ctx context.Context, r jj.Reader, repo, pool, card
 	result.Complete = len(result.Holds) == 0
 	return result, err
 }
-

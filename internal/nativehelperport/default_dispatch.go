@@ -38,4 +38,3 @@ func dispatchConfigMember(entries []member) (bool, error) {
 	}
 	return config, nil
 }
-

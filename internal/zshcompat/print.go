@@ -125,4 +125,3 @@ func consumeZshControl(raw []byte) (byte, int, bool) {
 	}
 	return raw[0], 1, true
 }
-

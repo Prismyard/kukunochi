@@ -544,4 +544,3 @@ func (a *routeAdmission) checkWake(ctx context.Context, binding Binding, facts R
 	}
 	return nil
 }
-

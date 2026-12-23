@@ -471,4 +471,3 @@ func validateOptionalHex(s string, minLen, maxLen int, field string) error {
 	}
 	return nil
 }
-

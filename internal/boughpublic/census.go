@@ -98,4 +98,3 @@ func censusScopesDisjoint(rows []Live) bool {
 	}
 	return true
 }
-

@@ -82,6 +82,7 @@ type Lease struct {
 	path               string
 	rootInfo, lockInfo os.FileInfo
 	file               *os.File
+	exclusive          bool
 	once               sync.Once
 	closed             bool
 	closeErr           error
@@ -142,7 +143,7 @@ func acquire(path string, create bool, mode int) (*Lease, error) {
 		_ = root.Close()
 		return nil, err
 	}
-	l := &Lease{root: root, path: path, rootInfo: info, lockInfo: fi, file: f}
+	l := &Lease{root: root, path: path, exclusive: mode == syscall.LOCK_EX, rootInfo: info, lockInfo: fi, file: f}
 	if err := l.Recheck(); err != nil {
 		_ = l.Close()
 		return nil, err
@@ -194,3 +195,12 @@ func (l *Lease) Close() error {
 	return l.closeErr
 }
 
+func (l *Lease) ExclusiveFile(root string) (*os.File, error) {
+	if l == nil || !l.exclusive || l.path != root {
+		return nil, errors.New("exclusive generation lease required for this root")
+	}
+	if err := l.Recheck(); err != nil {
+		return nil, err
+	}
+	return l.file, nil
+}

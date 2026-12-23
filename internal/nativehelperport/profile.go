@@ -205,4 +205,3 @@ func validateProfile(sources []source, profile string) error {
 	}
 	return nil
 }
-

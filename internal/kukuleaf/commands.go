@@ -461,4 +461,3 @@ func checkAttachmentIndex(cards, formation string, names []string) error {
 	}
 	return nil
 }
-

@@ -128,4 +128,3 @@ func (a *ChildAllocation) Recheck() error {
 	a.created = child
 	return nil
 }
-

@@ -370,4 +370,3 @@ func (a *PublicBoughAttachments) SuccessorProof(ctx context.Context, key boughpu
 	}
 	return raw, nil
 }
-

@@ -303,4 +303,3 @@ func canonicalTipID(id string) bool {
 	}
 	return true
 }
-

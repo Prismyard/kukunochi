@@ -451,4 +451,3 @@ func (r SimulationReport) Text() string {
 	}
 	return out.String()
 }
-

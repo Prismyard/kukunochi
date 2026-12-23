@@ -48,6 +48,8 @@ type BoughCheckRun struct {
 	ProfileSHA256, CheckProfileSHA256 string
 	Specs                             []land.LocalCheckSpec
 	Results                           []land.LocalCheckResult
+	OmissionsStatus                   string                      `json:",omitempty"`
+	ChecksOmitted                     []receipt.LocalCheckOmitted `json:",omitempty"`
 }
 
 func RunBoughChecks(ctx context.Context, cfg settings.Configuration, req BoughCheckRequest, streams guardruntime.Streams) (run BoughCheckRun, err error) {
@@ -71,7 +73,7 @@ func RunBoughChecks(ctx context.Context, cfg settings.Configuration, req BoughCh
 		return run, fmt.Errorf("%w: %w", ErrBoughCheckInput, &kukupolicy.Error{
 			Code:    "CHECK_USER_UNAVAILABLE",
 			Message: "check_user is not available in this release",
-			Fix:     "remove [check_user] from kuku.toml and re-run kuku init; dedicated check-user execution is not available in this release",
+			Fix:     "remove check_user from the selected profile (or remove [check_user] from kuku.toml and re-run kuku init); dedicated check-user execution is not available in this release",
 		})
 	}
 	if len(req.Bases) < 1 || len(req.Bases) > MaxBoughCheckBases || len(req.WallSets) < 1 || len(req.WallSets) > MaxBoughCheckWalls {
@@ -151,6 +153,17 @@ func RunBoughChecks(ctx context.Context, cfg settings.Configuration, req BoughCh
 	if err != nil {
 		return run, fmt.Errorf("%w: complete wall selection: %w", ErrBoughCheckInput, err)
 	}
+	wallOmitted, err := qualification.OmittedWallChecks(d.Qualification, req.WallSets, changedPaths, selected)
+	if err != nil {
+		return run, fmt.Errorf("%w: complete wall omissions: %w", ErrBoughCheckInput, err)
+	}
+	run.OmissionsStatus = receipt.PortableOmissionsRecorded
+	if len(wallOmitted) > 0 {
+		run.ChecksOmitted = make([]receipt.LocalCheckOmitted, 0, len(wallOmitted))
+		for _, o := range wallOmitted {
+			run.ChecksOmitted = append(run.ChecksOmitted, receipt.LocalCheckOmitted{ID: o.ID, Class: o.Class, Reason: o.Reason})
+		}
+	}
 	if len(selected) < 1 || len(selected) > MaxBoughChecks {
 		return refuse("the complete selected check list exceeds the retained local-check bound")
 	}
@@ -193,4 +206,3 @@ func boughCheckTree(tree *bundle.PortableTree) (BoughCheckTree, bool) {
 	id := BoughCheckTree{Commit: tree.Commit(), Tree: tree.Tree(), ManifestSHA256: tree.Digest()}
 	return id, state.Hex(id.Commit, 40) && state.Hex(id.Tree, 40) && state.Hex(id.ManifestSHA256, 64) && tree.ByteCount() >= 0 && tree.ByteCount() <= bundle.DefaultPortableMaxBytes && tree.PathCount() <= bundle.MaxPaths
 }
-

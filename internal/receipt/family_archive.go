@@ -190,4 +190,3 @@ func parentDirectory(path string) string {
 	}
 	return "."
 }
-

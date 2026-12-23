@@ -236,4 +236,3 @@ func (a NodeAdapter) CheckNodeTools() error {
 	}
 	return nil
 }
-

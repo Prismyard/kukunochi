@@ -252,4 +252,3 @@ func genesisAllocator(ctx context.Context, c Config, bound string, rows map[stri
 	}
 	return final, finalRows, nil
 }
-

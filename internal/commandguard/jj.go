@@ -853,4 +853,3 @@ func (q Request) rewrites(ctx context.Context, v invocation, root string, result
 	result.Warnings = append(result.Warnings, fmt.Sprintf("command scope sampled at operation %s; concurrent/raw tool use is not serialized", op))
 	return nil
 }
-

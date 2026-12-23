@@ -773,4 +773,3 @@ func writeTree(ctx context.Context, writer *objectWriter, entries []gitobject.En
 	}
 	return writer.put("tree", raw.Bytes())
 }
-

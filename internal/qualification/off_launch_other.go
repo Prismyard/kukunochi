@@ -60,4 +60,3 @@ func isoConfigureUnshare(*exec.Cmd, string) error {
 func isoRunBwrap(context.Context, kukupolicy.CheckIsolationPolicy, AdviceCheck, AdviceLimits) (AdviceResult, error) {
 	return AdviceResult{}, ErrCheckIsolationUnavailable
 }
-

@@ -331,4 +331,3 @@ func predKey(v *plan.Predecessor) string {
 	return v.QualificationSHA256
 }
 func sameValue[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
-

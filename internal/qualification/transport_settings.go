@@ -189,4 +189,3 @@ func (r SupervisorResponse) validateSettingsAdmission(q SupervisorRequest, c Sup
 	}
 	return nil
 }
-

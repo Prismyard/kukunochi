@@ -490,4 +490,3 @@ func requirePairEnvelope(pair Pair, intent, terminal jsonView, policy Validation
 	}
 	return nil
 }
-

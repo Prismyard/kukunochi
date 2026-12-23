@@ -276,7 +276,7 @@ func checkExecutable(tool string, args []string) (string, error) {
 		script := strconv.Quote(executed[0])
 		switch code {
 		case "INTERPRETER_UNPINNED":
-			return "", refuse("pass the resolved absolute interpreter as --check-tool and the committed script's ./repository-relative path as the first --check-arg; it runs from the staged committed tree, never from an absolute working-copy script path", "INTERPRETER_UNPINNED: check script %s selects its interpreter through env, so the interpreter would be whatever PATH finds; every landing refuses that", script)
+			return "", refuse("pass the resolved interpreter as --check-tool and the committed script's ./repository-relative path as the first --check-arg. For an installed launcher, commit scripts/land-check.sh with #!/bin/sh on line one and your command (e.g. exec npm test) on line two. Use --check-tool /bin/sh --check-arg ./scripts/land-check.sh. Kuku pins the shell. You supply the nested tools and dependencies in the clean check environment", "INTERPRETER_UNPINNED: check script %s selects its interpreter through env, so the interpreter would be whatever PATH finds; every landing refuses that", script)
 		case "INTERPRETER_INVALID", "INTERPRETER_UNAVAILABLE":
 			return "", refuse("give the script one stable absolute interpreter path with at most one argument, naming an existing binary that is not itself a script; or pass that interpreter as --check-tool and the committed script's ./repository-relative path as the first --check-arg", "%s: the interpreter line of check script %s is not one a landing can measure and run", code, script)
 		}
@@ -711,21 +711,33 @@ func Run(ctx context.Context, request Request) (result Result, err error) {
 	if err != nil {
 		return result, err
 	}
-	resolve := func(expression string) (string, error) {
+	const inspectMain = "at the colocated root run 'jj --ignore-working-copy bookmark list --all-remotes main' and 'git rev-parse --verify refs/heads/main'. "
+	resolve := func(expression, name string) (string, error) {
 		raw, diagnostics, err := reader.QueryWithDiagnostics(ctx, request.Repository, op, "log", "--no-graph", "-r", expression, "-T", `commit_id ++ "\n"`)
 		value := strings.TrimSuffix(string(raw), "\n")
-		if err != nil || len(diagnostics) != 0 || !state.Hex(value, 40) {
-			return "", errors.New("init requires one existing local main and its equal colocated Git projection")
+		if err != nil || len(diagnostics) != 0 || (len(raw) != 0 && !state.Hex(value, 40)) {
+			return "", refuse(inspectMain+"Resolve any JJ diagnostics or bookmark conflicts before retrying init", "init could not verify a single commit for %s", name)
 		}
 		return value, nil
 	}
-	main, err := resolve(`bookmarks(exact:"main")`)
+	main, err := resolve(`bookmarks(exact:"main")`, "local main")
 	if err != nil {
 		return result, err
 	}
-	git, err := resolve(`remote_bookmarks(exact:"main", exact:"git")`)
-	if err != nil || main != git {
-		return result, errors.New("main and main@git differ; reconcile them before init")
+	if main == "" {
+		return result, refuse(inspectMain+"Only if main is absent in both, choose a finished commit and run 'jj bookmark create main -r <commit-id>'. Confirm both tips agree before retrying init", "init requires an existing local main bookmark")
+	}
+	git, err := resolve(`remote_bookmarks(exact:"main", exact:"git")`, "main@git")
+	if err != nil {
+		return result, err
+	}
+	if git == "" {
+		return result, refuse(inspectMain+"Check the Git branch and JJ projection before retrying init. Preserve the existing local main", "local main exists but main@git is missing")
+	}
+	if main != git {
+		const compareMain = "To see commits unique to either tip, run jj --ignore-working-copy log -r '(main@git..main) | (main..main@git)'. "
+		const advanceMain = "Preserve both tips. Choose a commit that contains both histories. If main is behind it, run 'jj bookmark set main -r <commit-id>' from the clean colocated root. "
+		return result, refuse(inspectMain+compareMain+advanceMain+"Retry kuku init once main, main@git and the Git branch agree", "main and main@git differ (main %s, main@git %s)", main, git)
 	}
 	if err := settings.VerifyRepositoryIdentity(request.Repository, identity); err != nil {
 		return result, err
@@ -849,4 +861,3 @@ func confirmMainAlias(ctx context.Context, binary, repository string, environmen
 	}
 	return nil
 }
-

@@ -124,4 +124,3 @@ func observeCallerTree(ctx context.Context, q scopeQuery, root, operation, works
 	}
 	return target, nil
 }
-

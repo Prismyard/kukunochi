@@ -91,4 +91,3 @@ func (r *RuntimeTransitions) recoverSuccessor(ctx context.Context, b PhaseBindin
 	}
 	return PhaseOutcome{Binding: b, Proven: true, Native: proof}, nil
 }
-

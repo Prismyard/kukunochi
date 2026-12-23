@@ -69,4 +69,3 @@ func (r *Recorder) Report() Report {
 	sort.Slice(report.Samples, func(i, j int) bool { return report.Samples[i].Label < report.Samples[j].Label })
 	return report
 }
-

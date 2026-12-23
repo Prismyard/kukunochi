@@ -32,4 +32,3 @@ func TextLength(ctx context.Context, cwd, value string, environment []string) (i
 	}
 	return length, nil
 }
-

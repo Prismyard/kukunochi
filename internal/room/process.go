@@ -153,4 +153,3 @@ func (p ProcessProfile) Observe(ctx context.Context, target string) (ProcessObse
 func (p ProcessProfile) ObserveForClose(ctx context.Context, target string) (ProcessObservation, error) {
 	return p.Observe(ctx, target)
 }
-

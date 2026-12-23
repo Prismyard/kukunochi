@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 
 	"github.com/prismyard/kukunochi/internal/kukubranch"
 	"github.com/prismyard/kukunochi/internal/kukuleaf"
@@ -38,6 +39,10 @@ const Usage = `Usage:
   kuku leaf open NAME [--profile FILE@SHA256] --purpose TEXT [--revision COMMIT | --attach-bough NAME] [--json]
   kuku leaf inspect NAME [--profile FILE@SHA256] [--json]
   kuku leaf close NAME [--profile FILE@SHA256] [--ack-boot BOOT_ID --ack-uninspectable PID@START_TICKS ...] [--json]
+
+For workset and branch, --json and --json=branch keep the original schema.
+Use --json=workset for the new schema with both code names in one result.
+Write a value starting with a dash as --option=VALUE, for example --actor=-test.
 `
 
 type Hooks struct {
@@ -45,6 +50,7 @@ type Hooks struct {
 	Promote         kukubranch.Promote
 	LandedRecovery  roommaintenance.LandedRecovery
 	DiscoverProfile func() (string, error)
+	ResolveNames    kukubranch.RevisionResolver
 }
 
 func Run(ctx context.Context, args []string, streams guardruntime.Streams, hooks Hooks) int {
@@ -52,6 +58,7 @@ func Run(ctx context.Context, args []string, streams guardruntime.Streams, hooks
 }
 
 func RunLocked(ctx context.Context, reference string, args []string, streams guardruntime.Streams, hooks Hooks) int {
+	hooks.ResolveNames = nil
 	return run(ctx, args, &reference, streams, hooks)
 }
 
@@ -61,6 +68,24 @@ func (v *checks) String() string { return "" }
 func (v *checks) Set(value string) error {
 	*v = append(*v, value)
 	return nil
+}
+
+type worksetJSON struct {
+	flag.Value
+	workset bool
+}
+
+func (*worksetJSON) IsBoolFlag() bool { return true }
+func (j *worksetJSON) Set(v string) error {
+	switch v {
+	case "branch":
+		j.workset = false
+	case "workset":
+		j.workset = true
+	default:
+		return j.Value.Set(v)
+	}
+	return j.Value.Set("true")
 }
 
 type onceFlag struct {
@@ -79,6 +104,24 @@ func (v *onceFlag) Set(value string) error {
 func (v *onceFlag) IsBoolFlag() bool {
 	boolean, ok := v.Value.(interface{ IsBoolFlag() bool })
 	return ok && boolean.IsBoolFlag()
+}
+
+func missingWorksetValue(fs *flag.FlagSet, args []string) string {
+	parsed := args[:len(args)-fs.NArg()]
+	for i := 0; i+1 < len(parsed); i++ {
+		option := fs.Lookup(strings.TrimLeft(parsed[i], "-"))
+		if option == nil {
+			continue
+		}
+		if b, ok := option.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
+			continue
+		}
+		i++
+		if value := parsed[i]; len(value) > 1 && value[0] == '-' {
+			return "--" + option.Name
+		}
+	}
+	return ""
 }
 
 func run(ctx context.Context, args []string, locked *string, streams guardruntime.Streams, hooks Hooks) int {
@@ -123,6 +166,12 @@ func run(ctx context.Context, args []string, locked *string, streams guardruntim
 	}
 	reference := fs.String("profile", initialReference, "immutable settings reference")
 	asJSON := fs.Bool("json", false, "JSON result")
+	report := worksetJSON{}
+	if kind == "branch" {
+		option := fs.Lookup("json")
+		report.Value = option.Value
+		option.Value = &report
+	}
 	var attach, purpose, destination, bough, member, withCommit, revision, candidate, expected, actor, ackBoot, record string
 	var index int
 	var compose, preview, force bool
@@ -144,7 +193,7 @@ func run(ctx context.Context, args []string, locked *string, streams guardruntim
 		fs.StringVar(&withCommit, "with", "", "exact replacement commit ID")
 	case "branch/compose":
 		fs.StringVar(&expected, "expected", "", "exact protected line tip")
-		fs.BoolVar(&preview, "preview", false, "compose and check survival without persisting state or keeping commits")
+		fs.BoolVar(&preview, "preview", false, "show survival without saving a composition. The jj operation log records the preview")
 	case "branch/close":
 		fs.BoolVar(&force, "force", false, "allow closing an unpromoted workset with collected members")
 	case "leaf/close":
@@ -179,15 +228,36 @@ func run(ctx context.Context, args []string, locked *string, streams guardruntim
 		}
 		return usageRefusal(streams.Stderr, err.Error(), "run kuku --help and put options before collected commit IDs")
 	}
+	if kind == "branch" {
+		if option := missingWorksetValue(fs, flagArgs); option != "" {
+			return usageRefusal(streams.Stderr, option+" needs a value", "supply a value before the next option or use "+option+"=VALUE for a literal starting with '-'")
+		}
+	}
 	if kind+"/"+action != "branch/collect" && fs.NArg() != 0 {
 		return usageRefusal(streams.Stderr, "unexpected positional arguments", "run kuku --help")
 	}
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
-	if kind+"/"+action == "branch/create" && destination != "" && bough != "" && destination != "bough/"+bough {
-		return usageRefusal(streams.Stderr, "--destination and --bough conflict", "supply either --destination trunk|bough/NAME or --bough NAME")
-	}
-	if kind+"/"+action == "branch/drop" {
+
+	switch kind + "/" + action {
+	case "branch/create":
+		if visited["destination"] && strings.TrimSpace(destination) == "" {
+			return usageRefusal(streams.Stderr, "--destination cannot be empty", "supply --destination trunk or --destination bough/NAME")
+		}
+		if visited["bough"] && strings.TrimSpace(bough) == "" {
+			return usageRefusal(streams.Stderr, "--bough cannot be empty", "supply --bough NAME or omit it to use --destination")
+		}
+		if destination != "" && bough != "" && destination != "bough/"+bough {
+			return usageRefusal(streams.Stderr, "--destination and --bough conflict", "supply either --destination trunk|bough/NAME or --bough NAME")
+		}
+		if purpose == "" {
+			return usageRefusal(streams.Stderr, "create requires --purpose", "describe the workset with --purpose TEXT")
+		}
+	case "branch/collect":
+		if fs.NArg() == 0 {
+			return usageRefusal(streams.Stderr, "collect requires at least one commit", "put options before the first commit")
+		}
+	case "branch/drop":
 		selectors := 0
 		if visited["member"] {
 			selectors++
@@ -198,15 +268,27 @@ func run(ctx context.Context, args []string, locked *string, streams guardruntim
 		if visited["index"] {
 			selectors++
 		}
-		if selectors != 1 || (visited["index"] && index <= 0) {
+		if selectors != 1 || (visited["index"] && index <= 0) || (visited["member"] && member == "") || (visited["commit"] && candidate == "") {
 			return usageRefusal(streams.Stderr, "drop requires exactly one of --member, --commit, or positive --index", "run kuku --help")
 		}
-	}
-	if kind+"/"+action == "branch/replace" && (member == "" || withCommit == "") {
-		return usageRefusal(streams.Stderr, "replace requires both --member and --with", "run kuku --help")
-	}
-	if kind+"/"+action == "branch/promote" && compose && candidate != "" {
-		return usageRefusal(streams.Stderr, "--compose and --commit cannot both be set", "supply --compose to combine collected commits or --commit to promote an existing candidate")
+	case "branch/replace":
+		if member == "" || withCommit == "" {
+			return usageRefusal(streams.Stderr, "replace requires both --member and --with", "run kuku --help")
+		}
+	case "branch/compose", "branch/promote":
+		if compose && candidate != "" {
+			return usageRefusal(streams.Stderr, "--compose and --commit cannot both be set", "supply --compose to combine collected commits or --commit to promote an existing candidate")
+		}
+		if visited["commit"] && candidate == "" {
+			return usageRefusal(streams.Stderr, "--commit cannot be empty", "supply a candidate or omit --commit to reuse a saved composition")
+		}
+		if expected == "" {
+			return usageRefusal(streams.Stderr, action+" requires --expected", "supply the destination tip with --expected TIP")
+		}
+	case "branch/reconcile":
+		if record == "" {
+			return usageRefusal(streams.Stderr, "reconcile requires --record", "inspect the unresolved promotion and supply its record_sha256 with --record SHA256")
+		}
 	}
 	if locked != nil && *reference != *locked {
 		return usageRefusal(streams.Stderr, "--profile cannot override the installed handoff profile", "omit --profile or supply the exact installed profile reference")
@@ -225,25 +307,29 @@ func run(ctx context.Context, args []string, locked *string, streams guardruntim
 		}
 	}
 	if kind == "branch" {
-		return kukubranch.Run(ctx, *reference, kukubranch.Request{
-			Action:       action,
-			Name:         name,
-			Purpose:      purpose,
-			Destination:  destination,
-			Bough:        bough,
-			Member:       member,
-			With:         withCommit,
-			Index:        index,
-			Candidate:    candidate,
-			Expected:     expected,
-			Actor:        actor,
-			RecordSHA256: record,
-			Commits:      fs.Args(),
-			Checks:       extraChecks,
-			Compose:      compose,
-			Preview:      preview,
-			Force:        force,
-		}, *asJSON, streams, hooks.Admit, hooks.Promote)
+		if !*asJSON {
+			report.workset = displayKind == "workset"
+		}
+		return kukubranch.RunWithResolver(ctx, *reference, kukubranch.Request{
+			WorksetOutput: report.workset,
+			Action:        action,
+			Name:          name,
+			Purpose:       purpose,
+			Destination:   destination,
+			Bough:         bough,
+			Member:        member,
+			With:          withCommit,
+			Index:         index,
+			Candidate:     candidate,
+			Expected:      expected,
+			Actor:         actor,
+			RecordSHA256:  record,
+			Commits:       fs.Args(),
+			Checks:        extraChecks,
+			Compose:       compose,
+			Preview:       preview,
+			Force:         force,
+		}, *asJSON, streams, hooks.Admit, hooks.Promote, hooks.ResolveNames)
 	}
 	return kukuleaf.Run(ctx, *reference, kukuleaf.Request{AttachBough: attach, Action: action, Name: name, Revision: revision, Purpose: purpose, AckBoot: ackBoot, Acknowledge: acknowledgments}, *asJSON, streams, hooks.Admit, hooks.LandedRecovery)
 }
@@ -259,4 +345,3 @@ func reportWriteFailure(stderr io.Writer, err error) int {
 	fmt.Fprintln(stderr, "kuku: REPORT_WRITE_FAILED:", strconv.QuoteToGraphic(err.Error()), "\nfix: provide a writable output destination")
 	return 4
 }
-

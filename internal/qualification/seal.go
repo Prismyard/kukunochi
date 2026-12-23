@@ -137,4 +137,3 @@ func operationID(id string) bool {
 	}
 	return true
 }
-

@@ -209,4 +209,3 @@ func (r Release) Admit(name, target, cardSHA string, c Card) (ReleaseEntry, erro
 	}
 	return ReleaseEntry{}, errors.New("missing release")
 }
-

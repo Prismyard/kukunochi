@@ -72,7 +72,11 @@ func WriteText(w io.Writer, r Report) error {
 			return err
 		}
 	}
+	if r.Note != "" {
+		if _, err := fmt.Fprintf(w, "note: %s\n", r.Note); err != nil {
+			return err
+		}
+	}
 	_, err := fmt.Fprintln(w, "No line was moved. This report is not a qualification receipt.")
 	return err
 }
-

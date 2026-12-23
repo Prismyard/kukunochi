@@ -309,4 +309,3 @@ func boundedNames(root *os.Root, limit int) ([]string, error) {
 func validLanding(s string) bool {
 	return strings.HasPrefix(s, "trunk-generation-") && len(s) <= 255 && filepath.Base(s) == s && !strings.ContainsAny(s, "/\\\x00\r\n\t ")
 }
-

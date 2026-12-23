@@ -68,7 +68,7 @@ type Observer struct {
 	PhysicalBase string
 }
 
-const OrdinaryTrainRemedy = "restricted paths land only through the configured train route"
+const OrdinaryTrainRemedy = "this release has no train to land these paths: leave them out of the candidate, or remove direct_route ordinary-train-only from their path class in the profile's qualification section"
 
 func (o Observer) directRouteRemedy() string {
 	if o.DirectRouteRemedy != "" {
@@ -883,4 +883,3 @@ func equalStrings(left, right []string) bool {
 	}
 	return true
 }
-

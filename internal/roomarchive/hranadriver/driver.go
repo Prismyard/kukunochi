@@ -511,4 +511,3 @@ func (r *hranaRows) Next(dest []driver.Value) error {
 	r.idx++
 	return nil
 }
-

@@ -112,4 +112,3 @@ func ClosedSchema(id string, value any) ([]byte, error) {
 	}
 	return Encode(schema)
 }
-

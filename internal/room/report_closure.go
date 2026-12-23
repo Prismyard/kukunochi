@@ -153,4 +153,3 @@ func readReportClosureJoins(path string) ([]ClosureJoin, bool, error) {
 	}
 	return joins, true, nil
 }
-

@@ -51,4 +51,3 @@ type Requirement struct {
 	EvidenceSHA256  string `json:"evidence_sha256,omitempty"`
 	OutputTruncated bool   `json:"output_truncated,omitempty"`
 }
-

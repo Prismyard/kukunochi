@@ -31,4 +31,3 @@ func linkAt(fd int, name string) (string, error) {
 }
 
 const systemJJDir = "/private/etc/jj"
-

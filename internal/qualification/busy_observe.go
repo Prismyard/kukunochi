@@ -255,4 +255,3 @@ func busyRoot(path string) (*os.Root, os.FileInfo, error) {
 	}
 	return root, info, nil
 }
-

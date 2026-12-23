@@ -810,4 +810,3 @@ func ReadRetainedOperation(ctx context.Context, roots Roots, snapshot Snapshot, 
 	}
 	return result, substantive, nil
 }
-

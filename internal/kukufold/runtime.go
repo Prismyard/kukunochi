@@ -325,7 +325,7 @@ func (r *RuntimeTransitions) preparePrimary(ctx context.Context, b PhaseBinding,
 	if err := kukulocal.ValidatePublicBoughChecks(ctx, r.configuration, request, *checks); err != nil {
 		return Preparation{}, err
 	}
-	input := land.FoldPreparation{Roots: r.roots, Duties: r.duties, Record: ref, Generation: b.Intent.Bough, Repository: d.Roots.Repository, ObjectSource: composition.GitDirectory(), Main: b.Intent.ExpectedMain, Bough: b.Intent.ExpectedBough, Candidate: composition.Portable(), CheckedCommit: checks.Candidate.Commit, CheckedTree: checks.Candidate.Tree, CheckedManifestSHA256: checks.Candidate.ManifestSHA256, ProfileSHA256: r.configuration.Digest(), CheckPolicySHA256: checks.CheckProfileSHA256, Specs: checks.Specs, Results: checks.Results}
+	input := land.FoldPreparation{Roots: r.roots, Duties: r.duties, Record: ref, Generation: b.Intent.Bough, Repository: d.Roots.Repository, ObjectSource: composition.GitDirectory(), Main: b.Intent.ExpectedMain, Bough: b.Intent.ExpectedBough, Candidate: composition.Portable(), CheckedCommit: checks.Candidate.Commit, CheckedTree: checks.Candidate.Tree, CheckedManifestSHA256: checks.Candidate.ManifestSHA256, ProfileSHA256: r.configuration.Digest(), CheckPolicySHA256: checks.CheckProfileSHA256, Specs: checks.Specs, Results: checks.Results, OmissionsStatus: checks.OmissionsStatus, ChecksOmitted: checks.ChecksOmitted}
 	if current.Live.Event.Phase == "hold" {
 		input.HeldOrigin = &current.Origin
 	}
@@ -470,7 +470,31 @@ func (r *RuntimeTransitions) recoverPrimary(ctx context.Context, b PhaseBinding,
 	if err != nil || proof.State != receipt.NonProjectingApplied || proof.TerminalState != receipt.NonProjectingApplied {
 		return PhaseOutcome{}, errors.Join(errors.New("original native receipt and full effect chronology are not APPLIED"), err)
 	}
-	return PhaseOutcome{Binding: b, Proven: true, Native: append([]byte(nil), native...)}, nil
+	var terminalRef string
+	if proof.Terminal.Path != "" && state.Hex(proof.Terminal.SHA256, 64) {
+		terminalRef = referenceText(proof.Terminal)
+	}
+	return PhaseOutcome{Binding: b, Proven: true, Native: append([]byte(nil), native...), Receipt: terminalRef}, nil
+}
+
+func (r *RuntimeTransitions) PrimaryReceipt(ctx context.Context, _ boughpublic.Live, ref state.Reference) string {
+	if r == nil || r.store == nil || !state.Hex(ref.SHA256, 64) {
+		return ""
+	}
+	id := receipt.NativeTransactionID(ref.SHA256, "primary")
+	if id == "" {
+		return ""
+	}
+	release, err := r.store.Acquire(ctx)
+	if err != nil {
+		return ""
+	}
+	raw, readErr := r.store.ReadRecord(id + ".terminal.json")
+	closeErr := release()
+	if readErr != nil || closeErr != nil || len(raw) == 0 {
+		return ""
+	}
+	return referenceText(state.Reference{Path: filepath.Join(r.store.Root(), id+".terminal.json"), SHA256: state.Digest(raw)})
 }
 
 func (r *RuntimeTransitions) VerifyRetainedFold(ctx context.Context, current RetainedFold) error {
@@ -653,4 +677,3 @@ var _ Locks = (*RuntimeLocks)(nil)
 var _ Admission = (*RuntimeAdmission)(nil)
 var _ Transitions = (*RuntimeTransitions)(nil)
 var _ RetainedFoldVerifier = (*RuntimeTransitions)(nil)
-

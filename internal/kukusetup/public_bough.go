@@ -616,4 +616,3 @@ func SwitchCensus(local boughpublic.LocalCensusFacts) *switchgate.LocalCensusFac
 	}
 	return mapped
 }
-

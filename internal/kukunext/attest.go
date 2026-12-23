@@ -291,7 +291,7 @@ func attestPath(s string) bool {
 
 func attestAssetSource(dest string) string {
 	switch dest {
-	case "LICENSE", "NOTICE", "CONTRIBUTING.md", "CREDITS.md", "README.md",
+	case "LICENSE", "NOTICE", "CONTRIBUTING.md", "CREDITS.md", "NEXT.md", "README.md",
 		"RELEASE_NOTES.md", "SECURITY.md", "STONES.md", "TRUST_ROOT.md",
 		"examples/policy.json", "examples/settings.md":
 		return "release/" + dest
@@ -520,4 +520,3 @@ func attestValue(d *json.Decoder, depth int) bool {
 		return ok && len(s) <= 4096 && !strings.ContainsRune(s, utf8.RuneError)
 	}
 }
-

@@ -68,4 +68,3 @@ func (g *NetworkGuard) recheck(ctx context.Context, project string) error {
 	}
 	return ctx.Err()
 }
-

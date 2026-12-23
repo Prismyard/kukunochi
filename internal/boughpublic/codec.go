@@ -451,4 +451,3 @@ func validateIntent(i Intent) error {
 	}
 	return fmt.Errorf("invalid %q intent endpoints", i.Kind)
 }
-

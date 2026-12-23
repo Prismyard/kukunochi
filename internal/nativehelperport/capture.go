@@ -477,4 +477,3 @@ func (c ConfigSource) SameStore(workspace, other, profile string) ([]byte, error
 	p, _ := profileID(profile)
 	return emit(object{"schema": resultSchema, "operation": "same-store", "status": "GREEN", "profile": p, "claim": claim, "store_identity": a, "workspaces": object{"workspace": captureResult("capture", primary), "other_workspace": captureResult("capture", secondary)}})
 }
-

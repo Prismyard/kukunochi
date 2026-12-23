@@ -471,4 +471,3 @@ func sameStable(a, b *Observation, full bool) bool {
 	}
 	return true
 }
-

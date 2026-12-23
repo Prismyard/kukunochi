@@ -21,4 +21,3 @@ func openRunningVersionSelf() (*versionSelf, error) {
 	path, _ := os.Readlink("/proc/self/exe")
 	return &versionSelf{file: f, info: info, sha256: digest, path: path}, nil
 }
-

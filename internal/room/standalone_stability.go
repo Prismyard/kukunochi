@@ -159,4 +159,3 @@ func (b *Standalone) repositoryStateSHA() (string, error) {
 	}
 	return leafStateSHA(leaves)
 }
-

@@ -100,4 +100,3 @@ func readResult[T any](ctx context.Context, index int, read func(context.Context
 	got.value, got.err = read(ctx, index)
 	returned = true
 }
-

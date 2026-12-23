@@ -9,4 +9,3 @@ func DefaultSystemLookup() SystemLookup {
 func currentProcessCreds() (ProcessCreds, error) {
 	return ProcessCreds{}, ErrUnsupportedPlatform
 }
-

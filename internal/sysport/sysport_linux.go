@@ -63,4 +63,3 @@ const OpenPathOnly = 0x200000
 func PhysicalSystemPath(path string) string { return path }
 
 func OnSealedSystemVolume(f *os.File) bool { return false }
-

@@ -233,4 +233,3 @@ func Inspect(root string) (Inspection, error) {
 	out.ControlState = "CLEAR"
 	return out, nil
 }
-

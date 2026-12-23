@@ -84,4 +84,3 @@ func VerifyLocalToolchain(configuration Configuration) error {
 	}
 	return nil
 }
-

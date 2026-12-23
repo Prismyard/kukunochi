@@ -196,4 +196,3 @@ type PruneProof struct {
 	VerifiedAtUTC    string `json:"verified_at_utc"`
 	PrunedAtUTC      string `json:"pruned_at_utc"`
 }
-

@@ -318,4 +318,3 @@ func readPrivateConfig(path string) (raw []byte, resultErr error) {
 	}
 	return raw, nil
 }
-

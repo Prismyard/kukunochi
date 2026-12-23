@@ -58,4 +58,3 @@ func matchingRow(in Inputs, lock *Lock) (*Project, string) {
 	}
 	return nil, ""
 }
-

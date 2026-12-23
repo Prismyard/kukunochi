@@ -206,4 +206,3 @@ func SourceChangeDiagnostic(raw []byte) []byte {
 	}
 	return found
 }
-

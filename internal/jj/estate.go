@@ -297,4 +297,3 @@ func (m Mutator) ClearSparse(ctx context.Context, root string) (MutationResult, 
 	}
 	return output, nil
 }
-

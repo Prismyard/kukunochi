@@ -223,4 +223,3 @@ func sameWindow(x, y *QueueWindow) bool {
 	}
 	return x.Mode == y.Mode && x.Available == y.Available && x.Selected == y.Selected && x.First == y.First && x.Last == y.Last && slices.Equal(x.OutsideHolds, y.OutsideHolds)
 }
-

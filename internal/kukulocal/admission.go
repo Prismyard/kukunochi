@@ -471,4 +471,3 @@ func (s *nativeAdmission) close() error {
 	s.defaultCapture, s.callerCapture = nil, nil
 	return nil
 }
-

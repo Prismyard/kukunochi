@@ -207,4 +207,3 @@ func admitSelection(selection CheckSelection, profile Profile, train bool) error
 	}
 	return nil
 }
-

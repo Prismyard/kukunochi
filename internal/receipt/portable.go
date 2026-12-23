@@ -1469,6 +1469,8 @@ type localExportIntent struct {
 			Schema string `json:"schema"`
 		} `json:"reuse"`
 	} `json:"checks"`
+	OmissionsStatus string              `json:"omissions_status"`
+	ChecksOmitted   []LocalCheckOmitted `json:"checks_omitted"`
 }
 
 type localExportCheckReport struct {
@@ -1611,9 +1613,10 @@ type localExportBoughAnchor struct {
 }
 
 type localExportBoughIndex struct {
-	Schema   string `json:"schema"`
-	Sequence uint64 `json:"sequence"`
-	Live     []struct {
+	Schema        string `json:"schema"`
+	Sequence      uint64 `json:"sequence"`
+	PreviousIndex string `json:"previous_index"`
+	Live          []struct {
 		Formation localExportBoughSpan `json:"formation"`
 		Intent    localExportBoughSpan `json:"intent"`
 		Event     localExportBoughSpan `json:"event"`
@@ -1674,6 +1677,25 @@ type localExportBoughNativeLand struct {
 	Candidate           string                     `json:"candidate"`
 }
 
+type localExportBoughCheckResult struct {
+	Spec struct {
+		ID          string   `json:"id"`
+		CommittedID string   `json:"committed_id"`
+		Argv        []string `json:"argv"`
+		SHA256      string   `json:"sha256"`
+	} `json:"spec"`
+	ExecutedArgv      []string `json:"executed_argv"`
+	Dir               string   `json:"dir"`
+	InterpreterPath   string   `json:"interpreter_path"`
+	InterpreterSHA256 string   `json:"interpreter_sha256"`
+	OutputSHA256      string   `json:"output_sha256"`
+	Code              string   `json:"code"`
+	RC                int      `json:"rc"`
+	Reuse             *struct {
+		Schema string `json:"schema"`
+	} `json:"reuse"`
+}
+
 type localExportBoughCheckRun struct {
 	Candidate struct {
 		Commit         string `json:"Commit"`
@@ -1687,24 +1709,9 @@ type localExportBoughCheckRun struct {
 		Argv   []string `json:"argv"`
 		SHA256 string   `json:"sha256"`
 	} `json:"Specs"`
-	Results []struct {
-		Spec struct {
-			ID          string   `json:"id"`
-			CommittedID string   `json:"committed_id"`
-			Argv        []string `json:"argv"`
-			SHA256      string   `json:"sha256"`
-		} `json:"spec"`
-		ExecutedArgv      []string `json:"executed_argv"`
-		Dir               string   `json:"dir"`
-		InterpreterPath   string   `json:"interpreter_path"`
-		InterpreterSHA256 string   `json:"interpreter_sha256"`
-		OutputSHA256      string   `json:"output_sha256"`
-		Code              string   `json:"code"`
-		RC                int      `json:"rc"`
-		Reuse             *struct {
-			Schema string `json:"schema"`
-		} `json:"reuse"`
-	} `json:"Results"`
+	Results         []localExportBoughCheckResult `json:"Results"`
+	OmissionsStatus string                        `json:"OmissionsStatus"`
+	ChecksOmitted   []LocalCheckOmitted           `json:"ChecksOmitted"`
 }
 
 type schemaProbe struct {
@@ -1948,11 +1955,11 @@ func ExportPortableReceiptFromLocal(terminalPath string, opts ExportOptions) ([]
 				})
 			}
 		}
-	case NonProjectingTerminalSchema:
-		if opts.PolicySHA256 != "" {
-			return nil, PortableReceipt{}, newPortableError(ErrPortableSchema, "FOLD_POLICY_UNRECORDED_SUPPLEMENT_REFUSED", "fold receipts do not record policy_sha256; refusing unrecorded policy override")
+		if err := applyRecordedSourceOmissions(intent.OmissionsStatus, intent.ChecksOmitted, input.ChecksRun, &input); err != nil {
+			return nil, PortableReceipt{}, err
 		}
-		if err := loadGenerationFoldSource(terminalPath, termRaw, &input); err != nil {
+	case NonProjectingTerminalSchema:
+		if err := loadGenerationFoldSource(terminalPath, termRaw, opts, &input); err != nil {
 			return nil, PortableReceipt{}, err
 		}
 	case boughIntentSchema:
@@ -2127,7 +2134,11 @@ func ExportPortableReceiptFromLocal(terminalPath string, opts ExportOptions) ([]
 				}
 			}
 			input.Members = append(input.Members, sup.Members...)
-			input.ChecksOmitted = append(input.ChecksOmitted, sup.ChecksOmitted...)
+			mergedOmitted, err := mergeChecksOmitted(input.ChecksOmitted, sup.ChecksOmitted)
+			if err != nil {
+				return nil, PortableReceipt{}, err
+			}
+			input.ChecksOmitted = mergedOmitted
 			input.ToolPins = append(input.ToolPins, sup.ToolPins...)
 		default:
 			return nil, PortableReceipt{}, newPortableError(ErrPortableUnsupportedSource, "QUALIFICATION_SCHEMA_UNSUPPORTED", "unsupported qualification schema %q", qprobe.Schema)
@@ -2177,7 +2188,7 @@ func mergeChecksRun(base, extra []PortableCheckRun) ([]PortableCheckRun, error) 
 	return out, nil
 }
 
-func loadGenerationFoldSource(terminalPath string, termRaw []byte, input *PortableReceiptInput) error {
+func loadGenerationFoldSource(terminalPath string, termRaw []byte, opts ExportOptions, input *PortableReceiptInput) error {
 	var term localExportGenerationTerminal
 	if err := json.Unmarshal(termRaw, &term); err != nil {
 		return newPortableError(ErrPortableInvalidJSON, "TERMINAL_JSON_INVALID", "decode generation terminal receipt: %v", err)
@@ -2248,8 +2259,6 @@ func loadGenerationFoldSource(terminalPath string, termRaw []byte, input *Portab
 	}
 
 	input.Operation = "bough_fold"
-	input.PolicySHA256 = ""
-	input.PolicyStatus = PortablePolicyNotRecorded
 	input.Terminal.State = term.State
 	input.Terminal.TimestampUTC = term.CreatedAtUTC
 
@@ -2321,6 +2330,65 @@ func loadGenerationFoldSource(terminalPath string, termRaw []byte, input *Portab
 		}
 	}
 
+	var foldQual *localExportBoughCheckRun
+	var foldProfileSHA string
+	if portableHex(nativeReq.PublicIntentSHA256, 64) {
+		q, profSHA, found, qerr := loadAnchoredFoldQualification(terminalPath, opts.StateDir, nativeReq.PublicIntentSHA256, term.Candidate, nativeReq.Tree, input)
+		if qerr != nil {
+			return qerr
+		}
+		if found {
+			foldQual = &q
+			foldProfileSHA = profSHA
+		}
+	}
+
+	if foldQual != nil {
+		input.PolicyStatus = PortablePolicyRecorded
+		if err := assignConsistent(&input.PolicySHA256, foldProfileSHA, "policy_sha256"); err != nil {
+			return err
+		}
+		if err := assignConsistent(&input.PolicySource, PortablePolicySourceLocalProfile, "policy_source"); err != nil {
+			return err
+		}
+		if err := appendBoughCheckRun(*foldQual, input); err != nil {
+			return err
+		}
+		for i, v := range term.Verification {
+			tok := commandFirstToken(v.Command)
+			if !strings.HasPrefix(tok, "builtin:") {
+				continue
+			}
+			toolName := portableVerificationToolName(v.Command)
+			if toolName == "" {
+				toolName = "check"
+			}
+			outcome := "RED"
+			if v.Exit == 0 {
+				outcome = "GREEN"
+			}
+			outSHA := ""
+			if portableHex(v.OutputSHA256, 64) {
+				outSHA = v.OutputSHA256
+			}
+			input.ChecksRun = append(input.ChecksRun, PortableCheckRun{
+				ID:           fmt.Sprintf("verification-%d", i+1),
+				ToolName:     toolName,
+				PolicySHA256: input.PolicySHA256,
+				OutputSHA256: outSHA,
+				ExitCode:     v.Exit,
+				Outcome:      outcome,
+			})
+		}
+		return nil
+	}
+
+	if opts.PolicySHA256 != "" {
+		return newPortableError(ErrPortableSchema, "FOLD_POLICY_UNRECORDED_SUPPLEMENT_REFUSED", "fold receipts do not record policy_sha256; refusing unrecorded policy override")
+	}
+	input.PolicySHA256 = ""
+	input.PolicyStatus = PortablePolicyNotRecorded
+
 	for i, v := range term.Verification {
 		toolName := portableVerificationToolName(v.Command)
 		if toolName == "" {
@@ -2343,6 +2411,216 @@ func loadGenerationFoldSource(terminalPath string, termRaw []byte, input *Portab
 		})
 	}
 	return nil
+}
+
+func loadAnchoredFoldQualification(terminalPath, stateDirOverride, publicIntentSHA, candidate, tree string, input *PortableReceiptInput) (localExportBoughCheckRun, string, bool, error) {
+	absTerm, err := filepath.Abs(terminalPath)
+	if err != nil {
+		return localExportBoughCheckRun{}, "", false, nil
+	}
+	receiptsDir := filepath.Dir(absTerm)
+	baseDir := filepath.Dir(receiptsDir)
+	boughsDir := filepath.Join(baseDir, "boughs")
+	packDir := filepath.Join(boughsDir, "public-v1")
+	stateDir := stateDirOverride
+	if stateDir == "" {
+		stateDir = filepath.Join(baseDir, "state")
+	}
+	anchorPath := filepath.Join(stateDir, "public-bough-anchor.v1.json")
+	historyPath := filepath.Join(packDir, "history")
+	reqPath := filepath.Join(packDir, "requests", publicIntentSHA+".json")
+
+	for _, p := range []string{anchorPath, historyPath, reqPath} {
+		info, lerr := os.Lstat(p)
+		if lerr != nil {
+			if errors.Is(lerr, os.ErrNotExist) {
+				return localExportBoughCheckRun{}, "", false, nil
+			}
+			return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableUnsupportedSource, "BOUGH_FOLD_STORE_UNREADABLE", "inspect sibling bough store: %v", lerr)
+		}
+		if !info.Mode().IsRegular() {
+			return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableUnsupportedSource, "BOUGH_FOLD_STORE_INVALID", "sibling bough store entry is not a regular file")
+		}
+	}
+
+	input.LocalPaths = append(input.LocalPaths, baseDir, boughsDir, packDir, stateDir)
+
+	reqRaw, err := readBoundedRegularFile(reqPath, 16<<10)
+	if err != nil {
+		return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableUnsupportedSource, "BOUGH_INTENT_READ_FAILED", "read sibling fold bough intent: %v", err)
+	}
+	if !hmac.Equal([]byte(sha256Hex(reqRaw)), []byte(publicIntentSHA)) {
+		return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableDigestMismatch, "BOUGH_INTENT_MISMATCH", "sibling fold bough intent digest does not match public_intent_sha256")
+	}
+	var boughIntent localExportBoughIntent
+	if err := json.Unmarshal(reqRaw, &boughIntent); err != nil {
+		return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableInvalidJSON, "BOUGH_INTENT_JSON_INVALID", "decode sibling fold bough intent: %v", err)
+	}
+	if boughIntent.Schema != boughIntentSchema || boughIntent.Kind != "fold" ||
+		boughIntent.Candidate != candidate || (tree != "" && boughIntent.CheckedTree != tree) ||
+		!portableHex(boughIntent.ProfileSHA256, 64) {
+		return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableSchema, "BOUGH_INTENT_MISMATCH", "sibling fold bough intent disagrees with fold terminal receipt")
+	}
+	if boughIntent.ProfileReference != "" {
+		if p, _, ok := strings.Cut(boughIntent.ProfileReference, "@"); ok && p != "" {
+			input.LocalPaths = append(input.LocalPaths, p)
+		}
+	}
+
+	anchorRaw, err := readBoundedRegularFile(anchorPath, 4096)
+	if err != nil {
+		return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableUnsupportedSource, "BOUGH_ANCHOR_MISSING", "read bough anchor: %v", err)
+	}
+	var anchor localExportBoughAnchor
+	if err := json.Unmarshal(anchorRaw, &anchor); err != nil {
+		return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableInvalidJSON, "BOUGH_ANCHOR_INVALID", "decode bough anchor: %v", err)
+	}
+	if anchor.Schema != boughAnchorSchema || !portableHex(anchor.Index.SHA256, 64) {
+		return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableSchema, "BOUGH_ANCHOR_INVALID", "bough anchor schema or index digest invalid")
+	}
+
+	hInfo, err := os.Lstat(historyPath)
+	if err != nil || !hInfo.Mode().IsRegular() {
+		return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableUnsupportedSource, "BOUGH_HISTORY_MISSING", "bough history file not found")
+	}
+	fileSize := uint64(hInfo.Size())
+	if fileSize != anchor.History.Length || anchor.Index.Offset > fileSize || anchor.Index.Length != fileSize-anchor.Index.Offset {
+		return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableDigestMismatch, "BOUGH_HISTORY_MISMATCH", "bough history length does not match anchor")
+	}
+	const maxHistoryScanBytes = 64 << 20
+	if fileSize > maxHistoryScanBytes {
+		return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableUnsupportedSource, "BOUGH_HISTORY_TOO_LARGE", "bough history exceeds bounded export scan limit")
+	}
+	hf, err := os.Open(historyPath)
+	if err != nil {
+		return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableUnsupportedSource, "BOUGH_HISTORY_OPEN_FAILED", "open bough history: %v", err)
+	}
+	defer hf.Close()
+
+	framesBySHA := make(map[string]localExportBoughSpan)
+	dupSHA := make(map[string]bool)
+	var offset uint64
+	for offset < fileSize {
+		if fileSize-offset < 8 {
+			return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableDigestMismatch, "BOUGH_HISTORY_CORRUPT", "bough history truncated at frame header")
+		}
+		var hdr [8]byte
+		if _, err := hf.ReadAt(hdr[:], int64(offset)); err != nil {
+			return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableDigestMismatch, "BOUGH_HISTORY_CORRUPT", "read bough history frame header: %v", err)
+		}
+		length := binary.BigEndian.Uint64(hdr[:])
+		if length == 0 || length > 2<<20 || length > fileSize-offset-8 {
+			return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableDigestMismatch, "BOUGH_HISTORY_CORRUPT", "bough history frame length out of bounds")
+		}
+		payload := make([]byte, int(length))
+		if _, err := hf.ReadAt(payload, int64(offset+8)); err != nil {
+			return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableDigestMismatch, "BOUGH_HISTORY_CORRUPT", "read bough history frame payload: %v", err)
+		}
+		sum := sha256Hex(payload)
+		if _, exists := framesBySHA[sum]; exists {
+			dupSHA[sum] = true
+		} else {
+			framesBySHA[sum] = localExportBoughSpan{Length: length, Offset: offset + 8, SHA256: sum}
+		}
+		offset += 8 + length
+	}
+
+	curSpan := anchor.Index
+	seq := anchor.Sequence
+	intentVerified := false
+	for {
+		indexRaw, err := readBoughFrame(hf, fileSize, curSpan, 256<<10)
+		if err != nil {
+			return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableDigestMismatch, "BOUGH_INDEX_FRAME_INVALID", "read bough index frame: %v", err)
+		}
+		var idx localExportBoughIndex
+		if err := json.Unmarshal(indexRaw, &idx); err != nil {
+			return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableInvalidJSON, "BOUGH_INDEX_INVALID", "decode bough index: %v", err)
+		}
+		if idx.Schema != boughIndexSchema || idx.Sequence != seq {
+			return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableSchema, "BOUGH_INDEX_INVALID", "bough index schema or sequence mismatch")
+		}
+		for _, row := range idx.Live {
+			if row.Intent.SHA256 != publicIntentSHA {
+				continue
+			}
+			if !intentVerified {
+				storedIntentRaw, err := readBoughFrame(hf, fileSize, row.Intent, 16<<10)
+				if err != nil || !bytes.Equal(storedIntentRaw, reqRaw) {
+					return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableDigestMismatch, "BOUGH_INTENT_MISMATCH", "bough fold request record does not match anchored history intent frame")
+				}
+				intentVerified = true
+			}
+			eventRaw, err := readBoughFrame(hf, fileSize, row.Event, 16<<10)
+			if err != nil {
+				return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableDigestMismatch, "BOUGH_EVENT_INVALID", "read bough fold event frame: %v", err)
+			}
+			var ev localExportBoughEvent
+			if err := json.Unmarshal(eventRaw, &ev); err != nil {
+				return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableInvalidJSON, "BOUGH_EVENT_INVALID", "decode bough fold event: %v", err)
+			}
+			if ev.Schema != boughEventSchema || ev.IntentSHA256 != publicIntentSHA || ev.Bough != boughIntent.Bough {
+				return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableSchema, "BOUGH_EVENT_MISMATCH", "bough fold event does not bind to intent")
+			}
+			for _, pr := range ev.Proofs {
+				if pr.Kind != "qualification" {
+					continue
+				}
+				qualRaw, err := readBoughFrame(hf, fileSize, pr.Span, 256<<10)
+				if err != nil {
+					return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableDigestMismatch, "BOUGH_QUALIFICATION_INVALID", "read bough fold qualification proof: %v", err)
+				}
+				trimmed := bytes.TrimSpace(qualRaw)
+				if len(trimmed) > 0 && trimmed[0] == '[' {
+					var results []localExportBoughCheckResult
+					if err := json.Unmarshal(trimmed, &results); err != nil {
+						return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableInvalidJSON, "BOUGH_QUALIFICATION_INVALID", "decode bough fold qualification results: %v", err)
+					}
+					if len(results) == 0 {
+						return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableSchema, "BOUGH_QUALIFICATION_INCOMPLETE", "bough fold qualification results must be non-empty")
+					}
+					var qual localExportBoughCheckRun
+					qual.Candidate.Commit = boughIntent.Candidate
+					qual.Candidate.Tree = boughIntent.CheckedTree
+					qual.ProfileSHA256 = boughIntent.ProfileSHA256
+					qual.Results = results
+					qual.Specs = make([]struct {
+						ID     string   `json:"id"`
+						Argv   []string `json:"argv"`
+						SHA256 string   `json:"sha256"`
+					}, len(results))
+					for i, res := range results {
+						qual.Specs[i].ID = res.Spec.ID
+						qual.Specs[i].Argv = res.Spec.Argv
+						qual.Specs[i].SHA256 = res.Spec.SHA256
+					}
+					return qual, boughIntent.ProfileSHA256, true, nil
+				}
+				var qual localExportBoughCheckRun
+				if err := json.Unmarshal(trimmed, &qual); err != nil {
+					return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableInvalidJSON, "BOUGH_QUALIFICATION_INVALID", "decode bough fold qualification proof: %v", err)
+				}
+				if qual.Candidate.Commit != boughIntent.Candidate || qual.Candidate.Tree != boughIntent.CheckedTree ||
+					qual.ProfileSHA256 != boughIntent.ProfileSHA256 {
+					return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableSchema, "BOUGH_QUALIFICATION_MISMATCH", "bough fold qualification proof disagrees with anchored intent")
+				}
+				return qual, boughIntent.ProfileSHA256, true, nil
+			}
+		}
+		if seq == 0 {
+			break
+		}
+		if !portableHex(idx.PreviousIndex, 64) {
+			return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableSchema, "BOUGH_INDEX_CHAIN_INVALID", "bough index missing previous_index")
+		}
+		prevSpan, ok := framesBySHA[idx.PreviousIndex]
+		if !ok || dupSHA[idx.PreviousIndex] || prevSpan.Offset >= curSpan.Offset {
+			return localExportBoughCheckRun{}, "", false, newPortableError(ErrPortableDigestMismatch, "BOUGH_INDEX_CHAIN_INVALID", "bough index chain link missing or ambiguous")
+		}
+		curSpan = prevSpan
+		seq--
+	}
+	return localExportBoughCheckRun{}, "", false, nil
 }
 
 func loadBoughIntentSource(terminalPath string, intentRaw []byte, intentSHA string, opts ExportOptions, input *PortableReceiptInput) error {
@@ -2496,7 +2774,7 @@ func loadBoughIntentSource(terminalPath string, intentRaw []byte, intentSHA stri
 		input.LocalPaths = append(input.LocalPaths, native.Roots.State)
 	}
 
-	qualRaw, err := readBoughFrame(hf, fileSize, *qualSpan, 16<<10)
+	qualRaw, err := readBoughFrame(hf, fileSize, *qualSpan, 256<<10)
 	if err != nil {
 		return newPortableError(ErrPortableDigestMismatch, "BOUGH_QUALIFICATION_INVALID", "read bough qualification proof: %v", err)
 	}
@@ -2525,7 +2803,7 @@ func loadBoughIntentSource(terminalPath string, intentRaw []byte, intentSHA stri
 	if err := assignConsistent(&input.Candidate.Tree, intent.CheckedTree, "candidate.tree"); err != nil {
 		return err
 	}
-	if err := assignConsistent(&input.PolicySHA256, formation.QualificationPolicySHA256, "policy_sha256"); err != nil {
+	if err := assignConsistent(&input.PolicySHA256, intent.ProfileSHA256, "policy_sha256"); err != nil {
 		return err
 	}
 	if err := assignConsistent(&input.PolicySource, PortablePolicySourceLocalProfile, "policy_source"); err != nil {
@@ -2623,7 +2901,7 @@ func loadBoughNativeLandSource(terminalPath string, termRaw []byte, opts ExportO
 	if err := assignConsistent(&input.Candidate.Tree, qual.Candidate.Tree, "candidate.tree"); err != nil {
 		return err
 	}
-	if err := assignConsistent(&input.PolicySHA256, qual.CheckProfileSHA256, "policy_sha256"); err != nil {
+	if err := assignConsistent(&input.PolicySHA256, native.ProfileSHA256, "policy_sha256"); err != nil {
 		return err
 	}
 	if err := assignConsistent(&input.PolicySource, PortablePolicySourceLocalProfile, "policy_source"); err != nil {
@@ -2675,7 +2953,65 @@ func appendBoughCheckRun(qual localExportBoughCheckRun, input *PortableReceiptIn
 			})
 		}
 	}
+	return applyRecordedSourceOmissions(qual.OmissionsStatus, qual.ChecksOmitted, input.ChecksRun, input)
+}
+
+func applyRecordedSourceOmissions(status string, omitted []LocalCheckOmitted, checksRun []PortableCheckRun, input *PortableReceiptInput) error {
+	switch status {
+	case "", PortableOmissionsNotRecorded:
+		if len(omitted) > 0 {
+			return newPortableError(ErrPortableSchema, "SOURCE_OMISSIONS_STATUS_MISMATCH", "source record lists %d omitted check(s) without omissions_status=%q", len(omitted), PortableOmissionsRecorded)
+		}
+		return nil
+	case PortableOmissionsRecorded:
+	default:
+		return newPortableError(ErrPortableSchema, "SOURCE_OMISSIONS_STATUS_INVALID", "source record omissions_status %q is invalid", status)
+	}
+	converted := make([]PortableCheckOmitted, 0, len(omitted))
+	omittedIDs := make(map[string]bool, len(omitted))
+	for _, o := range omitted {
+		converted = append(converted, PortableCheckOmitted{ID: o.ID, Class: o.Class, Reason: o.Reason})
+		omittedIDs[o.ID] = true
+	}
+	for _, ch := range checksRun {
+		if ch.Reused && !omittedIDs[ch.ID] {
+			return newPortableError(ErrPortableSchema, "SOURCE_OMISSIONS_INCONSISTENT", "source record marks omissions_status=%q but reused check %q is absent from checks_omitted", PortableOmissionsRecorded, ch.ID)
+		}
+	}
+	merged, err := mergeChecksOmitted(input.ChecksOmitted, converted)
+	if err != nil {
+		return err
+	}
+	input.OmissionsStatus = PortableOmissionsRecorded
+	input.ChecksOmitted = merged
 	return nil
+}
+
+func mergeChecksOmitted(base, extra []PortableCheckOmitted) ([]PortableCheckOmitted, error) {
+	if len(base) == 0 {
+		return append([]PortableCheckOmitted(nil), extra...), nil
+	}
+	if len(extra) == 0 {
+		return base, nil
+	}
+	byKey := make(map[string]PortableCheckOmitted, len(base)+len(extra))
+	out := make([]PortableCheckOmitted, len(base))
+	copy(out, base)
+	for _, o := range base {
+		byKey[o.ID+"\x00"+o.Class] = o
+	}
+	for _, o := range extra {
+		key := o.ID + "\x00" + o.Class
+		if existing, ok := byKey[key]; ok {
+			if existing.Reason != o.Reason {
+				return nil, newPortableError(ErrPortableSchema, "SOURCE_CONFLICT", "omitted check (%q, %q) reason disagrees across inputs (%q vs %q)", o.ID, o.Class, existing.Reason, o.Reason)
+			}
+			continue
+		}
+		byKey[key] = o
+		out = append(out, o)
+	}
+	return out, nil
 }
 
 func readBoughFrame(f *os.File, fileSize uint64, sp localExportBoughSpan, limit uint64) ([]byte, error) {
@@ -2703,11 +3039,64 @@ func readBoughFrame(f *os.File, fileSize uint64, sp localExportBoughSpan, limit 
 }
 
 func commandFirstToken(cmd string) string {
-	fields := strings.Fields(cmd)
-	if len(fields) == 0 {
+	s := strings.TrimLeft(cmd, " \t\r\n")
+	if s == "" {
 		return ""
 	}
-	return fields[0]
+	var out strings.Builder
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+			break
+		}
+		switch {
+		case c == '$' && i+1 < len(s) && s[i+1] == '\'':
+			i += 2
+			for i < len(s) && s[i] != '\'' {
+				if s[i] == '\\' && i+1 < len(s) {
+					i++
+				}
+				out.WriteByte(s[i])
+				i++
+			}
+			if i < len(s) && s[i] == '\'' {
+				i++
+			}
+		case c == '\'':
+			i++
+			for i < len(s) && s[i] != '\'' {
+				out.WriteByte(s[i])
+				i++
+			}
+			if i < len(s) && s[i] == '\'' {
+				i++
+			}
+		case c == '"':
+			i++
+			for i < len(s) && s[i] != '"' {
+				if s[i] == '\\' && i+1 < len(s) {
+					switch s[i+1] {
+					case '"', '\\', '$', '`':
+						i++
+					}
+				}
+				out.WriteByte(s[i])
+				i++
+			}
+			if i < len(s) && s[i] == '"' {
+				i++
+			}
+		case c == '\\' && i+1 < len(s):
+			i++
+			out.WriteByte(s[i])
+			i++
+		default:
+			out.WriteByte(c)
+			i++
+		}
+	}
+	return out.String()
 }
 
 func portableVerificationToolName(cmd string) string {
@@ -2973,4 +3362,3 @@ func checkExactPortableShape(val any, t reflect.Type, fieldPath string) error {
 	}
 	return nil
 }
-

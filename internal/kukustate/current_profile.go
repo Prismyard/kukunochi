@@ -159,4 +159,3 @@ func WriteCurrentProfileBinding(directory, profileReference, initMain, initOpera
 	}
 	return errors.Join(dir.Sync(), dir.Close(), store.Recheck())
 }
-

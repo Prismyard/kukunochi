@@ -368,4 +368,3 @@ func parseProcessMap(line string) (processMapEntry, error) {
 	entry.Permissions, entry.Path = mode, line[at:]
 	return entry, nil
 }
-

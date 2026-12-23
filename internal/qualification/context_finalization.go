@@ -756,4 +756,3 @@ func (c SupervisorCapability) VerifyLiveContext(peer TransportPeer) error {
 	}
 	return nil
 }
-

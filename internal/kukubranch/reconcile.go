@@ -209,4 +209,3 @@ func reconcileOutcome(ctx context.Context, binding *kukulocal.Binding, guard *re
 		return "UNKNOWN", "", outcomeErr
 	}
 }
-

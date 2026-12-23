@@ -73,4 +73,3 @@ func RunConfigurationHeld(ctx context.Context, configuration settings.Configurat
 	}
 	return o, nil
 }
-

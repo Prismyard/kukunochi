@@ -748,4 +748,3 @@ func verifyRemoteReceiptTx(ctx context.Context, tx *sql.Tx, epochID string) (roo
 	}
 	return ep, rr, nil
 }
-

@@ -7,7 +7,7 @@
 A fail-closed local CI/CD gate for colocated Jujutsu/Git repositories.<br>
 Like a protected branch, with the required checks running on your own machine.
 
-![release 0.4.0](https://img.shields.io/badge/release-0.4.0-c23a2c?labelColor=1c2220)
+![release 0.5.0](https://img.shields.io/badge/release-0.5.0-c23a2c?labelColor=1c2220)
 ![license Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2e5c4f?labelColor=1c2220)
 ![linux amd64 and arm64](https://img.shields.io/badge/linux-amd64_%C2%B7_arm64-2e5c4f?labelColor=1c2220)
 ![macOS arm64 and amd64](https://img.shields.io/badge/macOS-arm64_%C2%B7_amd64-2e5c4f?labelColor=1c2220)
@@ -19,52 +19,44 @@ Like a protected branch, with the required checks running on your own machine.
 
 </div>
 
-`kuku` checks committed trees in clean private copies and advances protected `main` (plus its colocated Git projection) only when every pinned check is green. Original workspaces and uncommitted files stay untouched, and `kuku rollback` restores an earlier green tree via a checked forward descendant rather than rewriting history. It also includes local content-scoped sub-lines (`kuku bough`) and explicit 1:1 submission to a designated bare-Git SSH host (`kuku stones`).
+Kuku tests a finished commit in a clean copy, then moves your local `main`
+and its Git branch to that exact commit if the required checks pass. Your
+unfinished work stays in place. To undo a landing, `kuku rollback` checks
+and lands a new commit that restores the earlier tree.
+
+**Local by default.** Kuku leaves pushing to your usual Git or JJ workflow.
+Use your host's branch protection to control who can update a shared branch.
+For checks on one designated bare Git host over SSH, see [Stones](STONES.md).
+This release does not include [multi-machine Stones](TRUST_ROOT.md#multi-machine-stones-is-not-shipped).
+
+**Before you start** — Use Linux or macOS, [Jujutsu (jj) 0.45.1](https://github.com/jj-vcs/jj#installation)
+and [Git](https://git-scm.com/downloads). Kuku lands on `main` in a colocated
+JJ/Git repository with a complete local object store. JJ's `main` and
+`main@git` must point to the same commit. On macOS, use the Git binary
+reported by `xcrun -f git`.
+
+- **Try it locally** — [Build from trusted source](#build-a-local-verifier-from-trusted-source)
+  with Go 1.27.1 or newer, then [land and roll back a change in a disposable project](#explicit-setup-and-acceptance).
+- **Install a release** — [Verify the download](#verify-the-release-before-you-run-it)
+  with a trusted verifier, then [set up your project](#set-up-and-land).
+  Already installed? See [Upgrade or uninstall](#upgrade-or-uninstall).
+
+## Contents
+
+| Goal | Guide |
+| --- | --- |
+| Get started | [Install](#install) · [Set up and land](#set-up-and-land) · [Try a disposable project](#explicit-setup-and-acceptance) |
+| Fix setup | [Bookmarks and check tools](#if-setup-stops) · [macOS](#kukunochi-on-macos) · [Upgrade or uninstall](#upgrade-or-uninstall) |
+| Understand a landing | [The idea](#the-idea) · [Commands](#how-it-fits-together) · [Choosing a commit](#land-the-parent-not-your-working-copy) |
+| Check the evidence | [Check environment](#the-landing-check-environment) · [What is pinned](#what-is-pinned) · [Portable receipts](#portable-receipts) |
+| Organize work | [Boughs](#boughs-local-sub-lines) · [Worksets](#worksets) · [Offline queue experiments](NEXT.md) |
+| Set boundaries | [Stones over SSH](#stones-a-designated-bare-git-ssh-host) · [AI at the keyboard](#if-an-ai-is-at-the-keyboard) · [Limits](#boundaries) |
 
 > [!NOTE]
-> **0.4.0:** New and opt-in: [worksets](#worksets) (`kuku workset`, formerly `kuku branch`) and [portable receipts](#portable-receipts) (`kuku receipt export|verify`). In a `kuku init` project whose `main` has no `.kuku/policy.json`, `kuku check` now runs your local check instead of stopping with exit `4`. The [dedicated check user](#dedicated-check-user-not-available-yet) is not available yet: kuku refuses the setting. Kukunochi runs on macOS; see [Kukunochi on macOS](#kukunochi-on-macos) for what has been run there and what differs.
+> **0.5.0:** With check isolation on, local `kuku land`, `kuku qualify` and `kuku rollback` no longer refuse after green checks, and they report the boundary their checks ran in (see [Boundaries](#boundaries)). Receipts record omitted checks, so `kuku receipt verify --forbid-omitted` can pass, and `kuku bough fold` prints its receipt. [Worksets](#worksets) accept jj names in a project with a local profile and offer an opt-in `--json=workset` result. Inside a trusted `kuku init` project, `kuku status` and `kuku doctor` work without `--profile`. The trust prompt refuses a `kuku.toml` with `[check_user]`.
 >
-> **0.3.0:** Everything in 0.2.0, plus: landing requires the committed check list, setup refuses rustup dispatchers in place of concrete tools, `--compare-check` compares the inputs behind two green results, `kuku doctor` explains storage failures, a signed-checksum first-install path, and `kuku next attest|verify|compare` for unsigned build statements offline.
->
-> **0.2.0:** Local protected-line landing, local Boughs (`stones = off`), explicit 1:1 SSH submission to a designated bare-Git host (`kuku stones submit`/`receive`), opt-in Linux check isolation (`--isolation env|unshare|bwrap`), opt-in `PATH` shims (`kuku shim`), pre-publish secret/leak checks (`kuku scan`), and offline Ed25519 release verification (`kuku verify-release`). Nothing here configures a remote implicitly, pushes automatically, installs a background service, or grants authority to another installation. Multi-machine Stones providers, multi-machine Boughs, and projected multi-line bookmark creation are not shipped in 0.2.0; [RELEASE_NOTES](RELEASE_NOTES.md#changed) names the deferred slices. The trust root and custody model they will rest on ships as a document: [TRUST_ROOT](TRUST_ROOT.md).
-
-## Changes in 0.3.0
-
-Before upgrading, check that the machine can run every check committed in
-the base policy. A shorter local list cannot replace the project list.
-For Rust, point setup at the concrete installed executable. A rustup proxy
-can select another compiler even when the proxy file stays unchanged.
-
-Run `kuku help exits` for exit codes by command. Nested help such as
-`kuku help next verify` describes one operation.
-
-You can inspect Rust without a project or a profile. This command hashes
-the local `/usr/bin/cargo` proxy and the concrete toolchain's `bin`, `lib`
-and `libexec` trees. It does not launch Cargo or Rust.
-
-```sh
-kuku doctor --cargo-root /absolute/path/to/concrete-toolchain --json
-```
-
-Omit `--json` for text. To compare against trusted SHA-256 digests, add
-both `--proxy-sha256 HEX` and `--closure-sha256 HEX`. This measurement
-excludes registry contents, the host linker and project inputs.
-
-When two machines disagree, copy the `TREE@SHA256` value after
-`CHECK_IDENTITY` from the first machine. On the other copy, select the
-same base and candidate and run:
-
-```sh
-kuku check --profile "$profile" --base "$base" --commit "$candidate" \
-  --compare-check "$identity"
-```
-
-`DIFFERENT_TREE` means the copies cannot be compared. `CHECK_INPUT_DRIFT`
-means the tree matches but the checks or their inputs differ. Review the
-selected checks, executable pins and environment. `CHECK_INPUT_MATCH`
-does not authorize a land or reuse a previous result. For storage errors,
-run `kuku doctor` and inspect free space, quotas and file-size limits before
-changing the candidate.
+> **0.4.0:** New and opt-in: [worksets](#worksets) and [portable receipts](#portable-receipts).
+> See the [release notes](RELEASE_NOTES.md) for earlier versions and upgrade guidance.
 
 ## The Idea
 
@@ -145,8 +137,8 @@ working copy (@) ──▶ jj describe + jj new ──▶ @- (committed candidat
 | `kuku shim` | Install or inspect the opt-in `PATH` shim for `jj` and `git` (`install`, `print-dir`, `status`, `exec`); on public installs, allows everyday `jj describe`/`jj new`/reads while refusing protected-line moves, oplog rewrites, pushes, Git ref moves, chained `-C`, and ambient `GIT_DIR`/`GIT_WORK_TREE` |
 | `kuku scan` | Run pre-publish secret and leak checks across up to five switchable external scanner adapters (`--detect`, `--init-config`, presets, default-on human review) |
 | `kuku verify-release` | Offline verification of `SHA256SUMS.sig.json` (`Ed25519-signed; post-quantum (ML-DSA) hybrid planned`) and every file listed in `SHA256SUMS` |
-| `kuku doctor` / `kuku status` | Inspect a profile and its tip with `--profile`. Use `doctor --cargo-root DIR` separately to measure Rust |
-| `kuku next` | [Inspect saved queues, replay trials and compare unsigned build evidence](#kuku-next--offline-queue-experiments) offline |
+| `kuku doctor` / `kuku status` | Inspect a trusted project and its tip, optionally selecting `--profile`. Use `doctor --cargo-root DIR` separately to measure Rust |
+| `kuku next` | [Inspect saved queues, replay trials and compare unsigned build evidence](NEXT.md) offline |
 | `kuku workset` | Group exact commits, compose them onto `main` or a Bough, and promote the result through the landing checks (`list`, `create`, `collect`, `drop`, `replace`, `compose`, `show`, `promote`, `close`, `reconcile`); `kuku branch` is the old name. See [Worksets](#worksets) |
 | `kuku receipt` | Export a local receipt as a path-free JSON file and verify it offline (`export`, `verify`). See [Portable Receipts](#portable-receipts) |
 | `kuku check-user` | Not available yet: audit a dedicated Linux check account and print systemd units (`audit`, `render-units`). No kuku command runs checks as that account yet, so the setting is refused. See [Dedicated check user](#dedicated-check-user-not-available-yet) |
@@ -181,7 +173,7 @@ public key  f5f464ce893ab1ea54fbb709104a97dce2eda770eeec41bb331eb13d6120da40
 Take it from this page or the [release notes](RELEASE_NOTES.md), not from the
 download: a key or a tag read from the downloaded signature would let the
 download choose its own identity. Set `KUKU_RELEASE_TAG` to the exact tag you
-want to install, such as `v0.4.0`.
+want to install, such as `v0.5.0`.
 
 This example is for a fresh install. If you already have a binary or a
 BUILDINFO companion in the destination, it stops so you can keep the pair
@@ -225,7 +217,7 @@ together for rollback.
 
 After success, run `export PATH="$HOME/.local/bin:$PATH"` and check
 `command -v kuku`. Unrelated PyPI and npm packages also provide this command.
-For a packaged 0.4.0 binary, `kuku version` prints `kuku 0.4.0`, the public
+For a packaged 0.5.0 binary, `kuku version` prints `kuku 0.5.0`, the public
 source commit and the binary SHA-256. Check the digest against the signed
 list. A binary-only install has no adjacent `kuku.BUILDINFO.json`.
 A supplied landing receipt reference identifies a record. Checking that
@@ -250,9 +242,40 @@ export KUKU_VERIFIER="$verifier_dir/kuku"
 A local build reports `development build`. Its version number alone does
 not identify a published binary. You can also use this local copy directly.
 
-### Reproduce the published 0.4.0 binaries
+To try that build without installing it, run the following in the same
+shell, then follow [the disposable walkthrough](#explicit-setup-and-acceptance).
+Use a directory outside any existing repository.
 
-Use the **0.4.0 public source** in an unmodified checkout on Linux x86_64.
+```sh
+export PATH="$verifier_dir:$PATH"
+command -v kuku
+cd "$verifier_dir"
+```
+
+### Upgrade or uninstall
+
+For the manual install above, check `command -v kuku` and `kuku version`
+first. Finish any active operations. Read the target [release notes](RELEASE_NOTES.md)
+for changes to receipts, stored state and JSON consumers.
+
+1. Verify the new files in a fresh directory. Keep a trusted verifier
+   available outside the installation you are replacing.
+2. Move the old `$HOME/.local/bin/kuku` and its adjacent
+   `kuku.BUILDINFO.json`, if present, into a new private backup directory
+   together. For an uninstall, stop here. If you enabled `kuku shim`,
+   remove its directory from your shell's `PATH` too.
+3. Run the [verified install](#verify-the-release-before-you-run-it) above.
+   Check the installed path and digest, then run `kuku doctor` in your project.
+   To return to the older executable, move the new installation aside and
+   restore the saved pair together. This leaves project data at its current
+   version.
+
+Keep `kuku.toml`, private profiles, trust records, stores and receipt
+evidence. Other projects or later verification may still need them.
+
+### Reproduce the published 0.5.0 binaries
+
+Use the **0.5.0 public source** in an unmodified checkout on Linux x86_64.
 Later development sources produce different bytes. Set `GO_RELEASE` to the
 absolute Go 1.27.4 executable and `KUKU_PUBLIC_COMMIT` to the full 40-character
 commit ID of the public release tag from your trusted record. The commands
@@ -277,7 +300,7 @@ check the checkout, then build all four binaries offline.
       GOOS="${target%-*}" GOARCH="${target#*-}" \
       GOCACHE="$work/cache" GOMODCACHE="$work/modcache" GOPATH="$work/gopath" \
       "$GO_RELEASE" build -trimpath -buildvcs=false -mod=vendor \
-      -ldflags "-s -w -X main.version=0.4.0 -X main.buildChannel=release -X main.publicSourceCommit=$public_source_commit" \
+      -ldflags "-s -w -X main.version=0.5.0 -X main.buildChannel=release -X main.publicSourceCommit=$public_source_commit" \
       -o "$work/dist/kuku-$target" ./cmd/kuku
   done
   cd "$work/dist"
@@ -309,15 +332,19 @@ so `main` appears immutable after `kuku land`:
 jj config set --user user.name "Your Name"
 jj config set --user user.email "you@example.com"
 # If starting from a plain Git repo: jj git init --colocate .
-# `main` must exist before `kuku init`. If it does not, put it on your last finished change:
-#   jj bookmark create main -r @-
+# Check main before setup. See "If setup stops" if it is absent or differs.
+jj --ignore-working-copy bookmark list --all-remotes main
+git rev-parse --verify refs/heads/main
 jj config set --repo 'revset-aliases."trunk()"' 'bookmarks(exact:"main")'
 ```
 
 Next, initialize Kukunochi in a terminal:
 
 ```sh
-profile=$(kuku init)
+case "$(uname -s)" in
+  Darwin) profile=$(kuku init --git "$(xcrun -f git)") ;;
+  *)      profile=$(kuku init) ;;
+esac
 ```
 
 Setup finds the project and tools and, unless `--check` or an existing
@@ -333,8 +360,16 @@ the check non-interactively with `--check 'go test ./...'` (or
 need terminal confirmation:
 
 ```sh
-profile=$(kuku init --check 'go test ./...')
+profile=$(kuku init --allow-boughs-held --check 'go test ./...')
 ```
+
+The script above requires only `main`. With default `kuku init`, exit 0 means
+setup completed, and exit 2 means the main line is usable while [Boughs](#boughs-local-sub-lines)
+are on hold. Both print the profile reference. Use `--allow-boughs-held` in
+main-only scripts to accept that partial result with exit 0. It still runs
+the Bough checks and reports the hold on stderr and as `PUBLIC_BOUGHS_HELD`
+in JSON. Treat every other nonzero exit as a stop. On macOS, add
+`--git "$(xcrun -f git)"` to the scripted command too.
 
 Setup writes portable project settings in `kuku.toml`. For a Go project they
 can look like this:
@@ -445,8 +480,10 @@ kuku qualify
 kuku help land
 ```
 
-Project diagnostics with `doctor` and `status` require the explicit profile. `status`
-also prints a full-ID land command. `qualify` checks the current protected tip
+Inside a trusted `kuku init` project, you can omit `--profile` for `doctor`
+and `status`. They read the existing trust and never prompt for it or change
+it. Outside a project, omitting it exits `1` with `PROJECT_CONFIG_REFUSED`.
+Use the explicit form above outside a project and with 0.4.0. `status` also prints a full-ID land command. `qualify` checks the current protected tip
 without moving it, for example after an external bookmark move; it does not
 silently repair a held history. Explicit `kuku jj` and `kuku git` commands on
 public profiles admit only verified read-only forms (`BOUGH_SCOPE_UNVERIFIED`
@@ -480,18 +517,115 @@ On a fresh machine, supply the complete command using `kuku init --check-tool
 sharing: this heuristic cannot identify every application secret, and does
 not remove secrets from earlier commits.
 
+### If setup stops
+
+**Missing or different bookmarks.** From the colocated root, inspect the JJ
+bookmarks and the actual Git branch without snapshotting your working copy.
+
+```sh
+jj --ignore-working-copy bookmark list --all-remotes main
+git rev-parse --verify refs/heads/main
+```
+
+If `main` is absent in both systems, choose a finished commit from
+`jj --ignore-working-copy log` and run `jj bookmark create main -r <commit-id>`
+there, replacing the placeholder with its full ID. The create command can
+snapshot the working copy, so review pending changes first. If only one side has a
+tip, preserve it and check for changes made in Git or a linked workspace.
+If both JJ tips exist and differ, list commits reachable from only one tip.
+
+```sh
+jj --ignore-working-copy log -r '(main@git..main) | (main..main@git)'
+```
+
+Review those commits with the people who made them before moving either
+bookmark. Avoid forcing a move or exporting all bookmarks. Repeat the two
+checks above and retry `kuku init` when `main`, `main@git` and the Git branch
+agree.
+
+**A launcher uses `#!/usr/bin/env`.** For a committed script, select its
+interpreter directly and pass its repository-relative path. For an installed
+launcher such as npm, commit a small `scripts/land-check.sh` in your project.
+
+```sh
+#!/bin/sh
+exec npm test
+```
+
+```sh
+kuku init --check-tool /bin/sh --check-arg ./scripts/land-check.sh
+```
+
+Make sure Node, npm and the project dependencies are available in the
+[clean check environment](#the-landing-check-environment). Kuku pins the
+shell. You control the tools it calls. For Cargo, use the concrete installed
+binary reported by `rustup which cargo` with its matching compiler on the
+check path. A rustup dispatcher can select a different toolchain. For Go
+with a committed `vendor/` tree, use `--check 'go test -mod=vendor ./...'`.
+
+**No Bough store.** `BOUGH_NOT_INITIALIZED` means no Bough operation
+started. Read the setup diagnostic and use `kuku init` to check readiness.
+Save `kuku bough recover` for an interrupted operation. Check the
+[Bough prerequisites](#boughs-local-sub-lines) before trying again.
+
+<details>
+<summary>Check a Rust installation or compare checks across machines</summary>
+
+Before upgrading, check that the machine can run every check committed in
+the base policy. A shorter local list cannot replace the project list.
+For Rust, point setup at the concrete installed executable. A rustup proxy
+can select another compiler even when the proxy file stays unchanged.
+
+Run `kuku help exits` for exit codes by command. Nested help such as
+`kuku help next verify` describes one operation.
+
+You can inspect Rust without a project or a profile. This command hashes
+the local `/usr/bin/cargo` proxy and the concrete toolchain's `bin`, `lib`
+and `libexec` trees. It does not launch Cargo or Rust.
+
+```sh
+kuku doctor --cargo-root /absolute/path/to/concrete-toolchain --json
+```
+
+Omit `--json` for text. To compare against trusted SHA-256 digests, add
+both `--proxy-sha256 HEX` and `--closure-sha256 HEX`. This measurement
+excludes registry contents, the host linker and project inputs.
+
+When two machines disagree, copy the `TREE@SHA256` value after
+`CHECK_IDENTITY` from the first machine. On the other copy, select the
+same base and candidate and run:
+
+```sh
+kuku check --profile "$profile" --base "$base" --commit "$candidate" \
+  --compare-check "$identity"
+```
+
+`DIFFERENT_TREE` means the copies cannot be compared. `CHECK_INPUT_DRIFT`
+means the tree matches but the checks or their inputs differ. Review the
+selected checks, executable pins and environment. `CHECK_INPUT_MATCH`
+does not authorize a land or reuse a previous result. For storage errors,
+run `kuku doctor` and inspect free space, quotas and file-size limits before
+changing the candidate.
+
+</details>
+
 ## Portable Receipts
 
-`kuku land`, `kuku rollback`, `kuku qualify` and a trunk `kuku workset promote`
-print the receipt they wrote as `Receipt: FILE@SHA256`. `kuku receipt export`
+`kuku land`, `kuku rollback`, `kuku qualify`, a trunk `kuku workset promote`
+and `kuku bough fold` print the receipt they wrote as `Receipt: FILE@SHA256`.
+With `--json`, `land`, `rollback` and `qualify` carry it unquoted as
+`receipt`, and `kuku bough fold` as `Receipt`. `kuku receipt export`
 turns a local land, rollback or qualify receipt, a Bough land record, or a Bough
 fold receipt (`<receipt-root>/trunk-generation-native-<sha256>.terminal.json`;
 the `record=` that `kuku bough fold` prints is refused) into a JSON file with
 no local paths: an in-toto Statement v1 carrying
 `kuku.portable-receipt.v1`. It names the candidate commit and tree, the line,
 the operation and the checks run, and, when the source recorded them, the
-policy that governed and the tool pins. A Bough fold receipt records neither
-(`policy_status: not_recorded`, empty `tool_pins`).
+policy that governed and the tool pins. For a Bough fold receipt, export
+recovers both from the project's Bough store, which must be next to the
+receipt root. `--state-dir` can name another directory for the Bough anchor
+file only. Without the store, the exported fold receipt has empty `tool_pins` and
+reports both `policy_status` and `omissions_status` as `not_recorded`.
 `kuku receipt verify` checks that file offline, without the repository. Both
 are opt-in.
 
@@ -514,352 +648,16 @@ expectation or an edited file exits `1` with a named code.
   `policy_sha256` is the digest of the committed `.kuku/policy.json` and the
   checks carry their committed names, so `--policy-sha256` takes the digest a
   reader can compute from the repository. When it is `local-profile`, the
-  digest is of your local profile file, or for a Bough land of the profile's
-  `qualification` section, and only you can reproduce it.
-- No receipt kuku writes records omitted checks, so `--forbid-omitted` always
-  fails. Only a Bough fold receipt records members; on any other receipt
-  `--require-member` fails.
+  digest is of your local profile file, and only you can reproduce it. For a
+  Bough land, 0.4.0 used the digest of the profile's `qualification` section,
+  so a `--policy-sha256` expectation pinned to that value no longer matches.
+- Receipts written by kuku record omitted checks (`omissions_status: recorded`),
+  naming any configured check that was skipped by scope, not selected, or reused
+  from an earlier green run. `--forbid-omitted` passes when every configured
+  check ran freshly, and fails when any check was left out or on older receipts
+  that did not record omissions (`not_recorded`). Only a Bough fold receipt
+  records members; on any other receipt `--require-member` fails.
 - `--out` overwrites an existing file without asking.
-
-## Kuku Next · offline queue experiments
-
-Use `kuku next` to investigate a queue copy or compare build evidence. These
-commands read explicit local inputs and print to standard output. They leave
-refs, rooms, checks, approvals and receipts alone. The example uses invented
-IDs. It needs no repository, account, service or profile.
-
-```sh
-kuku next example > queue.json
-kuku next explain --input queue.json
-kuku next stack --input queue.json
-kuku next simulate --input queue.json --widths 1,2,4
-kuku next isolate --input queue.json --json > request.json
-```
-
-Start with the formatter failure. Preview depends on the formatter, while the
-manual can proceed independently. The parser and formatter touch overlapping
-lines. In the simulation, compare how long the manual waits and how much
-speculative work is discarded. Change the formatter's state to GREEN and its
-failed requirement to SATISFIED in a copy called `revised.json`. Run
-`kuku next stack --input revised.json --before queue.json` to see which evidence
-changed. Editing an example never qualifies real work.
-
-### Saved queue and requirements
-
-```sh
-kuku next explain --queue "$QUEUE_COPY"
-kuku next explain --queue "$QUEUE_COPY" --last 10
-kuku next explain --queue "$QUEUE_COPY" --train "$TICKET" --plan "$PLAN" --qualification "$RESULT" --json
-kuku next capture --queue "$QUEUE_COPY" --last 2 --plans "$PLANS" --qualifications "$RESULTS" > observed.json
-```
-
-These inputs come from a compatible native train producer. The public CLI
-consumes copies and can produce sample snapshots. It cannot create the native
-queue from a snapshot. For a first run, use the example above.
-
-Point the shell variables at absolute paths in a private, offline copy. Keep
-the native ownership and modes. A typical layout looks like this.
-
-```text
-queue/                         0700   QUEUE_COPY
-  .queue.lock                  0600   retained with the copy
-  train-<ticket>-00000001.json 0444   single-link revision
-  train-<ticket>-00000002.json 0444
-plans/                         0700   PLANS
-  <plan-sha256>.json           0444   PLAN selects one file
-results/                       0700   RESULTS
-  <qualification-sha256>.json  0444   RESULT selects one file
-```
-
-Keep the entire copy intact, including its lock. Both commands check the
-supplied queue before selecting whole tickets. Use `--last N` for up to N
-tickets with the highest sequence numbers or `--train ID` for one exact
-32-digit lowercase hexadecimal ticket. Omit both to request the whole copy.
-The report limit is 512 tickets for `explain` and 64 for `capture`. A selector
-does not raise the 4,096-revision limit on the supplied queue.
-
-A selected view records the supplied and selected counts and sequence
-bounds. Historical holds outside the selection appear in `outside_holds`
-and still block work. Other findings describe the selected tickets only.
-The selection cannot establish that the rest of the queue is ready.
-If a capture needs an earlier ticket, increase `--last` to include the full
-predecessor chain. Use `explain` to inspect a ticket on its own.
-
-A plan selects a unique latest revision by digest. Its `saved_checks` fields describe that train's expected
-trunk, physical base, operation and profile. A supplied qualification must
-also match the plan, candidate, tree, train scope, caller, room and policy.
-The report compares required checks with recorded results and output
-digests. It does not open the original outputs. A recorded RED alone
-identifies no failed check. A recorded failure with output evidence takes
-priority even in a deliberate RED run. A GREEN item with no applicable
-requirements still needs review. A historical HOLD remains visible even
-after a LANDED revision. Resolve the original effect with its operator.
-
-`capture` requires contiguous supplied sequence numbers, each beginning
-with revision 1 in QUALIFYING. The supplied range may start above sequence
-1. Neither end proves the absence of omitted rows. All trains must share
-the repository, physical base, profile and toolchain. Each snapshot `id` is
-the 32-hex ticket. The 40-hex `head` is the composed candidate.
-`depends_on` names predecessor tickets when the plans and qualifications
-agree. The first plan supplies the snapshot operation. Use `explain` on
-individual plans for their own operations. A saved match cannot prove
-freshness or authorize reuse.
-
-Paths are omitted by default. Add `--include-paths` only for local use.
-A shared path without hunk evidence remains uncertain. If capture refuses a
-mixed or incomplete range, inspect the original revisions with `explain`.
-
-### Editing and comparing snapshots
-
-The output of `example` is a complete `kuku.next.snapshot.v1` document. Keep
-ordered items, exact lowercase hexadecimal hashes, a 40-digit base, a 128-digit
-operation and 64-digit profile and toolchain digests. Each item requires an
-ID, head, tree, plan digest, positive revision, state and millisecond cost.
-Optional evidence includes qualification and history digests. Use GREEN,
-RED, HOLD, STALE, CANCELLED or UNAVAILABLE. Requirement states are SATISFIED,
-FAILED, MISSING, CONFLICT and NOT_APPLICABLE. A check digest describes the
-check. An evidence digest names the recorded output. `output_truncated`
-flags a bounded record. Capture retains `queue_sequence` and the ordered
-`queue_states`. Requeueing keeps an earlier RED, represents an earlier
-REFUSED as UNAVAILABLE and marks a displaced GREEN as STALE. It cannot
-clear an earlier HOLD. Capture may also report
-`execution_mode` (fresh or reused), `source_qualification_sha256` for reuse,
-`reported_duration_ms` and `deliberate_red`. A reused result carries its
-origin's reported interval. Capture leaves its modeling `cost_ms` at zero
-and does not validate the origin. For any zero cost, supply a positive
-estimate in a separate copy before simulating or requesting trials.
-
-### Forecasting a stack
-
-`parents` records observed ancestry. `depends_on` declares prerequisites.
-Both refer to IDs in the input. A missing ID stops the preview. Stack shows
-cycles and out-of-order links without reordering the supplied items.
-
-- `descendants` follows parent links only.
-- `dependents` follows requirements only.
-- `affected` also includes mixed chains. If B descends from A and C requires
-  B, moving A can affect C even though C declares no direct dependency on A.
-
-File contacts never create graph edges. Use one change per inclusive edit
-range in a common coordinate system. Omit both bounds for unknown ranges.
-Kinds are edit, add, delete, binary, touch and rename. A rename needs a
-relative `from` path as well as `path`. The preview checks both ends.
-
-Read `pairs` in the JSON report for the path evidence and contact counts
-of every pair. CONTACT covers shared and file-versus-descendant paths.
-An observed intersection of edit ranges counts as OVERLAP even when other
-changes are uncertain. Whole-path operations and missing ranges alone give
-UNCERTAIN. Only fully separated, known edit ranges give DISJOINT.
-NO_SHARED_PATH means the supplied lists have no matching paths.
-MISSING_CHANGES means at least one list is unavailable.
-
-**Semantic compatibility remains UNKNOWN in all three cases.** A change
-to a source file can break a digest assertion in a release test on another
-path. The preview flags common policy and release inputs but cannot discover
-every such connection. Run the checks for the proposed composition.
-
-Compare operations as well as tips to see when a base moved away and
-returned. A repeated tip under a different operation signals a change of
-context. The movement report distinguishes changes to queue observations
-and execution evidence from edits to cost estimates.
-
-### Recording a failure investigation
-
-`isolate` replays a transcript and prints at most one next request. Start
-with the original recorded composition result. Splitting requires a failure
-that repeats on the same tree. Carry forward the complete transcript, append
-one result per request, and pass it back with `--trials trials.json`. Use the
-exact `report.next.trial_sha256`, full composed tree and a fresh SHA-256 of
-each result record. Replace the placeholders below before use.
-
-```json
-{
-  "schema": "kuku.next.trials.v1",
-  "results": [
-    {
-      "trial_sha256": "<64 hex from next request>",
-      "tree": "<40 hex of composed tree>",
-      "outcome": "FAIL",
-      "cost_ms": 9000,
-      "evidence_sha256": "<64 hex of the result record>"
-    }
-  ]
-}
-```
-
-```sh
-kuku next isolate --input queue.json --trials trials.json --max-trials 16 --budget-ms 600000
-```
-
-The trial ID binds the snapshot, preceding results, parent, purpose, ordered
-members and estimate. Run each experiment separately in a disposable copy
-against the same base, checks and tools. Enforce elapsed time externally.
-For a single original item the first result must match its snapshot tree.
-For a multi-item root the caller declares the composed tree.
-
-The defaults are 16 trials and 600000 ms. The limits are 128 trials and
-86400000 ms. Each trial keeps both kinds of prerequisites in queue order.
-The planner chooses its strategy from the snapshot size.
-
-- Through four items, `CLOSED_SPLITS` probes small groups. Shared
-  prerequisites can appear on both sides. If adding prerequisites restores
-  the entire group and the first part failed, the planner follows that
-  failure. Even an independent item in the suffix can go untested.
-- From five through 64 items, `CLOSED_PREFIX` narrows one observed failure.
-  A passing prefix moves the lower bound up. A failed prefix must fail
-  again on the same tree before it moves the upper bound down. Up to six
-  such probes find adjacent endpoints or a failing first item. The planner
-  then tries the last item of the failing prefix with just its prerequisites
-  if that gives a smaller group. If that group fails twice, its prerequisites
-  alone must pass when present. A failure there leaves the investigation
-  inconclusive. The count fits 16 trials including repeats. Time can still
-  run out. Earlier failures and unrelated branches can go untested.
-
-Keep earlier logs intact when changing planner versions. If a requested
-trial differs, start a separate transcript. A change of tree or conflicting
-outcome for the same members stops replay. HOLD, UNAVAILABLE, UNSTABLE,
-CANCELLED or an exhausted budget also stop further requests. The report
-retains the actual cost and sets `budget_overrun` even when the last result
-has a more specific stop reason.
-
-Only `OBSERVED_PATTERNS` returns findings after the planned replay finishes.
-If a strict subset failed anywhere in that replay, the larger group cannot
-claim all tested subsets passed. Independently supported findings remain.
-`ANY_FAIL` counts any reported failure. Two failures can have different
-causes. A pass covers only the observed members. The planner cannot establish
-monotonicity, minimality, a unique cause or the original train's disposition.
-
-### Reading the simulation
-
-Every item arrives at time zero. The width caps running workers and
-outstanding prefixes. One simulated writer consumes results in queue order.
-Each retry costs the same and repeats the supplied outcome, even under a
-changed policy. Any HOLD freezes the line before dispatch. RED and CANCELLED
-discard speculative successors. STALE, UNAVAILABLE or an unmet requirement
-on GREEN stops the writer. The `cost_only_greens` array names GREEN
-inputs with no requirements or only NOT_APPLICABLE labels. Their success
-is a modeling assumption. They still lack applicable evidence in `explain`.
-Invalidated running work consumes a worker through completion. LANDED in
-this report is a simulated admission.
-
-The serial reference runs even when width one is absent. Compare the supplied
-history with two stress cases, a base moving away and back under another
-operation, and a policy change. P50 and P95 use nearest rank from arrival to
-modeled admission. Inspect worker cost, waste, retries and divergence from
-serial decisions.
-
-Each `delta_from_serial` subtracts width 1 for the same scenario, including
-when you omit that width from the output. Negative elapsed time means an
-earlier finish. Positive worker time means more compute. For example, a
-run taking 85 ms instead of 95 ms and using 100 worker-ms instead of 95
-reports elapsed −10 and worker +5. Percentile deltas are null without
-usable greens. A decision discrepancy withholds that run's delta. These
-are simulated durations. Record the source of each input cost separately.
-
-The text view summarizes runs. With `--json` the detailed
-ledger is limited to 32,768 attempts across all requested runs. Use fewer
-widths or `--json --summary` to retain counts without attempt lists. The
-model gives no real throughput guarantee or recommendation to enable
-parallel landing.
-
-### Comparing unsigned build evidence
-
-Keep one recipe per build. For example, archive the exact build script and
-a stable inventory of tool bytes with the builder's records. Hash the same
-files when verifying. This example covers a native Go build with CGO off.
-
-```sh
-go version -m ./kuku
-tools=$(go env GOTOOLDIR)
-(
-  set -eu
-  for tool in go compile asm link; do
-    file="$tools/$tool"
-    if [ "$tool" = go ]; then file=$(command -v go); fi
-    sum=$(sha256sum < "$file")
-    printf '%s  %s\n' "${sum%% *}" "$tool"
-  done
-) > tools.sha256
-sha256sum tools.sha256 build.sh
-```
-
-Copy the binary's GOOS/GOARCH into `platform`. Use the hash of `tools.sha256`
-as `toolchain_sha256` and the hash of `build.sh` as `build_definition_sha256`.
-The inventory includes names and order. Use the same order for each build.
-Reading through standard input keeps absolute host paths out of the list.
-Record target settings, flags and additional inputs in the build definition. Choose a public
-builder label and a unique invocation label for each execution. Never put
-private identifiers in these files. The recipe declares these values. The
-CLI cannot infer them from the artifact or prove who ran the build.
-
-```json
-{
-  "artifact_name": "kuku",
-  "platform": "linux/amd64",
-  "toolchain_sha256": "<64 lowercase hex>",
-  "build_definition_sha256": "<64 lowercase hex>",
-  "builder": "local-rebuild",
-  "invocation": "build-1",
-  "evidence": ["https://example.org/builds/1"]
-}
-```
-
-```sh
-kuku next attest --artifact ./kuku --manifest SOURCE_MANIFEST.json --recipe recipe.json > build.json
-kuku next verify --statement build.json --artifact ./kuku --manifest SOURCE_MANIFEST.json --recipe recipe.json
-kuku next compare --left build.json --right rebuild.json --json
-```
-
-Attest emits one unsigned in-toto Statement v1. This reader accepts a
-closed Kukunochi profile with a single SHA-256 subject and predicate type
-`https://github.com/prismyard/kukunochi/attestations/build/v1`. It rejects
-unrecognized fields. Use a short public label such as `kuku` for
-`artifact_name`. It cannot contain a slash, even when the artifact is
-`dist/kuku`. Labels start with an ASCII letter or digit and allow letters,
-digits and `._+-` up to 128 characters total. Builder and invocation can
-also be plain HTTPS URLs. Each of up to 32 distinct evidence references is
-a plain HTTPS URL or `sha256:` followed by 64 lowercase hex digits. Omit
-credentials, query strings, fragments and percent escapes. No URL is fetched.
-
-Use the original `kuku.source-export.v2` source manifest or its package form
-with `release_files`. Keep the exact bytes, including whitespace and any
-release rows. Recreate the statement when packaging changes the manifest.
-The reader checks declared paths, mappings and digests with required entries
-for the command, module and notices. Source and build inputs belong in the
-source inventory. Use release rows for companions such as notes. The reader
-validates the records before streaming the artifact. It cannot establish
-inventory completeness, payload contents or license compliance.
-
-Verify each statement against its own artifact, manifest and expected
-recipe. Compare reads statements alone. `same_artifact_digest` checks
-the subject digest. `same_build_inputs` compares only the platform, source
-commit, exact manifest digest, toolchain digest and build definition digest.
-The subject name, builder, invocation and ordered evidence references also
-contribute to `match`. Reordering references changes the claim. Two builds
-with identical binaries and inputs can differ solely by invocation and
-still return exit 1. A match leaves identity, custody, source reproduction
-and signatures unverified. Use the ordinary release verification process
-for distribution.
-
-### Limits and automation
-
-Example and capture emit snapshots. Attest emits a bare statement. For other
-commands, `--json` emits a `kuku.next.report.v1` envelope with `authority`
-set to false. Exit 0 means the report was produced or verification matched.
-Compare exits 1 on differences even if the binary digests match. Refused
-inputs and verification mismatches exit 1. Unknown or repeated options exit 64.
-Syntax errors precede JSON output. A refused JSON observation has a
-`refusal` field in place of `report`. A detected output write failure exits
-4. Discard any partial output. An unequal comparison returns a full report.
-Read each report's findings before acting.
-
-Options with values accept `--flag value` and `--flag=value`. Boolean flags
-such as `--json` stand alone. Inputs must be regular files. Snapshots are bounded to 2 MiB, 64 items and
-512 changes with at most 64 per item. Stack lists at most 2,048 contacts per
-category and counts omissions. Queue reports accept 512 trains and 4,096
-revisions. Trials accept at most 128 records, 256 KiB and a budget of one day.
-Simulation widths are distinct integers from 1 through 64. The artifact cap
-is 512 MiB, the manifest cap 16 MiB and each statement or recipe cap 64 KiB.
 
 ## Boughs (Local Sub-Lines)
 
@@ -869,6 +667,14 @@ Public Boughs use a **wall-first grammar**: define an immutable wall file
 create the Bough against that pinned `FILE@SHA256` wall, land checked commits
 onto the Bough, fold the Bough back into `main`, and retire it when done.
 
+**Bough checks require Linux and bubblewrap.** Install the `bubblewrap`
+package so that `/usr/bin/bwrap` is available. Kuku runs these checks
+offline in a private writable copy. This boundary is fixed for Boughs,
+even if your main line uses another isolation mode. See [the launcher
+requirements](#boundaries).
+
+These commands require completed Bough setup. If the walkthrough reported
+`PUBLIC_BOUGHS_HELD`, read [the setup guidance](#if-setup-stops) first.
 The commands below continue the walk in
 [Explicit Setup And Acceptance](#explicit-setup-and-acceptance): the same
 shell, inside `$walk/repo`, with `$profile` set. In your own project, use your
@@ -994,6 +800,7 @@ old name and still works.
 ```sh
 kuku workset create feat/ab --purpose 'add a and b'
 kuku workset collect feat/ab "$commit_a" "$commit_b"
+kuku workset show feat/ab
 main_tip=$(jj log --no-graph -r 'bookmarks(exact:"main")' -T commit_id)
 kuku workset compose feat/ab --expected "$main_tip" --preview
 kuku workset promote feat/ab --expected "$main_tip" --compose
@@ -1003,15 +810,26 @@ kuku workset close feat/ab
 
 - Inside a `kuku init` project the commands find the profile themselves, so
   `--profile FILE@SHA256` is optional.
-- `collect`, `compose` and `promote` take full 40-character commit IDs, not jj
-  names.
+- `show` prints the purpose (`PURPOSE=`) and the full member IDs (`MEMBERS=`,
+  then one `MEMBER[n]=` line each) in `--index` order. On 0.4.0, use
+  `show feat/ab --json` for those details.
+- In a project with a local profile, `collect`, `compose --expected` and both
+  revision flags on `promote` accept jj names such as `@-` or `main`. Try
+  `kuku workset compose feat/ab --expected main --preview`. Each command resolves
+  all names once against the same jj operation and prints the IDs on stderr.
+  Use the same full ID across commands to keep the preview base fixed, as above.
+  Signed profiles and 0.4.0 require full IDs.
+- If the trunk tip has moved, `compose` prints a warning on stderr and composes
+  on the supplied base. `promote` still requires the current tip. A stale Bough base refuses at compose.
 - `compose` applies the members on top of `--expected` as one straight chain of
   copies, ordered by ancestry. Its `SURVIVAL` report says whether each member's
   changes reached the candidate. Members that change the same file differently
   refuse with `BRANCH_COMPOSE_CONFLICT`; `drop` or `replace` one and compose
   again.
-- `--preview` composes, reports and removes its temporary commits. It runs no
-  checks. The jj operation log still records the temporary commits.
+- `--preview` composes and reports. It runs no checks and leaves the workset
+  record unchanged. It removes the temporary commits that nothing else
+  references and reports any it keeps. The jj operation log still records the
+  preview.
 - `promote` checks and lands the candidate. With `--compose` it composes first.
   With neither `--compose` nor `--commit` it reuses the saved composition if
   nothing changed (`CANDIDATE_SOURCE=reused`); otherwise it refuses and says why.
@@ -1028,7 +846,10 @@ kuku workset close feat/ab
   the receipt file.
 - Names may use letters, digits, `/`, `.`, `-` and `_`, up to 128 characters.
   Each part between `/` starts with a letter or digit.
-- Result codes and JSON still say `BRANCH_*` and `kuku.branch-result.v1`.
+- Omit both destination flags to choose trunk. An empty `--bough` or
+  `--destination` is a usage error (exit `64`). Use `--option=VALUE` when a value starts
+  with a dash, for example `--actor=-test`.
+- For scripts, see [Workset result compatibility](#workset-result-compatibility).
 - Worksets have been run only on Linux, with jj 0.45.1.
 
 To land a workset on a Bough instead of `main`, create it with `--bough NAME`
@@ -1038,6 +859,41 @@ squashed into one commit on that tip and land through normal Bough custody,
 which prints `BOUGH_RECEIPT=FILE@SHA256`. `--check` is refused there, because
 the wall's checks apply. `create` does not check that the Bough exists;
 `promote` refuses with `BOUGH_UNKNOWN`.
+
+### Workset result compatibility
+
+0.4.0 emits only the original result. Since 0.5.0, kuku also offers the
+workset names. Try a read-only command to choose your format
+before running a command that changes anything.
+
+```sh
+kuku workset show feat/ab --json=workset
+```
+
+Both `kuku workset` and `kuku branch` execute the operation once and print
+one JSON object. The table shows the fields for an open workset.
+
+| Option | `schema` | `code` | Compatibility fields |
+|---|---|---|---|
+| `--json` or `--json=branch` | `kuku.branch-result.v1` | `BRANCH_OPEN` | Original fields only |
+| `--json=workset` | `kuku.workset-result.v1` | `WORKSET_OPEN` | `branch_schema` = `kuku.branch-result.v1`, `branch_code` = `BRANCH_OPEN` |
+
+Existing scripts can keep `--json`, including decoders that reject unknown
+fields. For new scripts, select `--json=workset` and read `schema` and `code`.
+Treat `branch_schema` and `branch_code` as optional aliases. Both names stay
+available through the full 0.5 series. The earliest planned removal of the
+legacy output is 0.6.0, after a complete release with both names. The
+`branch` command remains.
+
+The prefix changes only for `BRANCH_*` outcomes. A shared refusal such as
+`BOUGH_SCOPE_UNVERIFIED` keeps its name. Read the reported state and exit
+code separately. For example, a successful reconciliation can establish
+that a prior promotion was refused. Changing the output format leaves
+records, member bookmarks, receipts and nested delegate results intact.
+Never repeat a promotion to change how its result is printed.
+
+Text mode keeps the original `branch` display. Where a status code is
+shown, `workset` also prints its new name in parentheses.
 
 ## Stones A (Designated Bare-Git SSH Host)
 
@@ -1158,9 +1014,14 @@ jj bookmark create main -r "$base"
 # Your own jj should also treat main as immutable; see "A Home For Kuku".
 jj config set --repo 'revset-aliases."trunk()"' 'bookmarks(exact:"main")'
 
-profile=$(HOME="$walk/kuku-client-home" kuku init --repo "$walk/repo" --home "$walk/kuku-home" \
+case "$(uname -s)" in
+  Darwin) git_tool=$(xcrun -f git) ;;
+  *)      git_tool=$(command -v git) ;;
+esac
+# This walk uses only main. A Bough hold still prints its reason.
+profile=$(HOME="$walk/kuku-client-home" kuku init --allow-boughs-held --repo "$walk/repo" --home "$walk/kuku-home" \
   --jj "$(realpath "$(command -v jj)")" \
-  --git "$(realpath "$(command -v git)")" \
+  --git "$(realpath "$git_tool")" \
   --check-tool "$(realpath "$(command -v sh)")" --check-arg check.sh)
 
 # Setup's portable kuku.toml is intentionally part of this candidate.
@@ -1355,17 +1216,22 @@ groups, a nologin shell, a private `0700` home and its own sockets. It prints
 `PASS` or `FAIL` with fixes. `kuku check-user render-units` prints systemd units
 and install steps and writes nothing. The install steps need root.
 
-In 0.4.0 no kuku command runs a check as that account, so kuku refuses the
+No kuku command runs a check as that account yet, so kuku refuses the
 setting rather than ignore it. `kuku init` refuses `--check-user NAME` and a
-`[check_user]` table in `kuku.toml`. If the local profile, the base's committed
-`.kuku/policy.json` or the candidate's names a `check_user`, `kuku check`,
-`kuku land`, `kuku qualify`, `kuku rollback`, `kuku workset promote` and Bough
-checks refuse with `CHECK_USER_UNAVAILABLE`. Two gaps remain: the trust prompt
-of `kuku check` and `kuku land` accepts a `kuku.toml` with `[check_user]`, and
-answering `yes` writes a profile that names it (every command then refuses
-until you remove it and run `kuku init` again); and after `main` was moved
-outside kuku, a recovery `kuku rollback` follows the last tip kuku landed, so a
-`check_user` only in the moved tip does not stop it. The rendered units start
+`[check_user]` table in `kuku.toml`. Since 0.5.0, the trust prompt of
+`kuku check` and `kuku land`, and guarded `kuku jj` and `kuku git`, also refuse
+a `kuku.toml` with `[check_user]` before they prompt or write a profile. If the
+local profile, the base's committed `.kuku/policy.json` or the candidate's
+names a `check_user`, `kuku check`, `kuku land`, `kuku qualify`,
+`kuku rollback`, `kuku workset promote` and Bough checks refuse with
+`CHECK_USER_UNAVAILABLE`. A profile that 0.4.0 wrote from such a `kuku.toml`
+still makes these commands refuse until you remove `[check_user]` and run
+`kuku init` again.
+One gap remains: after `main` was moved outside kuku, a recovery
+`kuku rollback` follows the last tip kuku landed, so a `check_user` only in
+the moved tip does not stop it. When the moved tip's `.kuku/policy.json` sets
+a `check_user`, the rollback prints one `ROLLBACK_UNACCEPTED_TIP_POLICY` line
+on stderr. It does not block the rollback. The rendered units start
 `RUNNER serve-check-user`, which kuku does not provide.
 
 ## What Is Pinned
@@ -1430,7 +1296,8 @@ A complete run you can execute in a disposable directory is in
 - **What has been run:** the 30-step end-to-end run (`version`, `init`,
   `check`, `land`) passes on an Apple M4 with macOS 26.7, for both builds. The
   `amd64` build ran there under translation. It has not been run on an Intel
-  Mac. With the 0.4.0 binaries it passes there again, for both builds.
+  Mac. It passed there again with the 0.4.0 binaries, for both builds. The
+  0.5.0 binaries have not been run on macOS yet.
   Worksets and receipts have been run only on Linux. `kuku bough`, `kuku stones`,
   `kuku shim`, `kuku workset` and `kuku receipt` have not been tried on macOS
   yet. `kuku check-user audit` works only on Linux.
@@ -1476,9 +1343,17 @@ A complete run you can execute in a disposable directory is in
     ancestor directories up to `/` are root-owned and not group- or
     world-writable (`launcher=root-owned-nonwritable`), while pinned mode
     verifies an exact SHA-256 (`launcher=pinned-sha256`).
-  - If a requested boundary cannot be set up, `kuku check` refuses rather than
-    falling back. Its `isolation:` line names the selected boundary (`kuku land`
-    does not print an `isolation:` line).
+  - If the requested boundary is unavailable, the check refuses. `kuku check`
+    prints the selected boundary on its `isolation:` line. Since 0.5.0,
+    local `kuku land`, `kuku qualify` and `kuku rollback` report the boundary
+    used for fresh checks in the same words. Look for `isolation:` on stdout
+    after a success or on stderr after a refusal. With `--json`, read the
+    optional `isolation` field in `kuku.local-land-result.v1`.
+  - A refusal before the check stage omits the field and line. If no launch
+    can be confirmed during the check stage, the report says
+    `no check launch confirmed`. A cache hit says `not run (reused checks)`.
+    A boundary describes how a check ran. Read the check result separately
+    to see whether it passed.
   - The `arm64` seccomp filter bytecode is built and unit-checked on the build
     host; it has not yet been executed on `arm64` hardware. Output and time
     limits alone are not a security boundary.
@@ -1492,9 +1367,8 @@ A complete run you can execute in a disposable directory is in
   multi-machine provider settings are rejected rather than silently ignored.
   Joining another machine's group through multi-machine `stones` is not yet
   available.
-- The next Guard generation (parallel landing through a new install, adaptive
-  room capacity, guarded room closing) is built in the maintainers' source and
-  not enabled yet; see the Release Notes.
+- This release keeps landings serial. It leaves workspace limits and cleanup
+  to the operator. See the [release notes](RELEASE_NOTES.md) for planned changes.
 - A different invoking JJ project, changed repository identity, drifted tool
   bytes, conflicting selected refs, or an uncertain earlier mutation refuses.
 - Do not automatically retry an unknown mutation outcome. Inspect its named

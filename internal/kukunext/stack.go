@@ -529,4 +529,3 @@ func (r StackReport) Text() string {
 	b.WriteByte('\n')
 	return b.String()
 }
-

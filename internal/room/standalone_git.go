@@ -102,4 +102,3 @@ func (b *Standalone) rawTree(ctx context.Context, commit string, parents []strin
 	}
 	return tree, entries, nil
 }
-

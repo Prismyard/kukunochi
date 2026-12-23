@@ -76,4 +76,3 @@ func (lines Lines) BoughReference(id string) (Reference, error) {
 	}
 	return ProtectedReference(lines.BoughPrefix + id)
 }
-

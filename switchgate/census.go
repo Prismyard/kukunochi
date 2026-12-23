@@ -184,4 +184,3 @@ func lineVerdicts(in Inputs, lock *Lock, p *Project) []LineVerdict {
 	}
 	return out
 }
-

@@ -219,4 +219,3 @@ func (entry *packSyncEntry) recheck(root *os.Root) error {
 func samePackEntry(a, b os.FileInfo) bool {
 	return os.SameFile(a, b) && a.Mode() == b.Mode() && (a.IsDir() || a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()))
 }
-

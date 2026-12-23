@@ -1186,4 +1186,3 @@ func (w *writer) verifyCancellation(s Snapshot, pos int, next Span, reservation,
 	}
 	return w.recheck()
 }
-

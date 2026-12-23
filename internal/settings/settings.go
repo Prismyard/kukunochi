@@ -379,7 +379,7 @@ func newConfiguration(d DTO, allowLegacyPath bool) (Configuration, error) {
 		d.Registrar = &copy
 	}
 	if d.Policy == "wild" && profile.IsReservedRepository(r.Repository) {
-		return Configuration{}, errors.New("the canonical house repository requires its embedded house policy")
+		return Configuration{}, errors.New(`this repository path is reserved; policy "wild" cannot manage it`)
 	}
 	for _, p := range []string{r.Repository, r.Receipts, r.State, r.Plans, r.Workspaces, r.Install, r.Boughs} {
 		if !absolute(p) {
@@ -405,7 +405,7 @@ func newConfiguration(d DTO, allowLegacyPath bool) (Configuration, error) {
 	}
 	if d.Policy == "house" {
 		if validateHouseConfiguration == nil {
-			return Configuration{}, errors.New("House policy requires its source-owned adapter")
+			return Configuration{}, errors.New(`settings policy "house" is not available in this build; use policy "wild"`)
 		}
 		if err := validateHouseConfiguration(d); err != nil {
 			return Configuration{}, err
@@ -653,4 +653,3 @@ func WildDefaults(repository, home string) (DTO, error) {
 	d.Qualification.TrainAllocatorRoot = d.AllocatorRoot()
 	return d, nil
 }
-

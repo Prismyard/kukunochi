@@ -160,4 +160,3 @@ func Freeze(c Configuration, destination string) (state.Reference, error) {
 	}
 	return freezeConfiguration(c, destination)
 }
-

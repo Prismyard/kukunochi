@@ -480,4 +480,3 @@ func (n Number) AddZero() Number {
 	}
 	return NewComputedNumber(n.binary64 + 0)
 }
-

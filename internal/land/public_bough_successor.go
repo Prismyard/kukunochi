@@ -340,6 +340,7 @@ func (b *PublicBoughBackend) ExecuteSuccessor(ctx context.Context, raw []byte) (
 	if runErr != nil || result.Exit != 0 {
 		return nil, errors.Join(runErr, errors.New("successor native effect is uncertain; never replay"))
 	}
+	b.confirmContainedExit(fd)
 	final, err := b.operation(ctx)
 	if err != nil {
 		return nil, err
@@ -386,4 +387,3 @@ func (b *PublicBoughBackend) verifySuccessorHistoryProof(ctx context.Context, n 
 	}
 	return actual, nil
 }
-

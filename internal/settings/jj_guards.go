@@ -105,4 +105,3 @@ func (g *JJGuards) Validate() error {
 	}
 	return nil
 }
-

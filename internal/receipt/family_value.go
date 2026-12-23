@@ -126,4 +126,3 @@ func (v jsonView) keys() ([]string, bool) {
 func (v jsonView) marshalCompactSorted() ([]byte, error) {
 	return v.ops.marshalCompactSorted(v.raw)
 }
-

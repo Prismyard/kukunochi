@@ -1423,4 +1423,3 @@ func (s *offStreams) seal() ([]byte, []byte) {
 	s.sealed = true
 	return append([]byte{}, s.stdout...), append([]byte{}, s.stderr...)
 }
-

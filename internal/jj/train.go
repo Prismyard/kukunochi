@@ -170,4 +170,3 @@ func (r Reader) VerifyTrainComposition(ctx context.Context, root string, c Train
 const TrainCardHouse = "house"
 
 const TrainCardBasis = "guard train landing room; release is never inferred"
-

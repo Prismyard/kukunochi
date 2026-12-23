@@ -187,4 +187,3 @@ func (b *Standalone) ObserveMember(ctx context.Context, name, head, candidate st
 	sample.At = time.Now().UTC()
 	return sample, nil
 }
-

@@ -48,4 +48,3 @@ func (g *NetworkGuard) Release() error {
 	g.machine = nil
 	return err
 }
-

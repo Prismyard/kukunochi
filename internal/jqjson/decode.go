@@ -560,4 +560,3 @@ func runeIdentity(input []rune) string {
 	}
 	return string(raw)
 }
-

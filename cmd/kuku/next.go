@@ -373,4 +373,3 @@ func nextExample() kukunext.Snapshot {
 	}
 	return s
 }
-

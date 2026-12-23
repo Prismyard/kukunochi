@@ -32,4 +32,3 @@ func LocalGenerationLease(ctx context.Context) (*receipt.GenerationLease, error)
 	}
 	return lease, nil
 }
-

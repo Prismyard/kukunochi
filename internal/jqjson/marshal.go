@@ -180,4 +180,3 @@ func (m *marshaler) string(text string) {
 	}
 	m.out.WriteByte('"')
 }
-

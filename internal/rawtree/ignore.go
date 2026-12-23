@@ -396,4 +396,3 @@ func parseIgnoreMatches(raw []byte, paths []string) (map[string]ignoreMatch, err
 	}
 	return matches, nil
 }
-

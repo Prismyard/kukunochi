@@ -182,4 +182,3 @@ func (c *Client) exchange(ctx context.Context, request Request, bundle *bytes.Re
 	}
 	return response.Result, nil
 }
-

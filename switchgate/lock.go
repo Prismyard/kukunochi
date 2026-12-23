@@ -329,4 +329,3 @@ func validIdentity(i Identity) bool {
 func validLineID(id string) bool {
 	return id == "trunk" || strings.HasPrefix(id, "bough.") && validBoughID(strings.TrimPrefix(id, "bough."))
 }
-

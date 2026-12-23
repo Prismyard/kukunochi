@@ -582,4 +582,3 @@ func recordUTC(s string) bool {
 }
 
 func ArgvDigest(argv []string) string { raw, _ := json.Marshal(argv); return recordDigest(raw) }
-

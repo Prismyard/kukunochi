@@ -424,4 +424,3 @@ func validPath(value string) bool {
 }
 
 func pathSet(values []string) ([]string, error) { return stringSet(values, validPath) }
-

@@ -258,8 +258,18 @@ func writePublicWall(p publicBoughArgs, d settings.DTO) (reference string, err e
 		return "", err
 	}
 	dir := filepath.Dir(p.output)
-	if _, workspace, err := kukulocal.CallerDirectory(dir, ""); err != nil || workspace != "" {
-		return "", errors.Join(errors.New("wall output must be outside project workspaces"), err)
+	if _, workspace, err := kukulocal.CallerDirectory(dir, ""); err != nil {
+		return "", &publicBoughDiagnosticError{
+			code:  "BOUGH_WALL_INCOMPLETE",
+			cause: fmt.Errorf("wall output %q must be outside project workspaces: %w", p.output, err),
+			fix:   "choose a private --output path outside any Git or Jujutsu repository (not under the enclosing repository named above)",
+		}
+	} else if workspace != "" {
+		return "", &publicBoughDiagnosticError{
+			code:  "BOUGH_WALL_INCOMPLETE",
+			cause: fmt.Errorf("wall output %q (in %q) must be outside project workspace %q", p.output, dir, workspace),
+			fix:   "choose a private --output path outside any Git or Jujutsu repository (not inside the workspace named above)",
+		}
 	}
 
 	roots := d.Roots
@@ -474,6 +484,9 @@ func writeFoldResult(p publicBoughArgs, result kukufold.FoldResult, out io.Write
 		err = json.NewEncoder(out).Encode(result)
 	} else {
 		_, err = fmt.Fprintf(out, "%s %s  phase=%s primary=%q primary_proven=%t record=%q\n", p.name, result.State, result.Phase, result.Primary, result.PrimaryProven, result.Record)
+		if err == nil && result.Receipt != "" {
+			_, err = fmt.Fprintf(out, "Receipt: %s\n", result.Receipt)
+		}
 	}
 	return errors.Join(outcome, err)
 }
@@ -518,6 +531,9 @@ func runPublicBoughAction(ctx context.Context, p publicBoughArgs, cfg settings.C
 	}
 	roots, snapshot, err := kukulocal.PublicBoughSnapshot(ctx, cfg)
 	if err != nil {
+		if uninit := diagnoseUninitializedPublicBoughs(ctx, cfg, p.profile, p.action, err); uninit != nil {
+			return uninit
+		}
 		return err
 	}
 	switch p.action {
@@ -635,6 +651,17 @@ func runPublicBough(ctx context.Context, args []string, out, diag io.Writer) int
 			return 0
 		}
 	}
+	var diagErr *publicBoughDiagnosticError
+	if errors.As(err, &diagErr) {
+		return boughFailure(diag, diagErr.code, diagErr.cause, diagErr.fix)
+	}
+	if errors.Is(err, qualification.ErrOffDescendantContainmentUnavailable) || strings.Contains(err.Error(), "OFF_DESCENDANT_CONTAINMENT_UNAVAILABLE") {
+		code := "BOUGH_INCOMPLETE"
+		if p.action == "check" || p.action == "list" || p.action == "show" {
+			code = "BOUGH_REFUSED"
+		}
+		return boughFailure(diag, code, err, "local Bough checks require Linux with bubblewrap (bwrap) installed at a root-owned path; install bubblewrap and run the command again")
+	}
 
 	switch p.action {
 	case "list", "show":
@@ -649,4 +676,3 @@ func runPublicBough(ctx context.Context, args []string, out, diag io.Writer) int
 		return boughFailure(diag, "BOUGH_INCOMPLETE", err, "inspect kuku bough show "+p.name+" using the original profile. Recover only with the original record")
 	}
 }
-

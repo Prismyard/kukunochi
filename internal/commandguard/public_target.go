@@ -78,4 +78,3 @@ func ObservePublicTarget(ctx context.Context, q Request, kind, executable string
 	}
 	return target, nil
 }
-

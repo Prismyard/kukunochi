@@ -54,4 +54,3 @@ func (c ConfigSource) ObserveConfigStrings(repository string, paths ...[]string)
 	}
 	return values, nil
 }
-

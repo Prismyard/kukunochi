@@ -31,4 +31,3 @@ func ConfirmInitOrigin(roots Roots, original Genesis) (Checkpoint, error) {
 	}
 	return checkpoint, nil
 }
-

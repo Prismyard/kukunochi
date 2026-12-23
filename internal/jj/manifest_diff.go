@@ -38,4 +38,3 @@ func (r Reader) ManifestDiffTo(ctx context.Context, root, operation, from, to st
 	}
 	return &QueryFailure{Stderr: append([]byte(nil), result.Stderr...), Exit: result.Exit, Err: failure}
 }
-

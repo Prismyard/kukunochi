@@ -742,4 +742,3 @@ func (t *PortableTree) verify(ctx context.Context, directory string, trackedOnly
 	}
 	return ctx.Err()
 }
-

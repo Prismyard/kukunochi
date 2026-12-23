@@ -98,4 +98,3 @@ func stableProjectRepositoryPointer(before, after os.FileInfo) bool {
 	y, yok := after.Sys().(*syscall.Stat_t)
 	return xok && yok && x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
-

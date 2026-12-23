@@ -102,4 +102,3 @@ func sampleExistingLease(path string) (sample existingLeaseSample, err error) {
 	}
 	return sample, nil
 }
-

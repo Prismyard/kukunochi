@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"strconv"
 
 	"github.com/prismyard/kukunochi/internal/boughpublic"
@@ -152,14 +153,14 @@ func heldProjectReason(held *kukusetup.ErrPublicBoughsHeld, observed heldProject
 		return "kuku could not complete a check it needs before making this copy ready for Boughs, so it did not start."
 	case "ENROLLED", "ENROLLED_DUTY_REQUIRES_D_T2":
 		if observed.disposition.Kind() == kukusetup.PublicBoughNoSetup && observed.mainUsable {
-			return "This project has been part of a Stones group on this machine, so its Boughs follow the group, and that path isn't in this build yet. A fresh copy does not change that."
+			return "This project has been part of a Stones group on this machine, so its Boughs follow the group, and that path isn't in this build yet. A fresh copy does not change that. Continue using kuku check and kuku land on main here (pass --allow-boughs-held to kuku init if a script needs exit 0), or use a separate, never-enrolled repository for local Boughs."
 		}
-		return "This project has been part of a Stones group on this machine, so its Boughs follow the group, and that path isn't in this build yet. A fresh copy does not get Boughs either, but its main line works."
+		return "This project has been part of a Stones group on this machine, so its Boughs follow the group, and that path isn't in this build yet. A fresh copy does not get Boughs either, but its main line works. Use kuku check and kuku land on main in a fresh copy (pass --allow-boughs-held to kuku init if a script needs exit 0), or use a separate, never-enrolled repository for local Boughs."
 	case "NEVER_ENROLLED_UNPROVEN":
 		if observed.mainUsable && !observed.finished {
-			return "kuku could not confirm that this project was never in a Stones group on this machine, so it will not create Boughs here. A fresh copy does not get past this check either."
+			return "kuku could not confirm that this project was never in a Stones group on this machine, so it will not create Boughs here. A fresh copy does not get past this check either. Continue using kuku check and kuku land on main here (pass --allow-boughs-held to kuku init if a script needs exit 0); to enable local Boughs, inspect the Check and Path below (for example, unexpected files or permissions under /etc/kukunochi or /var/lib/kukunochi)."
 		}
-		return "kuku could not confirm that this project was never in a Stones group on this machine, so it will not continue here. A fresh copy does not get Boughs either, but its main line works."
+		return "kuku could not confirm that this project was never in a Stones group on this machine, so it will not continue here. A fresh copy does not get Boughs either, but its main line works. Use kuku check and kuku land on main in a fresh copy (pass --allow-boughs-held to kuku init if a script needs exit 0); to enable local Boughs, inspect the Check and Path below (for example, unexpected files or permissions under /etc/kukunochi or /var/lib/kukunochi)."
 	case "ATTEMPT_BINDING", "REPOSITORY_CHANGED", "HOME_CHANGED":
 		return "This copy's folders, or the settings it was set up with (such as the main line's name or the Bough prefix), no longer match kuku's record of setting up Boughs here."
 	case "ATTEMPT_PROFILE_CHANGED":
@@ -257,3 +258,103 @@ func writeHeldProjectDiagnostic(diag io.Writer, retained *retainedPublicBoughHol
 	return nil
 }
 
+type publicBoughDiagnosticError struct {
+	code  string
+	fix   string
+	cause error
+}
+
+func (e *publicBoughDiagnosticError) Error() string { return e.cause.Error() }
+func (e *publicBoughDiagnosticError) Unwrap() error { return e.cause }
+
+func diagnoseUninitializedPublicBoughs(ctx context.Context, cfg settings.Configuration, profileRef, action string, snapErr error) *publicBoughDiagnosticError {
+	return diagnoseUninitializedPublicBoughsWith(ctx, cfg, profileRef, action, snapErr, runtime.GOOS, switchgate.CaptureNeverEnrolled)
+}
+
+func diagnoseUninitializedPublicBoughsWith(
+	ctx context.Context,
+	cfg settings.Configuration,
+	profileRef, action string,
+	snapErr error,
+	platform string,
+	neverEnrolled func(context.Context, string) (*switchgate.NeverEnrolledWitness, error),
+) *publicBoughDiagnosticError {
+	var fault *boughpublic.Fault
+	if !errors.As(snapErr, &fault) || fault == nil || fault.Code != "INCOMPLETE" || fault.Reason != "public store" {
+		return nil
+	}
+	d := cfg.View()
+	if d.RepositoryIdentity == nil {
+		return nil
+	}
+	raw, err := state.Encode(*d.RepositoryIdentity)
+	if err != nil {
+		return nil
+	}
+	roots := boughpublic.Roots{Boughs: d.Roots.Boughs, State: d.Roots.State, RepositorySHA256: state.Digest(raw)}
+	initState, classErr := boughpublic.ClassifyInit(roots)
+	if classErr != nil || (initState != boughpublic.InitNone && initState != boughpublic.InitLegacyOnly) {
+		return nil
+	}
+	const prefix = "Boughs are not initialized on this copy (no public Bough store exists; nothing was changed). "
+	if platform != "linux" {
+		return &publicBoughDiagnosticError{
+			code:  "BOUGH_NOT_INITIALIZED",
+			cause: errors.New(prefix + "Boughs need Linux in this build."),
+			fix:   "no Bough operation was started, so do not run kuku bough recover; the main line still works here, and local Boughs require Linux",
+		}
+	}
+	if initState == boughpublic.InitLegacyOnly {
+		return &publicBoughDiagnosticError{
+			code:  "BOUGH_NOT_INITIALIZED",
+			cause: errors.New(prefix + "This copy already has Boughs from an earlier kuku; they are not moved automatically."),
+			fix:   "no Bough operation was started, so do not run kuku bough recover; the main line still works here, and public Boughs require a fresh copy of the repository in another folder",
+		}
+	}
+	if ref, parseErr := state.ParseReference(profileRef); parseErr == nil {
+		if lease, release, leaseErr := receipt.AcquireExistingGenerationLease(ctx, d.Roots.Receipts); leaseErr == nil {
+			disp, dispErr := kukusetup.ObservePublicBoughDisposition(ctx, cfg, ref, lease)
+			recheckErr := errors.Join(lease.Recheck(), release())
+			if recheckErr == nil && disp.Kind() == kukusetup.PublicBoughHeld {
+				if hold, ok := disp.Hold(); ok {
+					held := &kukusetup.ErrPublicBoughsHeld{Path: hold.Path, Check: hold.Check, Cause: dispErr}
+					reason := heldProjectReason(held, heldProjectObservation{disposition: disp})
+					return &publicBoughDiagnosticError{
+						code:  "BOUGH_NOT_INITIALIZED",
+						cause: fmt.Errorf("%s%s (Check: %s, Path: %s)", prefix, reason, strconv.QuoteToGraphic(hold.Check), strconv.QuoteToGraphic(hold.Path)),
+						fix:   "no Bough operation was started, so do not run kuku bough recover; run kuku init to inspect why Boughs are held on this copy",
+					}
+				}
+			}
+		}
+	}
+	if neverEnrolled != nil {
+		w, wErr := neverEnrolled(ctx, roots.RepositorySHA256)
+		if w != nil {
+			_ = w.Close()
+		}
+		if wErr != nil {
+			held := &kukusetup.ErrPublicBoughsHeld{Path: d.Roots.State, Check: "NEVER_ENROLLED_UNPROVEN", Cause: wErr}
+			var ne *switchgate.NeverEnrolledError
+			if errors.As(wErr, &ne) && ne != nil {
+				held.Path = ne.Path
+				held.Check = ne.Reason + "/" + ne.Check
+			}
+			reason := heldProjectReason(held, heldProjectObservation{mainUsable: true})
+			return &publicBoughDiagnosticError{
+				code:  "BOUGH_NOT_INITIALIZED",
+				cause: fmt.Errorf("%s%s (Check: %s, Path: %s)", prefix, reason, strconv.QuoteToGraphic(held.Check), strconv.QuoteToGraphic(held.Path)),
+				fix:   "no Bough operation was started, so do not run kuku bough recover; run kuku init to inspect the init-time Bough hold on this copy. The main line still works, and Boughs cannot be created on a machine or project that does not pass the Stones-group check",
+			}
+		}
+	}
+	fix := "no Bough operation was started, so do not run kuku bough recover; run kuku init to inspect Bough readiness on this copy, or initialize a fresh copy of the repository in another folder for Boughs"
+	if action == "list" || action == "show" {
+		fix = "this copy has no initialized Bough store; run kuku init to inspect Bough readiness on this copy, or initialize a fresh copy of the repository in another folder for Boughs"
+	}
+	return &publicBoughDiagnosticError{
+		code:  "BOUGH_NOT_INITIALIZED",
+		cause: errors.New(prefix + "This copy was set up without Boughs, and kuku begins making a copy ready for Boughs only when it first sets the copy up."),
+		fix:   fix,
+	}
+}

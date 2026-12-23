@@ -274,4 +274,3 @@ func absolute(p, label string) error {
 	}
 	return nil
 }
-

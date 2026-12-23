@@ -533,4 +533,3 @@ func NativeExecutableDigest(path string) (string, error) {
 	}
 	return digest, nil
 }
-

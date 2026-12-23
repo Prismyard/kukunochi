@@ -358,4 +358,3 @@ func VerifyWorkerProcess(expectedUID, expectedGID, forbiddenCallerUID int) error
 	}
 	return VerifyWorkerCreds(creds, expectedUID, expectedGID, forbiddenCallerUID)
 }
-

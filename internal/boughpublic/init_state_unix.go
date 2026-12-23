@@ -283,4 +283,3 @@ func (p *initObservation) inspect(r Roots) (InitState, error) {
 	}
 	return InitAnchoredSeq0Exact, nil
 }
-

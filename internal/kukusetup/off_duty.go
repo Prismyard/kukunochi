@@ -137,4 +137,3 @@ func (v *offDutyVerifier) VerifyCheckpoint(checkpoint boughpublic.Checkpoint) (e
 	}
 	return nil
 }
-

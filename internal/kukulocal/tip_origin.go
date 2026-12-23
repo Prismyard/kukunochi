@@ -372,4 +372,3 @@ func latestLocalCompletion(ctx context.Context, snapshot receipt.RootSnapshot, p
 func ExternalTipNotice(primary, tip string) string {
 	return primary + " is at " + tip + ", which kuku did not land (it was moved with jj or git). Ordinary landing is refused; follow the configured recovery remedy to check or restore a recorded tree."
 }
-

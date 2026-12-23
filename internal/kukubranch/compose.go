@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"reflect"
 	"sort"
@@ -122,7 +123,30 @@ func quoteJJString(s string) string {
 	return b.String()
 }
 
-func composeGroup(
+func composeGroup(ctx context.Context, reader jj.Reader, d settings.DTO, guardFile *os.File, groupName, expected string, members []Member, beforeOp string, recheck func(context.Context) error) (ComposeRecord, string, []byte, error) {
+	return composeGroupWithWarning(ctx, reader, d, guardFile, groupName, expected, members, beforeOp, recheck, nil)
+}
+
+func warnComposeBase(w io.Writer, refs []jj.BookmarkBinding, primary, expected string) error {
+	for _, ref := range refs {
+		if ref.Name != primary || ref.Remote != nil {
+			continue
+		}
+		if !ref.Present || ref.Conflict || ref.Normal == nil || !state.Hex(*ref.Normal, 40) ||
+			len(ref.Removed) != 0 || len(ref.Added) != 1 || ref.Added[0] != *ref.Normal {
+			break
+		}
+		if *ref.Normal == expected {
+			return nil
+		}
+		_, err := fmt.Fprintf(w, "warning: --expected %s differs from the current trunk tip %s (%q). Composing on the supplied commit.\n", expected, *ref.Normal, primary)
+		return err
+	}
+	_, err := fmt.Fprintf(w, "warning: cannot verify --expected %s against a single local trunk tip (%q).\n", expected, primary)
+	return err
+}
+
+func composeGroupWithWarning(
 	ctx context.Context,
 	reader jj.Reader,
 	d settings.DTO,
@@ -132,6 +156,7 @@ func composeGroup(
 	members []Member,
 	beforeOp string,
 	recheck func(context.Context) error,
+	warn io.Writer,
 ) (ComposeRecord, string, []byte, error) {
 	var composed ComposeRecord
 	if !state.Hex(expected, 40) {
@@ -162,7 +187,16 @@ func composeGroup(
 	if err != nil {
 		return composed, "", nil, err
 	}
-	beforeTargets, err := workspaceTargets(ctx, reader, d.Roots.Repository, beforeOp, nil)
+	view, err := captureWorkspaceTargets(ctx, reader, d.Roots.Repository, beforeOp, nil)
+	if err != nil {
+		return composed, "", nil, err
+	}
+	if warn != nil {
+		if err := warnComposeBase(warn, view.Refs, d.Lines().Primary, expected); err != nil {
+			return composed, "", nil, errors.Join(errors.New("could not report compose base before composition"), err)
+		}
+	}
+	beforeTargets, err := json.Marshal(view)
 	if err != nil {
 		return composed, "", nil, err
 	}
@@ -1189,4 +1223,3 @@ func FormatSurvivalLines(s *SurvivalReport) string {
 	}
 	return b.String()
 }
-

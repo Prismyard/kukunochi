@@ -278,14 +278,14 @@ func CheckPrimaryScope(ctx context.Context, cfg settings.Configuration, ref stat
 				return fmt.Errorf("%w: %w", ErrBoughScopeUnverified, err)
 			}
 			if !legacy {
-				return fmt.Errorf("%w: public Bough custody requires local OFF primary admission", ErrBoughScopeUnverified)
+				return fmt.Errorf("%w: public Bough custody requires a local profile with Stones off", ErrBoughScopeUnverified)
 			}
 			return nil
 		}
-		return fmt.Errorf("%w: branch promotion requires a local OFF or legacy House primary profile", ErrBoughScopeUnverified)
+		return fmt.Errorf("%w: branch promotion requires a local profile with Stones off", ErrBoughScopeUnverified)
 	}
 	if d.Policy != "wild" || d.RepositoryIdentity == nil {
-		return fmt.Errorf("%w: local OFF promotion requires a verified wild repository identity", ErrBoughScopeUnverified)
+		return fmt.Errorf("%w: local promotion with Stones off requires a verified repository identity", ErrBoughScopeUnverified)
 	}
 	if err := settings.VerifyRepositoryIdentity(d.Roots.Repository, *d.RepositoryIdentity); err != nil {
 		return fmt.Errorf("%w: %w", ErrBoughScopeUnverified, err)
@@ -321,7 +321,7 @@ type legacyRootOrderFailure interface {
 func LegacyRootRecoveryRemedy(err error) string {
 	var legacy legacyRootOrderFailure
 	if !errors.As(err, &legacy) {
-		return "inspect the retained guard history"
+		return "inspect the retained guard history (see kuku help receipt)"
 	}
 	roots := "receipt roots " + strings.Join(legacy.LegacyRootTransactions(), ", ")
 	reason := "unavailable"
@@ -398,7 +398,7 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 		return WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate}, &kukupolicy.Error{
 			Code:    "CHECK_USER_UNAVAILABLE",
 			Message: "check_user is not available in this release",
-			Fix:     "remove [check_user] from kuku.toml and re-run kuku init; dedicated check-user execution is not available in this release",
+			Fix:     "remove check_user from the selected profile (or remove [check_user] from kuku.toml and re-run kuku init); dedicated check-user execution is not available in this release",
 		}, asJSON, streams)
 	}
 	if d.RepositoryIdentity == nil {
@@ -492,6 +492,7 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 	}
 	var delta []boughpublic.Change
 	var publicScopes publicPrimaryScopeState
+	var externalTipTree *bundle.PortableTree
 	checkScopes := func(ctx context.Context) error {
 		held, err := land.LocalGenerationLease(ctx)
 		if err != nil {
@@ -506,6 +507,7 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 					if err != nil {
 						return nil, errors.Join(ErrCommittedInput, err)
 					}
+					externalTipTree = scopeBase
 				}
 				delta, err = primaryStructuralDelta(scopeBase, checkTree)
 				if err != nil {
@@ -536,6 +538,14 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 	if err != nil {
 		return WriteResult(land.LocalResult{}, err, asJSON, streams)
 	}
+	wallOmitted, err := qualification.OmittedWallChecks(d.Qualification, wallSets, paths, selected)
+	if err != nil {
+		return WriteResult(land.LocalResult{}, err, asJSON, streams)
+	}
+	var omittedChecks []land.LocalCheckOmitted
+	for _, o := range wallOmitted {
+		omittedChecks = append(omittedChecks, land.LocalCheckOmitted{ID: o.ID, Class: o.Class, Reason: o.Reason})
+	}
 	checks := make([]land.LocalCheckSpec, 0, len(selected)+len(extras))
 	for _, check := range selected {
 		checks = append(checks, land.LocalCheckSpec{ID: check.ID, Argv: append([]string{}, check.Argv...), SHA256: check.SHA256})
@@ -550,6 +560,9 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 			committedPolicySHA256 = resolved.PolicySHA256
 			for idx, id := range resolved.CheckIDs {
 				checks[idx].CommittedID = id
+			}
+			for _, id := range resolved.UnselectedIDs {
+				omittedChecks = append(omittedChecks, land.LocalCheckOmitted{ID: id, Reason: "not selected"})
 			}
 		}
 	} else if err := kukucheck.RefuseCommittedCheckUser(baseTree, checkTree); err != nil {
@@ -606,6 +619,7 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 		return WriteResult(land.LocalResult{}, errors.New("configured and extra checks exceed 64 commands"), asJSON, streams)
 	}
 	var executedChecks []land.LocalCheckResult
+	var isolation string
 	recheck := func(ctx context.Context) error {
 
 		ctx = withToolDigests(ctx)
@@ -711,7 +725,15 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 			if err != nil || portable.Tree() != observed.CandidateTree || portable.Tree() != checkTree.Tree() {
 				return nil, errors.New("the exact committed candidate tree differs from the selected check inputs")
 			}
-			results, err := localCommittedChecks(ctx, d, configuration.Digest(), portable, request.Checks, streams)
+
+			isolation = "no check launch confirmed"
+			observedCtx := qualification.WithCheckIsolationObserver(ctx, func(boundary string) {
+				isolation = boundary
+			})
+			results, err := localCommittedChecks(observedCtx, d, configuration.Digest(), portable, request.Checks, streams)
+			if len(results) > 0 && results[0].Reuse != nil {
+				isolation = "not run (reused checks)"
+			}
 			if err == nil {
 				err = verifyCheckInterpreters(ctx, d, request.Checks, results)
 			}
@@ -738,7 +760,7 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 			return err
 		},
 	}
-	request := land.LocalRequest{PolicyBase: baseCommit, CommittedPolicySHA256: committedPolicySHA256, QualifyOnly: qualify, ExternalRollback: externalRollback, Candidate: candidate, Expected: expected, Actor: actor, RollbackOf: good, Checks: checks}
+	request := land.LocalRequest{PolicyBase: baseCommit, CommittedPolicySHA256: committedPolicySHA256, QualifyOnly: qualify, ExternalRollback: externalRollback, Candidate: candidate, Expected: expected, Actor: actor, RollbackOf: good, Checks: checks, OmissionsStatus: receipt.PortableOmissionsRecorded, ChecksOmitted: omittedChecks}
 	discarded := false
 	if good != "" {
 
@@ -784,7 +806,61 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 		}
 		err = &fixNote{error: err, note: note}
 	}
-	return writeLocalResult(result, localRecoveryError(d, reference, err), asJSON, streams, good != "")
+	rc := writeLocalResult(result, localRecoveryError(d, reference, err), asJSON, streams, good != "", isolation)
+	if rc == 0 && err == nil && externalRollback && result.State == "LANDED" && result.TerminalPublished && streams.Stderr != nil {
+		if msg := externalTipCheckUserAdvisory(ctx, gitDir, expected, baseCommit, good, checkTree, result.Candidate, externalTipTree, executedChecks); msg != "" {
+			_, _ = fmt.Fprintln(streams.Stderr, msg)
+		}
+	}
+	return rc
+}
+
+func externalTipCheckUserAdvisory(ctx context.Context, gitDir, movedTip, policyBase, goodCommit string, restoredTree *bundle.PortableTree, restoringCommit string, tipTree *bundle.PortableTree, checks []land.LocalCheckResult) string {
+	if !state.Hex(movedTip, 40) || !state.Hex(policyBase, 40) || !state.Hex(goodCommit, 40) || !state.Hex(restoringCommit, 40) || restoredTree == nil {
+		return ""
+	}
+	if tipTree == nil {
+		var err error
+		tipTree, err = buildLocalPortable(ctx, gitDir, movedTip, 0)
+		if err != nil {
+			return ""
+		}
+	}
+	raw, err := tipTree.ReadFile(kukucheck.PolicyPath, kukupolicy.MaxPolicyBytes)
+	if err != nil {
+		return ""
+	}
+	p, err := kukupolicy.Decode(raw)
+	if err != nil || p.CheckUser == nil {
+		return ""
+	}
+	ran, reused := 0, 0
+	for _, ch := range checks {
+		if ch.Reuse != nil {
+			reused++
+		} else {
+			ran++
+		}
+	}
+	var checkPhrase string
+	switch {
+	case len(checks) == 0:
+		checkPhrase = "No checks ran under verified policy base " + policyBase
+	case reused == 0:
+		checkPhrase = "Checks ran as the caller under verified policy base " + policyBase
+	case ran == 0:
+		checkPhrase = "Checks were reused from an exact-tree green qualification under verified policy base " + policyBase
+	default:
+		checkPhrase = "Checks ran as the caller or were reused from an exact-tree green qualification under verified policy base " + policyBase
+	}
+	restoringPolicyClause := "its .kuku/policy.json configures no check_user"
+	if _, rerr := restoredTree.ReadFile(kukucheck.PolicyPath, kukupolicy.MaxPolicyBytes); errors.Is(rerr, os.ErrNotExist) {
+		restoringPolicyClause = "carries no .kuku/policy.json (configures no check_user)"
+	}
+	return fmt.Sprintf(
+		"ROLLBACK_UNACCEPTED_TIP_POLICY: moved tip %s was not landed by kuku; its check_user setting (%s) governs nothing. %s on restored commit %s (tree %s); the restoring commit %s has %s as its parent and %s.",
+		movedTip, p.CheckUser.Describe(), checkPhrase, goodCommit, restoredTree.Tree(), restoringCommit, movedTip, restoringPolicyClause,
+	)
 }
 
 func requireLocalChecks(d settings.DTO, base, candidate *bundle.PortableTree, checks []land.LocalCheckSpec) (kukucheck.CommittedResolution, error) {
@@ -836,23 +912,23 @@ func localCheckIdentity(d settings.DTO, tree string, results []land.LocalCheckRe
 func CallerDirectory(cwd, repository string) (string, string, error) {
 	physical, err := filepath.EvalSymlinks(cwd)
 	if err != nil || !filepath.IsAbs(physical) {
-		return "", "", errors.New("CALLER_PROJECT_UNREADABLE: invoking directory cannot be resolved")
+		return "", "", fmt.Errorf("CALLER_PROJECT_UNREADABLE: invoking directory %q cannot be resolved", cwd)
 	}
 	for directory := physical; ; directory = filepath.Dir(directory) {
 		info, err := os.Lstat(filepath.Join(directory, ".jj"))
 		if err == nil {
 			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-				return "", "", errors.New("CALLER_PROJECT_UNREADABLE: invoking workspace metadata is malformed or aliased")
+				return "", "", fmt.Errorf("CALLER_PROJECT_UNREADABLE: invoking workspace metadata at %q (for %q) is malformed or aliased", filepath.Join(directory, ".jj"), physical)
 			}
 			return physical, directory, nil
 		}
 		if !errors.Is(err, os.ErrNotExist) {
-			return "", "", errors.New("CALLER_PROJECT_UNREADABLE: invoking workspace metadata cannot be inspected")
+			return "", "", fmt.Errorf("CALLER_PROJECT_UNREADABLE: invoking workspace metadata at %q (for %q) cannot be inspected", filepath.Join(directory, ".jj"), physical)
 		}
 		if _, err := os.Lstat(filepath.Join(directory, ".git")); err == nil {
-			return "", "", errors.New("CALLER_PROJECT_MISMATCH: invoking Git project is not a configured jj workspace")
+			return "", "", fmt.Errorf("CALLER_PROJECT_MISMATCH: invoking Git project at %q (enclosing %q) is not a configured jj workspace", directory, physical)
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return "", "", errors.New("CALLER_PROJECT_UNREADABLE: invoking Git project cannot be inspected")
+			return "", "", fmt.Errorf("CALLER_PROJECT_UNREADABLE: invoking Git project at %q (enclosing %q) cannot be inspected", directory, physical)
 		}
 		if directory == filepath.Dir(directory) {
 			return repository, "", nil
@@ -950,10 +1026,10 @@ func localChangedPaths(base, candidate *bundle.PortableTree) ([]string, error) {
 }
 
 func WriteResult(result land.LocalResult, err error, asJSON bool, streams guardruntime.Streams) int {
-	return writeLocalResult(result, err, asJSON, streams, false)
+	return writeLocalResult(result, err, asJSON, streams, false, "")
 }
 
-func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams guardruntime.Streams, rollback bool) int {
+func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams guardruntime.Streams, rollback bool, isolation string) int {
 	code, fix := "LOCAL_LINE_LANDED", ""
 	if result.State == "QUALIFIED" {
 		code = "LOCAL_LINE_QUALIFIED"
@@ -966,7 +1042,7 @@ func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams g
 	}
 	if err != nil {
 		message = err.Error()
-		code, fix = "LOCAL_LAND_REFUSED", "inspect the exact expected tip, configured checks and retained receipt hold; prepare a fresh candidate only after resolving the named refusal"
+		code, fix = "LOCAL_LAND_REFUSED", "run kuku status and kuku doctor to inspect the expected tip, configured checks, and any retained receipt hold (see kuku help receipt); run kuku check after resolving the refusal and prepare a fresh candidate"
 		var admission interface{ Diagnostic() []byte }
 		if errors.As(err, &admission) {
 			diagnostic := admission.Diagnostic()
@@ -1045,9 +1121,15 @@ func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams g
 		raw, marshalErr := json.Marshal(result)
 		var object map[string]any
 		if marshalErr != nil || json.Unmarshal(raw, &object) != nil {
-			return WriteResult(result, errors.Join(err, errors.New("local result serialization failed"), marshalErr), false, streams)
+			return writeLocalResult(result, errors.Join(err, errors.New("local result serialization failed"), marshalErr), false, streams, rollback, isolation)
 		}
 		object["schema"], object["code"], object["fix"] = "kuku.local-land-result.v1", code, fix
+		if isolation != "" {
+			object["isolation"] = isolation
+		}
+		if landingReceipt != "" {
+			object["receipt"] = landingReceipt
+		}
 		if err != nil {
 			object["error"] = message
 			if object["state"] == nil || object["state"] == "" {
@@ -1055,7 +1137,7 @@ func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams g
 			}
 		}
 		if writeErr := json.NewEncoder(streams.Stdout).Encode(object); writeErr != nil {
-			return WriteResult(result, errors.Join(err, fmt.Errorf("local result output failed: %w", writeErr)), false, streams)
+			return writeLocalResult(result, errors.Join(err, fmt.Errorf("local result output failed: %w", writeErr)), false, streams, rollback, isolation)
 		}
 	} else if err == nil {
 		label := "LANDED"
@@ -1066,27 +1148,50 @@ func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams g
 			label = "ROLLED BACK"
 		}
 		if _, writeErr := fmt.Fprintf(streams.Stdout, "%s. main is now %s.\n", label, result.Candidate); writeErr != nil {
-			return WriteResult(result, fmt.Errorf("local result output failed: %w", writeErr), false, streams)
+			return writeLocalResult(result, fmt.Errorf("local result output failed: %w", writeErr), false, streams, rollback, isolation)
 		}
 		if landingReceipt != "" {
-			if _, writeErr := fmt.Fprintf(streams.Stdout, "Receipt: %s\n", zshcompat.PasteWord(landingReceipt)); writeErr != nil {
-				return WriteResult(result, fmt.Errorf("local result output failed: %w", writeErr), false, streams)
+			if _, writeErr := fmt.Fprintf(streams.Stdout, "Receipt: %s\n", displayReceiptRef(landingReceipt)); writeErr != nil {
+				return writeLocalResult(result, fmt.Errorf("local result output failed: %w", writeErr), false, streams, rollback, isolation)
 			}
 		}
 		if rollback {
 			if _, writeErr := fmt.Fprintln(streams.Stdout, "To move your working copy onto it: jj rebase -s @ -d main"); writeErr != nil {
-				return WriteResult(result, fmt.Errorf("local result output failed: %w", writeErr), false, streams)
+				return writeLocalResult(result, fmt.Errorf("local result output failed: %w", writeErr), false, streams, rollback, isolation)
+			}
+		}
+		if isolation != "" {
+			if _, writeErr := fmt.Fprintf(streams.Stdout, "isolation: %s\n", isolation); writeErr != nil {
+				return writeLocalResult(result, fmt.Errorf("local result output failed: %w", writeErr), false, streams, rollback, isolation)
 			}
 		}
 	}
 	if err != nil {
 		if !asJSON {
+			if isolation != "" {
+				_, _ = fmt.Fprintf(streams.Stderr, "isolation: %s\n", isolation)
+			}
 			message, fix = humanLocalRefusal(result, err, message, fix)
 		}
 		_, _ = fmt.Fprintf(streams.Stderr, "TRUNK_GATE_REFUSED: %s: %s\nfix: %s\n", code, strconv.QuoteToGraphic(message), strconv.QuoteToGraphic(fix))
 		return 1
 	}
 	return 0
+}
+
+func displayReceiptRef(ref string) string {
+	if ref == "" {
+		return ""
+	}
+	for i := 0; i < len(ref); i++ {
+		c := ref[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '/' || c == '.' || c == '_' || c == '-' || c == '@' || c == ':' || c == '+' || c == '=' {
+			continue
+		}
+		return zshcompat.PasteWord(ref)
+	}
+	return ref
 }
 
 func humanLocalRefusal(result land.LocalResult, err error, message, fix string) (string, string) {
@@ -1114,6 +1219,9 @@ func humanLocalRefusal(result land.LocalResult, err error, message, fix string) 
 	if strings.Contains(fix, "CHECK lines above") {
 		fix += "; after fixing and editing the commit, its commit ID changes: land the new one, shown by jj log --no-graph -r @- -T commit_id"
 	}
+	message = strings.ReplaceAll(message, "BIFROST_", "")
+	message = strings.ReplaceAll(message, "House policy", "project policy")
+	fix = strings.ReplaceAll(fix, "House policy", "project policy")
 	return message, fix
 }
 
@@ -1287,4 +1395,3 @@ func localCheckEnvironment(executionPath, home, tmp string) []string {
 func CheckCommand(input, environment []string) ([]string, []string, error) {
 	return kukupolicy.CheckCommand(input, environment)
 }
-

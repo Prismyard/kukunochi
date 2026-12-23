@@ -190,4 +190,3 @@ func ValidateScopeProof(raw []byte, base, head string) error {
 	}
 	return nil
 }
-

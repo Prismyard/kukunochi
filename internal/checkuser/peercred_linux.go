@@ -35,4 +35,3 @@ func ReadPeerCred(conn *net.UnixConn) (PeerCred, error) {
 	}
 	return cred, nil
 }
-

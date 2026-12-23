@@ -320,4 +320,3 @@ func readFrame(r io.Reader, limit int) ([]byte, error) {
 	}
 	return buf, nil
 }
-

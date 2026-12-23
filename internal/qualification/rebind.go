@@ -540,4 +540,3 @@ func ExecutableDigest(path string) (string, error) {
 	}
 	return digest, nil
 }
-

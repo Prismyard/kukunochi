@@ -218,4 +218,3 @@ func (s PredecessorStore) RecheckQualifyingScope(ctx context.Context, reader jj.
 	}
 	return reader.RecheckLandingScopeAfter(ctx, captured, chain)
 }
-

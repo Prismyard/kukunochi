@@ -24,4 +24,3 @@ func ReadLedgerRecord(raw []byte) (LedgerRecord, error) {
 	}
 	return row, nil
 }
-

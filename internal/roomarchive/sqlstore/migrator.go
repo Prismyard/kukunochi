@@ -13,4 +13,3 @@ func NewMigrator(store *Store, cfg roomarchive.MigrateConfig) *roomarchive.Recon
 func MigrateFilesystem(ctx context.Context, store *Store, cfg roomarchive.MigrateConfig) (roomarchive.MigrateReport, error) {
 	return NewMigrator(store, cfg).Run(ctx)
 }
-

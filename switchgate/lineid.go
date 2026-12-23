@@ -93,4 +93,3 @@ func settingsValidBookmark(facts SettingsFacts, bookmark string) bool {
 	lines := settings.ProtectedLines{Primary: facts.Primary, BoughPrefix: facts.BoughPrefix}
 	return lines.Validate() == nil && settings.ValidateProtectedReference(bookmark) == nil && !strings.HasPrefix(bookmark, "lock.")
 }
-

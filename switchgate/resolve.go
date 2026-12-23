@@ -353,4 +353,3 @@ func validDecisionFacts(d DecisionFacts) bool {
 		((d.Phase == "CLAIMED" || d.Phase == "PREPARED") && d.HoldRecordSHA256 == "" ||
 			(d.Phase == "HOLD" || d.Phase == "APPLIED" || d.Phase == "RELEASING") && state.Hex(d.HoldRecordSHA256, 64))
 }
-

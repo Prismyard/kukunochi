@@ -522,4 +522,3 @@ func ReadQueueHistory(ctx context.Context, path string) (map[string][]QueueEntry
 	}
 	return history, nil
 }
-

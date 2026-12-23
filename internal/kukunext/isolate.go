@@ -433,4 +433,3 @@ func (r IsolationReport) Text() string {
 	}
 	return b.String()
 }
-

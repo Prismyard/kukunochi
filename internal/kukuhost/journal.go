@@ -594,4 +594,3 @@ func (tx *lockedJournal) writeRecord(record journalRecord) error {
 	}
 	return tx.store.ConfirmDurable(name, raw)
 }
-

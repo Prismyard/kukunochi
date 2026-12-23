@@ -187,4 +187,3 @@ func (p *CheckIsolationPolicy) Describe() string {
 		return "unknown"
 	}
 }
-

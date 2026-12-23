@@ -67,4 +67,3 @@ func RunProcessTo(ctx context.Context, spec ProcessSpec, stdout io.Writer) Proce
 	result.Err = errors.Join(result.Err, runErr, copyErr)
 	return result
 }
-

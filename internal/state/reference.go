@@ -203,4 +203,3 @@ func Encode(value any) ([]byte, error) {
 	}
 	return append(raw, '\n'), nil
 }
-

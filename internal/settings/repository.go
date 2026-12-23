@@ -100,4 +100,3 @@ func VerifyRepositoryIdentity(root string, pin RepositoryIdentity) error {
 	}
 	return nil
 }
-

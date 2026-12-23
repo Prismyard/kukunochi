@@ -2193,4 +2193,3 @@ func syncRootDir(root *os.Root) error {
 	}
 	return errors.Join(f.Sync(), f.Close())
 }
-

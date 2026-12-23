@@ -132,4 +132,3 @@ func (r Reader) Fingerprint(ctx context.Context, root, operation, candidate, rep
 	}
 	return FileFingerprint{SHA256: hex.EncodeToString(writer.digest.Sum(nil)), Bytes: writer.bytes, ContainsNUL: writer.containsNUL}, nil
 }
-

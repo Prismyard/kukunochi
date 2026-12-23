@@ -698,4 +698,3 @@ func (v *processTaskSnapshot) MountLeases(ctx context.Context, index processObje
 	slices.Sort(paths)
 	return slices.Compact(paths), errors.Join(faults...)
 }
-

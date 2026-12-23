@@ -252,4 +252,3 @@ func ReadReturned(path string) (Returned, error) {
 	}
 	return DecodeReturned(raw)
 }
-

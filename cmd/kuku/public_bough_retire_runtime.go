@@ -68,4 +68,3 @@ func writePublicBoughRetireResult(p publicBoughArgs, result kukuretire.Result, o
 	}
 	return errors.Join(outcome, err)
 }
-

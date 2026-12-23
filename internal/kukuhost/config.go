@@ -278,4 +278,3 @@ func (s SSHConfig) SSHArgs() ([]string, error) {
 	}
 	return append(args, "--", s.Host, s.RemoteCommand, "stones", "receive"), nil
 }
-

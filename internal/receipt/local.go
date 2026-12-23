@@ -60,27 +60,35 @@ type LocalCheckReuse struct {
 	SourceSHA256 string `json:"source_sha256"`
 }
 
+type LocalCheckOmitted struct {
+	ID     string `json:"id"`
+	Class  string `json:"class,omitempty"`
+	Reason string `json:"reason"`
+}
+
 type LocalIntent struct {
-	PreviousTransaction   string             `json:"previous_transaction,omitempty"`
-	PolicyBase            string             `json:"policy_base,omitempty"`
-	QualifyOnly           bool               `json:"qualify_only,omitempty"`
-	ExternalRollback      bool               `json:"external_rollback,omitempty"`
-	Schema                string             `json:"schema"`
-	Authority             bool               `json:"authority"`
-	Projection            string             `json:"projection"`
-	Transaction           string             `json:"transaction"`
-	ReceiptRoot           string             `json:"receipt_root"`
-	Repository            string             `json:"repository"`
-	PrimaryRef            string             `json:"primary_ref"`
-	SettingsSHA256        string             `json:"settings_sha256"`
-	CommittedPolicySHA256 string             `json:"committed_policy_sha256,omitempty"`
-	Expected              string             `json:"expected"`
-	Candidate             string             `json:"candidate"`
-	Actor                 string             `json:"actor"`
-	RollbackOf            string             `json:"rollback_of"`
-	Qualified             LocalObservation   `json:"qualified"`
-	Checks                []LocalCheckResult `json:"checks"`
-	CreatedAt             string             `json:"created_at"`
+	PreviousTransaction   string              `json:"previous_transaction,omitempty"`
+	PolicyBase            string              `json:"policy_base,omitempty"`
+	QualifyOnly           bool                `json:"qualify_only,omitempty"`
+	ExternalRollback      bool                `json:"external_rollback,omitempty"`
+	Schema                string              `json:"schema"`
+	Authority             bool                `json:"authority"`
+	Projection            string              `json:"projection"`
+	Transaction           string              `json:"transaction"`
+	ReceiptRoot           string              `json:"receipt_root"`
+	Repository            string              `json:"repository"`
+	PrimaryRef            string              `json:"primary_ref"`
+	SettingsSHA256        string              `json:"settings_sha256"`
+	CommittedPolicySHA256 string              `json:"committed_policy_sha256,omitempty"`
+	Expected              string              `json:"expected"`
+	Candidate             string              `json:"candidate"`
+	Actor                 string              `json:"actor"`
+	RollbackOf            string              `json:"rollback_of"`
+	Qualified             LocalObservation    `json:"qualified"`
+	Checks                []LocalCheckResult  `json:"checks"`
+	OmissionsStatus       string              `json:"omissions_status,omitempty"`
+	ChecksOmitted         []LocalCheckOmitted `json:"checks_omitted,omitempty"`
+	CreatedAt             string              `json:"created_at"`
 }
 
 type LocalTerminal struct {
@@ -175,6 +183,109 @@ func ValidateLocalChecks(specs []LocalCheckSpec, results []LocalCheckResult) err
 	return nil
 }
 
+func ValidateLocalOmissions(status string, omitted []LocalCheckOmitted, checks []LocalCheckResult, committedPolicySHA256 string) error {
+	switch status {
+	case "", PortableOmissionsNotRecorded:
+		if len(omitted) > 0 {
+			return errors.New("local receipt omitted checks require omissions_status=recorded")
+		}
+		return nil
+	case PortableOmissionsRecorded:
+	default:
+		return errors.New("local receipt omissions_status is invalid")
+	}
+	if len(omitted) > portableMaxOmitted {
+		return errors.New("local receipt omitted checks exceed limit")
+	}
+	seen := make(map[string]bool, len(omitted))
+	seenIDs := make(map[string]bool, len(omitted))
+	for _, o := range omitted {
+		if !localText(o.ID) || len(o.ID) > 256 || !localText(o.Reason) || len(o.Reason) > portableMaxTextBytes {
+			return errors.New("local receipt omitted check requires bounded non-empty id and reason")
+		}
+		if o.Class != "" && (!localText(o.Class) || len(o.Class) > 128) {
+			return errors.New("local receipt omitted check class is invalid")
+		}
+		key := o.ID + "\x00" + o.Class
+		if seen[key] {
+			return errors.New("local receipt omitted check is duplicated")
+		}
+		seen[key] = true
+		seenIDs[o.ID] = true
+	}
+	for _, ch := range checks {
+		if ch.Reuse == nil {
+			continue
+		}
+		id := ch.ID
+		if committedPolicySHA256 != "" && ch.CommittedID != "" {
+			id = ch.CommittedID
+		}
+		if !seenIDs[id] {
+			return errors.New("local receipt reused green check must be named in checks_omitted")
+		}
+	}
+	return nil
+}
+
+func MergeLocalOmissions(status, committedPolicySHA256 string, configured []LocalCheckOmitted, checks []LocalCheckResult) ([]LocalCheckOmitted, error) {
+	switch status {
+	case "", PortableOmissionsNotRecorded:
+		if len(configured) > 0 {
+			return nil, errors.New("local receipt omitted checks require omissions_status=recorded")
+		}
+		return nil, nil
+	case PortableOmissionsRecorded:
+	default:
+		return nil, errors.New("local receipt omissions_status is invalid")
+	}
+	out := make([]LocalCheckOmitted, 0, len(configured)+len(checks))
+	seen := make(map[string]bool, len(configured)+len(checks))
+	add := func(item LocalCheckOmitted) error {
+		key := item.ID + "\x00" + item.Class
+		if seen[key] {
+			return nil
+		}
+		seen[key] = true
+		out = append(out, item)
+		return nil
+	}
+	for _, o := range configured {
+		if err := add(o); err != nil {
+			return nil, err
+		}
+	}
+	for _, ch := range checks {
+		if ch.Reuse == nil {
+			continue
+		}
+		id := ch.ID
+		if committedPolicySHA256 != "" && ch.CommittedID != "" {
+			id = ch.CommittedID
+		}
+		if err := add(LocalCheckOmitted{ID: id, Reason: "reused green"}); err != nil {
+			return nil, err
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0; j-- {
+			a, b := out[j-1], out[j]
+			if a.ID < b.ID || (a.ID == b.ID && (a.Class < b.Class || (a.Class == b.Class && a.Reason <= b.Reason))) {
+				break
+			}
+			out[j-1], out[j] = out[j], out[j-1]
+		}
+	}
+	if err := ValidateLocalOmissions(status, out, checks, committedPolicySHA256); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func canonicalLocal(raw []byte, value any) error {
 	if len(raw) == 0 || len(raw) > 16<<20 {
 		return errors.New("local receipt size")
@@ -244,6 +355,9 @@ func DecodeLocalPair(intentRaw, terminalRaw []byte, policy ValidationPolicy) (Lo
 		specs[n] = check.LocalCheckSpec
 	}
 	if err := ValidateLocalChecks(specs, i.Checks); err != nil {
+		return i, t, err
+	}
+	if err := ValidateLocalOmissions(i.OmissionsStatus, i.ChecksOmitted, i.Checks, i.CommittedPolicySHA256); err != nil {
 		return i, t, err
 	}
 	if t.Observed == nil || !validLocalObservation(*t.Observed) {
@@ -430,4 +544,3 @@ func ValidateLocalPredecessor(intent LocalIntent, snapshot RootSnapshot, policy 
 	}
 	return fmt.Errorf("%w: proposed local causal predecessor is not a retained completed head", ErrReceiptValidation)
 }
-

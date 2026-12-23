@@ -125,4 +125,3 @@ func (r *Recovery) validateFor(s Submission) error {
 	}
 	return nil
 }
-

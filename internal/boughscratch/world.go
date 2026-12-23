@@ -262,4 +262,3 @@ func (s *World) Close() error {
 	})
 	return s.err
 }
-

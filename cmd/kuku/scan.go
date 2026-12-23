@@ -251,4 +251,3 @@ func writeScanReportAtomic(dst string, raw []byte) error {
 	}
 	return nil
 }
-

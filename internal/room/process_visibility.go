@@ -663,4 +663,3 @@ func ProcessVisibilityFrame(v ProcessVisibility) []byte {
 	}
 	return []byte(b.String())
 }
-

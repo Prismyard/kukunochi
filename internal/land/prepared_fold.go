@@ -29,17 +29,22 @@ type FoldPreparation struct {
 	ProfileSHA256, CheckPolicySHA256 string
 	Specs                            []LocalCheckSpec
 	Results                          []LocalCheckResult
+	OmissionsStatus                  string
+	ChecksOmitted                    []LocalCheckOmitted
 
 	HeldOrigin *boughpublic.Event
 }
 
 type PreparedFold struct {
-	intent    boughpublic.Intent
-	record    state.Reference
-	source    string
-	candidate *bundle.PortableTree
-	specs     []LocalCheckSpec
-	results   []LocalCheckResult
+	intent            boughpublic.Intent
+	record            state.Reference
+	source            string
+	candidate         *bundle.PortableTree
+	checkPolicySHA256 string
+	specs             []LocalCheckSpec
+	results           []LocalCheckResult
+	omissionsStatus   string
+	checksOmitted     []LocalCheckOmitted
 }
 
 func (p *PreparedFold) Intent() boughpublic.Intent      { return p.intent }
@@ -104,6 +109,9 @@ func PrepareFold(ctx context.Context, input FoldPreparation) (result *PreparedFo
 			return refuse(errors.New("prepared fold requires fresh checks"))
 		}
 	}
+	if err := receipt.ValidateLocalOmissions(input.OmissionsStatus, input.ChecksOmitted, input.Results, ""); err != nil {
+		return refuse(err)
+	}
 	current, err := bundle.BuildPortable(ctx, input.ObjectSource, i.Candidate, bundle.DefaultPortableMaxBytes)
 	if err != nil || current.Digest() != input.Candidate.Digest() {
 		return refuse(errors.Join(errors.New("private object source differs from the checked exact manifest"), err))
@@ -118,7 +126,11 @@ func PrepareFold(ctx context.Context, input FoldPreparation) (result *PreparedFo
 		return refuse(errors.Join(errors.New("candidate is not the exact ordered two-parent composition"), readErr, closeErr))
 	}
 	specs, results := cloneFoldChecks(input.Specs, input.Results)
-	return &PreparedFold{intent: i, record: input.Record, source: input.ObjectSource, candidate: current, specs: specs, results: results}, nil
+	var omitted []LocalCheckOmitted
+	if len(input.ChecksOmitted) > 0 {
+		omitted = append([]LocalCheckOmitted(nil), input.ChecksOmitted...)
+	}
+	return &PreparedFold{intent: i, record: input.Record, source: input.ObjectSource, candidate: current, checkPolicySHA256: input.CheckPolicySHA256, specs: specs, results: results, omissionsStatus: input.OmissionsStatus, checksOmitted: omitted}, nil
 }
 
 func cloneFoldChecks(specs []LocalCheckSpec, results []LocalCheckResult) ([]LocalCheckSpec, []LocalCheckResult) {
@@ -138,4 +150,3 @@ func cloneFoldChecks(specs []LocalCheckSpec, results []LocalCheckResult) ([]Loca
 	}
 	return s, r
 }
-

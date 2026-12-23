@@ -48,4 +48,3 @@ func processBoundary(ctx context.Context) ProcessBoundary {
 	b, _ := ctx.Value(processBoundaryKey{}).(ProcessBoundary)
 	return b
 }
-

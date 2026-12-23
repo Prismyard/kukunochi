@@ -29,4 +29,3 @@ func PasteWord(value string) string {
 	quoted.WriteByte('\'')
 	return quoted.String()
 }
-

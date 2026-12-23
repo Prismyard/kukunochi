@@ -34,4 +34,3 @@ func ValidatePendingGenerationIntent(record RootRecord, policy ValidationPolicy)
 	}
 	return nil
 }
-

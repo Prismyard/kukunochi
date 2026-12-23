@@ -197,4 +197,3 @@ func validateAllocatorGit(c Config) error {
 	}
 	return nil
 }
-

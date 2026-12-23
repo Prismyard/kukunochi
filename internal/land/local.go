@@ -24,6 +24,7 @@ type LocalWorkspace = receipt.LocalWorkspace
 type LocalObservation = receipt.LocalObservation
 type LocalCheckSpec = receipt.LocalCheckSpec
 type LocalCheckResult = receipt.LocalCheckResult
+type LocalCheckOmitted = receipt.LocalCheckOmitted
 
 type localGenerationFileKey struct{}
 
@@ -45,6 +46,8 @@ type LocalRequest struct {
 	Actor                 string
 	RollbackOf            string
 	Checks                []LocalCheckSpec
+	OmissionsStatus       string
+	ChecksOmitted         []LocalCheckOmitted
 }
 
 type LocalResult struct {
@@ -125,6 +128,9 @@ func localRequestValid(r LocalRequest, preparing bool) bool {
 			seenCommitted[check.CommittedID] = true
 		}
 		seen[check.ID] = true
+	}
+	if err := receipt.ValidateLocalOmissions(r.OmissionsStatus, r.ChecksOmitted, nil, r.CommittedPolicySHA256); err != nil {
+		return false
 	}
 	return true
 }
@@ -310,7 +316,7 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 		if err != nil {
 			return result, err
 		}
-		if request.PolicyBase != original.PolicyBase || request.CommittedPolicySHA256 != original.CommittedPolicySHA256 || request.QualifyOnly != original.QualifyOnly || request.ExternalRollback != original.ExternalRollback || request.Expected != original.Expected || request.Actor != original.Actor || request.RollbackOf != original.RollbackOf || !reflect.DeepEqual(request.Checks, original.Checks) || original.Candidate != "" && request.Candidate != original.Candidate || !localRequestValid(request, false) {
+		if request.PolicyBase != original.PolicyBase || request.CommittedPolicySHA256 != original.CommittedPolicySHA256 || request.QualifyOnly != original.QualifyOnly || request.ExternalRollback != original.ExternalRollback || request.Expected != original.Expected || request.Actor != original.Actor || request.RollbackOf != original.RollbackOf || !reflect.DeepEqual(request.Checks, original.Checks) || request.OmissionsStatus != original.OmissionsStatus || !reflect.DeepEqual(request.ChecksOmitted, original.ChecksOmitted) || original.Candidate != "" && request.Candidate != original.Candidate || !localRequestValid(request, false) {
 			return result, localFailure("local preparation changed the declared transaction contract")
 		}
 		if t.Discard != nil {
@@ -379,7 +385,11 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 	result.TransactionID = string(receipt.FamilyLocalRef) + "-" + hex.EncodeToString(nonce[:])
 	result.IntentPath = filepath.Join(t.ReceiptRoot, result.TransactionID+".intent.json")
 	result.TerminalPath = filepath.Join(t.ReceiptRoot, result.TransactionID+".terminal.json")
-	intent := receipt.LocalIntent{PreviousTransaction: previous, PolicyBase: request.PolicyBase, Schema: receipt.LocalIntentSchema, Projection: "none", Transaction: result.TransactionID, ReceiptRoot: t.ReceiptRoot, Repository: t.Repository, PrimaryRef: t.PrimaryReference, SettingsSHA256: t.SettingsSHA256, CommittedPolicySHA256: request.CommittedPolicySHA256, Expected: request.Expected, Candidate: request.Candidate, Actor: request.Actor, RollbackOf: request.RollbackOf, QualifyOnly: request.QualifyOnly, ExternalRollback: request.ExternalRollback, Qualified: qualified, Checks: checks, CreatedAt: t.Now().UTC().Format(time.RFC3339Nano)}
+	omittedChecks, err := receipt.MergeLocalOmissions(request.OmissionsStatus, request.CommittedPolicySHA256, request.ChecksOmitted, checks)
+	if err != nil {
+		return result, localFailure(err.Error())
+	}
+	intent := receipt.LocalIntent{PreviousTransaction: previous, PolicyBase: request.PolicyBase, Schema: receipt.LocalIntentSchema, Projection: "none", Transaction: result.TransactionID, ReceiptRoot: t.ReceiptRoot, Repository: t.Repository, PrimaryRef: t.PrimaryReference, SettingsSHA256: t.SettingsSHA256, CommittedPolicySHA256: request.CommittedPolicySHA256, Expected: request.Expected, Candidate: request.Candidate, Actor: request.Actor, RollbackOf: request.RollbackOf, QualifyOnly: request.QualifyOnly, ExternalRollback: request.ExternalRollback, Qualified: qualified, Checks: checks, OmissionsStatus: request.OmissionsStatus, ChecksOmitted: omittedChecks, CreatedAt: t.Now().UTC().Format(time.RFC3339Nano)}
 	if t.Predecessor != nil {
 		if err := receipt.ValidateLocalPredecessor(intent, retainedSnapshot, t.policy()); err != nil {
 			return result, err
@@ -645,4 +655,3 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 	}
 	return result, nil
 }
-

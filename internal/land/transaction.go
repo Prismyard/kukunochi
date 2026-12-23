@@ -1161,4 +1161,3 @@ func (t Transaction) VerifyRetainedNonProjecting(ctx context.Context, nativeRaw 
 func stateReference(path string, raw []byte) state.Reference {
 	return state.Reference{Path: path, SHA256: transactionHash(raw)}
 }
-

@@ -227,4 +227,3 @@ func applyMigration(ctx context.Context, db *sql.DB, m Migration, appliedAt stri
 	}
 	return nil
 }
-

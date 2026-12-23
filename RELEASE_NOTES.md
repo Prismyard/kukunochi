@@ -1,6 +1,182 @@
-# Kukunochi 0.4.0
+# Kukunochi 0.5.0
 
-## Changes since 0.3.1
+## Changes since 0.4.0
+
+- Fixed: with check isolation (`--isolation env`, `unshare` or `bwrap`, or
+  `[isolation]` in `kuku.toml` or `.kuku/policy.json`), a green check now
+  hands back its output digest. In 0.4.0 it did not, so local `kuku land`,
+  `kuku qualify` and `kuku rollback` refused after green checks with "local
+  check 1 is missing, changed, or not green" and moved nothing. The default
+  (`isolation: none`) was not affected.
+- New: local `kuku land`, `kuku qualify` and `kuku rollback` report the
+  boundary their fresh checks ran in, in the same words as `kuku check`. The
+  `isolation:` line goes to stdout after a success and to stderr after a
+  refusal. With `--json` it is the `isolation` field of
+  `kuku.local-land-result.v1`. Reused checks report
+  `not run (reused checks)`, and a launch that cannot be confirmed reports
+  `no check launch confirmed`. A refusal before the check stage reports no
+  boundary.
+- New: receipts record omitted checks. Local land, qualify and rollback
+  receipts, Bough land records and Bough fold receipts carry
+  `omissions_status: recorded` and name each configured check that did not
+  run freshly, with its reason: `skipped by scope`, `not selected` or
+  `reused green`. `kuku receipt export` carries the list, so
+  `kuku receipt verify --forbid-omitted` passes when every configured check
+  ran freshly. It still fails when any check was left out, and on receipts
+  written by 0.4.0 (`not_recorded`).
+- `kuku bough fold` prints its receipt as `Receipt: FILE@SHA256`, and its
+  JSON carries it as `Receipt`. `kuku receipt export --terminal` takes that
+  value. Exporting a fold receipt now recovers the fold's checks, the local
+  profile digest, the tool pins and the omitted checks from the project's
+  Bough store, with `policy_source: local-profile`. The store must be next
+  to the receipt root, where kuku keeps it. `--state-dir` can name another
+  directory for the Bough anchor file only. Without the store, a fold
+  receipt still exports `policy_status: not_recorded` and
+  `omissions_status: not_recorded`.
+- Changed: in an exported Bough land receipt, `policy_sha256` is now the
+  digest of the local profile file, as for land, rollback and qualify.
+  0.4.0 used the digest of the profile's `qualification` section, so a
+  `--policy-sha256` expectation pinned to that value now fails.
+- The `--json` output of `kuku land`, `kuku qualify` and `kuku rollback` has
+  a `receipt` field with the `FILE@SHA256` unquoted. Their text `Receipt:`
+  line drops its quotes when the path holds only shell-safe characters. A
+  trunk `kuku workset promote` still prints it in single quotes. New JSON
+  keys in this release: `isolation` and `receipt` in
+  `kuku.local-land-result.v1`, `Receipt` in the `kuku bough fold` result and
+  `note` in `kuku check`. A decoder that rejects unknown keys will fail on
+  them.
+- New and opt-in: `--json=workset` on any `kuku workset` or `kuku branch`
+  action prints `kuku.workset-result.v1` with `WORKSET_*` codes, plus
+  `branch_schema` and `branch_code`. `--json` and `--json=branch` keep
+  `kuku.branch-result.v1`. Both stay available through the full 0.5 series.
+  Text from the `workset` spelling adds the new code in parentheses, for
+  example `BRANCH_OPEN feat/ab (WORKSET_OPEN)`, and refusals read
+  `BRANCH_REFUSED: (WORKSET_REFUSED) ...`. The `branch` spelling prints as
+  before. See
+  [Workset result compatibility](README.md#workset-result-compatibility).
+- Changed: a successful `kuku workset drop` reports `BRANCH_DROPPED` (or
+  `WORKSET_DROPPED`), also with plain `--json`. 0.4.0 reported the state that
+  remained, `BRANCH_OPEN` or `BRANCH_COLLECTED`.
+- In a project with a local profile, worksets accept jj names such as `@-`
+  or `main` for `collect`, `compose --expected` and `promote --expected` and
+  `--commit`. Each command resolves all names once against one jj operation
+  and prints each on stderr as `kuku: resolved "NAME" = ID`. Signed profiles
+  still need full 40-character IDs, and `promote` still requires the current
+  tip.
+- `kuku workset show NAME` prints `PURPOSE=`, `MEMBERS=` and one
+  `MEMBER[n]=` line per member, in `--index` order. When `--expected` is not
+  the current trunk tip, `kuku workset compose` prints a warning on stderr
+  and composes on the commit you gave. A stale Bough tip still refuses.
+  `compose --preview` reports
+  `PREVIEW=true (workset unchanged, preview recorded in the jj operation log)`.
+- Changed: missing workset inputs are usage errors (exit 64), found before
+  any profile lookup: `create` without `--purpose`, `collect` with no
+  commits, `compose` or `promote` without `--expected`, `reconcile` without
+  `--record`, an empty `--commit`, `--bough` or `--destination`, and an
+  option that would take the next flag as its value, such as
+  `--bough --json`. 0.4.0 used `--json` as the Bough name there. Workset
+  refusals now give a specific `fix:`: the name rules, `replace` or `drop` in
+  the same workset and then `compose --preview` after a conflict, and `list`
+  or `create` for a missing workset.
+- Changed: inside a trusted `kuku init` project, `kuku status` and
+  `kuku doctor` work without `--profile`. They read the existing trust and
+  never prompt for it or write it. 0.4.0 exited 64 with `invalid --profile`.
+  Outside a project they exit 1 with `PROJECT_CONFIG_REFUSED`.
+- New: `kuku check` returns RED with `CANDIDATE_CONFLICTED` (exit 1) before
+  it runs any check when the candidate has unresolved jj conflicts. When the
+  candidate is the base commit, it prints a `note:` line, and its JSON has
+  `note`. For a local profile, its `OUTPUT_LIMIT` and `CHECK_TIMEOUT`
+  remedies match those of `kuku land`.
+- Fixed: the trust prompt of `kuku check` and `kuku land`, and guarded
+  `kuku jj` and `kuku git`, refuse a `kuku.toml` with `[check_user]` before
+  they prompt or write a profile. `kuku check` exits 4, `kuku land` exits 1
+  with `REFUSED_BEFORE_MUTATION`, and `kuku jj` and `kuku git` exit 1. This
+  closes the first of the two gaps named in 0.4.0. When the setting is
+  refused, the `isolation:` line of `kuku check` reads `none (same uid)`.
+  0.4.0 showed the check user there, though no check ran as that account.
+  When the selected profile names a `check_user`, `CHECK_USER_UNAVAILABLE`
+  now says to remove it from the profile, or to remove `[check_user]` from
+  `kuku.toml` and run `kuku init` again.
+- Not available yet: a dedicated check user. The second gap remains: after
+  `main` was moved outside kuku, a recovery `kuku rollback` follows the last
+  tip kuku landed, so a `check_user` only in the moved tip does not stop it.
+  When the moved tip's `.kuku/policy.json` sets a `check_user`, the rollback
+  now prints one `ROLLBACK_UNACCEPTED_TIP_POLICY` line on stderr. It does not
+  block the rollback. See
+  [Dedicated check user](README.md#dedicated-check-user-not-available-yet).
+- Security: `kuku scan` opens its policy file, `SHA256SUMS`, scanner reports
+  and the files the built-in scanner reads without following symlinks. It
+  reads a file only if it is the same file it checked. The built-in scanner
+  skips a file that changed in between and reports no finding for it, as it
+  already did for unreadable files.
+- Fixed: kuku releases the receipt-store lock explicitly when no child
+  process borrowed it. Before, a process started at the same moment could
+  hold the lock briefly, so a following step could find it held. This was
+  seen in tests.
+- `kuku` with no arguments lists every command. Nested help for each workset
+  action and for `receipt export` and `receipt verify` now says more than the
+  usage line. `kuku help` with an unknown topic or an extra word exits 64 and
+  names it. 0.4.0 printed `unknown command: help`.
+- The exported source is in gofmt form. Each Go file now ends with one
+  newline; 0.4.0 added a second, so every exported file failed `gofmt -l`.
+- A local build that carries no release version prints
+  `kuku development build`. 0.4.0 printed `kuku 0.1.0` and then
+  `development build`.
+  Release binaries print their version as before.
+- `kuku help receipt` no longer says that local receipts leave omissions
+  unrecorded.
+- Worksets and receipts have been run on Linux with jj 0.45.1 only. The
+  0.5.0 binaries have not been run on macOS yet.
+
+### Upgrading from 0.4.0
+
+Do not switch a project back and forth between 0.4.0 and 0.5.0. Move it
+forward once:
+
+- If `kuku init` saves a usable main profile but Bough setup is on hold,
+  it now exits 2 instead of 1. Scripts that only need the main line can
+  use `kuku init --allow-boughs-held` to accept this outcome with exit 0.
+  Boughs stay on hold.
+- Before you install 0.5.0, finish or recover every Bough land with 0.4.0.
+  If 0.4.0 stopped a Bough land after it recorded its checks, 0.5.0 cannot
+  recover it. It refuses with "qualification omitted-check record differs
+  from complete selection".
+- Once 0.5.0 has landed in a project, do not go back to 0.4.0 there. Every
+  receipt 0.5.0 writes has an `omissions_status` key. 0.4.0 refuses a
+  receipt with a key it does not know, so it can refuse in that project.
+- If you pinned `--policy-sha256` for an exported Bough land receipt, pin it
+  again. 0.5.0 puts the digest of the whole local profile file there. 0.4.0
+  put the digest of the profile's `qualification` section, so the old pin no
+  longer matches.
+
+The release files, `SHA256SUMS` and `SHA256SUMS.sig.json` (Ed25519, the same
+publisher key `fe0b369d651dd064`) are attached to the `v0.5.0` release.
+
+## What The Release Contains
+
+This payload is exported from the exact source commit recorded in
+`SOURCE_MANIFEST.json`. It is a release-only projection of the portable
+`cmd/kuku` runtime dependency closure and the `internal/roomarchive` packages,
+not a development checkout of its originating repository. Go files are
+re-printed in gofmt form with module import paths rewritten and comments
+removed (a few platform files keep their `//go:build` line), and three of them
+are narrowed to the shipped `stones = off` setting; each entry under `files` in
+`SOURCE_MANIFEST.json` names the `transform` applied to that file.
+Source-owned installation adapters are excluded, and `*_test.go` test files
+are omitted from the exported source tree.
+
+Included commands: `init`, `check`, `land`, `rollback`, `qualify`, `status`,
+`doctor`, `config`, `workset` (also spelled `branch`), `leaf`, `bough`,
+`receipt`, `check-user` (account audit and unit preview only; no check runs
+as a dedicated account yet), `stones`, `next`, `jj`, `git`, `shim`, `scan`,
+`verify-release`, `version`, and `help`.
+
+No background services, implicit remote configuration, or automatic publication
+are included.
+
+## Kukunochi 0.4.0 Release Notes
+
+### Changes since 0.3.1
 
 - New and opt-in: worksets. `kuku workset` is the new name for
   `kuku branch`, which still works. A workset groups exact commits, copies
@@ -152,24 +328,6 @@ below still describe the rest of the tool.
 
 ## Kukunochi 0.2.0 Release Notes
 
-This payload is exported from the exact source commit recorded in
-`SOURCE_MANIFEST.json`. It is a release-only projection of the portable
-`cmd/kuku` runtime dependency closure and the `internal/roomarchive` packages,
-not a development checkout of its originating repository. Go files are
-re-printed with module import paths rewritten and comments removed (a few
-platform files keep their `//go:build` line), and three of them are narrowed
-to the shipped `stones = off` setting; each entry under `files` in
-`SOURCE_MANIFEST.json` names the `transform` applied to that file.
-Source-owned installation adapters are excluded, and `*_test.go` test files
-are omitted from the exported source tree.
-
-Included commands: `init`, `check`, `land`, `bough`, `stones`, `qualify`,
-`rollback`, `branch`, `leaf`, `config`, `shim`, `scan`, `verify-release`,
-`doctor`, `status`, `jj`, `git`, `version`, and `help`.
-
-No background services, implicit remote configuration, or automatic publication
-are included.
-
 ## 0.2.0 Highlights
 
 Items planned after `0.1.0` arrive here under `0.2.0` or remain deferred
@@ -249,8 +407,7 @@ for `0.2.0`:
   - **0.2.0 publisher signing key (`kuku.sig-suite.ed25519.v1`):**
     - `key_id`: `fe0b369d651dd064`
     - `public_key_hex`: `f5f464ce893ab1ea54fbb709104a97dce2eda770eeec41bb331eb13d6120da40`
-    - Cross-check this fingerprint against the separate out-of-band announcement
-      before trusting downloaded release artifacts.
+    - Take this key from these notes or the README, never from a download.
 - **Provenance and scope honesty:** The `0.1.0` binaries were reproduced
   byte-identical on two of the publisher's own hosts (cross-built for `arm64`);
   no provenance level under any named standard is claimed until independent
@@ -305,20 +462,21 @@ The guard's Go source has more than 500 commits, and it holds more than 3,700
 test functions in about 600 test files. The tests stay in the originating
 repository; [How to Verify](#how-to-verify) says what they establish for you.
 
-**Now.** 0.2.0 ships local protected-line landing with checked forward
-rollback, local Boughs, explicit 1:1 submission to a designated bare-Git
-host (Stones A), opt-in Linux check isolation, opt-in `PATH` shims, pre-publish
-secret/leak checks (`kuku scan`), and offline Ed25519 release verification
-(`kuku verify-release`). [Known Limits](#known-limits) names the edges.
+**Now.** Kukunochi ships local protected-line landing with checked forward
+rollback, local Boughs, worksets, portable receipts checked offline, explicit
+1:1 submission to a designated bare-Git host (Stones A), opt-in Linux check
+isolation, opt-in `PATH` shims, pre-publish secret/leak checks (`kuku scan`),
+and offline Ed25519 release verification (`kuku verify-release`).
+[Known Limits](#known-limits) names the edges.
 
-**Next.** Planned beyond 0.2.0: multi-machine Stones in the four slices named
-under [Changed](#changed), multi-machine Boughs, projected multi-line bookmark
-creation, post-quantum (ML-DSA) hybrid release signing, and an independent
-repeated-build provenance check.
+**Next.** Planned beyond this release: a dedicated check user, multi-machine
+Stones in the four slices named under [Changed](#changed), multi-machine
+Boughs, projected multi-line bookmark creation, post-quantum (ML-DSA) hybrid
+release signing, and an independent repeated-build provenance check.
 
 **Built, not enabled.** The next Guard generation, adaptive room capacity and
 guarded room closing exist in the maintainers' source and are switched off in
-0.2.0; [Changed](#changed) puts them in plain words.
+the public release; [Changed](#changed) puts them in plain words.
 
 ## Added
 
@@ -358,8 +516,10 @@ guarded room closing exist in the maintainers' source and are switched off in
   who may enroll a node, the key and identity roles, where keys and state live
   on disk, replacement and revocation, and the stated non-proofs. It ships as
   a document: no `kuku` command in 0.2.0 enrolls a node or contacts a peer.
-  The peer-discovery code that landed beside it in the originating repository
-  is not part of this export; the deferred multi-machine slices use it first.
+  Since 0.5.0 that page covers only what ships; this draft is kept unchanged
+  in `TRUST_ROOT.md` at tag `v0.4.0`. The peer-discovery code that landed
+  beside it in the originating repository is not part of this export; the
+  deferred multi-machine slices use it first.
 - **Advice-only pre-check (`kuku check`):** evaluates committed trees against
   committed `.kuku/policy.json` (or bootstrap `--policy FILE@SHA256`) using the
   caller's `PATH`, defaulting to `@-` against `main` in initialized projects.
@@ -478,7 +638,7 @@ guarded room closing exist in the maintainers' source and are switched off in
   account per `(repository, line)`, accepts linear fast-forward SHA-1
   candidates only, is supported only on a bare Git repository, and cannot
   carry 2-parent Bough fold commits. Multi-machine Stones joining and
-  synchronization (`nats`) are not shipped in 0.2.0.
+  synchronization (`nats`) are not shipped.
 - Physical repository replacement or re-creation selects a fresh identity
   namespace. It does not migrate or resolve the old namespace's receipts or
   HOLDs. Inspect and retain the old custody before deliberately initializing a
@@ -549,9 +709,11 @@ optional packaging checks and release-time acceptance runs:
    `BUILDINFO.json` companion). Run `sha256sum -c SHA256SUMS`
    inside the extracted payload to verify the listed binaries (an enclosing
    archive itself requires its own separately supplied digest). After
-   installing, `kuku version` prints `kuku 0.2.0` (for packaged `0.2.0`
-   release binaries built with `-X main.version=0.2.0 -X main.buildChannel=release`
-   and `-X main.publicSourceCommit=<tag-commit>`), `public-source <commit>`,
+   installing, `kuku version` prints `kuku` and the release version, such as
+   `kuku 0.5.0` (release binaries are built with
+   `-X main.version=<version> -X main.buildChannel=release` and
+   `-X main.publicSourceCommit=<tag-commit>`; a local build without them prints
+   `kuku development build`), `public-source <commit>`,
    `binary-sha256` (matching `SHA256SUMS`), and companion `BUILDINFO`
    verification status (`not present` when no companion
    `<binary>.BUILDINFO.json` sits beside it, or `buildinfo unavailable (...)`
@@ -566,7 +728,7 @@ optional packaging checks and release-time acceptance runs:
    publisher identity or target hardware runtime acceptance.
    The `0.1.0` binaries were reproduced byte-identical on two of the publisher's
    own hosts (cross-built for `arm64`). An independent repeated-build provenance
-   check has not yet been completed and remains planned beyond 0.2.0.
+   check has not yet been completed and remains planned.
 5. **Runtime acceptance walkthroughs (`amd64` and `arm64`):** The
    [Explicit Setup And Acceptance](README.md#explicit-setup-and-acceptance)
    procedure exercises `kuku init`, `kuku check`, `kuku land`, stale
@@ -577,11 +739,13 @@ optional packaging checks and release-time acceptance runs:
 6. **Publisher release signature and disclosure:** A plain SHA-256 checksum
    verifies byte consistency with the payload, not publisher identity
    (`checksum != release signature`). Releases are **Ed25519-signed;
-   post-quantum (ML-DSA) hybrid planned**. The `0.2.0` publisher signing key is
-   `key_id` `fe0b369d651dd064` (`suite_id` `kuku.sig-suite.ed25519.v1`,
-   `public_key_hex` `f5f464ce893ab1ea54fbb709104a97dce2eda770eeec41bb331eb13d6120da40`).
-   Cross-check this public key against the separate out-of-band location named
-   in the release announcement and verify both the detached
-   `SHA256SUMS.sig.json` signature and every file checksum offline with
-   `kuku verify-release --dir . --pubkey f5f464ce893ab1ea54fbb709104a97dce2eda770eeec41bb331eb13d6120da40 --tag v0.2.0`.
+   post-quantum (ML-DSA) hybrid planned**. The publisher signing key, the same
+   since 0.2.0, is `key_id` `fe0b369d651dd064` (`suite_id`
+   `kuku.sig-suite.ed25519.v1`, `public_key_hex`
+   `f5f464ce893ab1ea54fbb709104a97dce2eda770eeec41bb331eb13d6120da40`).
+   Take this key from these notes or the README, never from a download: a key
+   read from the downloaded signature would let the download choose its own
+   identity. Verify both the detached `SHA256SUMS.sig.json` signature and every
+   file checksum offline with the exact tag you expect, such as `v0.5.0`:
+   `kuku verify-release --dir . --pubkey f5f464ce893ab1ea54fbb709104a97dce2eda770eeec41bb331eb13d6120da40 --tag v0.5.0`.
    See [SECURITY.md](SECURITY.md) before evaluating untrusted repositories.

@@ -55,4 +55,3 @@ func QualifyAndFold(ctx context.Context, scope *Scope, payload []byte, qualify Q
 	}
 	return GuardedFold(ctx, sealed, scope, payload, acquire, fold)
 }
-

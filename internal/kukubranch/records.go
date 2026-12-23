@@ -382,4 +382,3 @@ func validMemberBookmark(name, bookmark, commit string) bool {
 	start := strings.TrimSuffix(bookmark, ending)
 	return start == "branch-member" || memberNamespacePattern.MatchString(start)
 }
-

@@ -64,6 +64,7 @@ type Store struct {
 	rootIdentity         storeIdentity
 	lock                 *os.File
 	lockIdentity         storeIdentity
+	lockBorrowed         bool
 	generation           uint64
 	closed               bool
 	existingOnly         bool
@@ -187,11 +188,12 @@ func openStore(path string, create bool) (*Store, error) {
 		}
 		lockIdentity, ok := identityOf(lockInfo)
 		if !ok {
+			_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 			_ = lock.Close()
 			_ = root.Close()
 			return nil, ErrStore
 		}
-		s.lock, s.lockIdentity, s.existingLockIdentity = lock, lockIdentity, lockIdentity
+		s.lock, s.lockIdentity, s.existingLockIdentity, s.lockBorrowed = lock, lockIdentity, lockIdentity, false
 		err = errors.Join(s.recheckLocked(), s.releaseLocked())
 		if err != nil {
 			_ = root.Close()
@@ -227,14 +229,16 @@ func (s *Store) Acquire(ctx context.Context) (func() error, error) {
 	}
 	identity, ok := identityOf(info)
 	if !ok || !info.Mode().IsRegular() || identity.nlink != 1 || identity.uid != uint32(os.Geteuid()) {
+		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 		_ = lock.Close()
 		return nil, fmt.Errorf("%w: generation lock must be an unaliased regular file owned by uid %d", ErrStore, os.Geteuid())
 	}
 	if s.existingOnly && identity != s.existingLockIdentity {
+		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 		_ = lock.Close()
 		return nil, fmt.Errorf("%w: original existing lock identity changed", ErrStore)
 	}
-	s.lock, s.lockIdentity = lock, identity
+	s.lock, s.lockIdentity, s.lockBorrowed = lock, identity, false
 	if err := s.recheckLocked(); err != nil {
 		_ = s.releaseLocked()
 		return nil, err
@@ -291,15 +295,20 @@ func (s *Store) releaseLocked() error {
 		return nil
 	}
 	lock := s.lock
+	borrowed := s.lockBorrowed
 	var observationErr error
 	if s.observationRelease != nil {
 		cleanup := s.observationRelease
 		s.observationRelease = nil
 		observationErr = cleanup()
 	}
-	s.lock, s.lockIdentity = nil, storeIdentity{}
+	s.lock, s.lockIdentity, s.lockBorrowed = nil, storeIdentity{}, false
+	var unlockErr error
+	if !borrowed {
 
-	return errors.Join(observationErr, lock.Close())
+		unlockErr = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	}
+	return errors.Join(observationErr, unlockErr, lock.Close())
 }
 
 func (s *Store) HeldFile() (*os.File, error) {
@@ -311,7 +320,19 @@ func (s *Store) HeldFile() (*os.File, error) {
 	if err := s.recheckLocked(); err != nil {
 		return nil, err
 	}
+	s.lockBorrowed = true
 	return s.lock, nil
+}
+
+func (s *Store) ConfirmContainedChildExit(file *os.File) {
+	if s == nil || file == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed && s.lock == file {
+		s.lockBorrowed = false
+	}
 }
 
 func (s *Store) Close() error {
@@ -658,4 +679,3 @@ func physicalStoreDirectory(path string, create bool) (os.FileInfo, error) {
 	}
 	return info, nil
 }
-

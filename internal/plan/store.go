@@ -196,4 +196,3 @@ func (s *Store) syncDirectory() error {
 	}
 	return errors.Join(directory.Sync(), directory.Close())
 }
-

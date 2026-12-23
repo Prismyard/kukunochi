@@ -54,4 +54,3 @@ func clipped(value string, limit int) string {
 	}
 	return string(runes[:limit-3]) + "..."
 }
-

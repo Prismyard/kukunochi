@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 )
 
@@ -412,6 +413,8 @@ func validLowerHex(s string, length int) bool {
 	return true
 }
 
+var readRegularBoundedBeforeOpen func(string)
+
 func readRegularBounded(filePath string, max int64) ([]byte, error) {
 	info, err := os.Lstat(filePath)
 	if err != nil {
@@ -423,11 +426,24 @@ func readRegularBounded(filePath string, max int64) ([]byte, error) {
 	if info.Size() > max {
 		return nil, errors.New("file exceeds size bound")
 	}
-	f, err := os.Open(filePath)
+	if readRegularBoundedBeforeOpen != nil {
+		readRegularBoundedBeforeOpen(filePath)
+	}
+	f, err := os.OpenFile(filePath, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, errors.New("file changed between check and open")
+	}
+	if opened.Size() > max {
+		return nil, errors.New("file exceeds size bound")
+	}
 	raw, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
 		return nil, err
@@ -437,4 +453,3 @@ func readRegularBounded(filePath string, max int64) ([]byte, error) {
 	}
 	return raw, nil
 }
-

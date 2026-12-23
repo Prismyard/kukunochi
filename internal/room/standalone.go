@@ -498,4 +498,3 @@ func (b *Standalone) ClearSparse(ctx context.Context, root string) error {
 	_, err := (jj.Mutator{Executable: b.profile.Reader.Executable, Dir: b.profile.RepositoryRoot, Env: b.profile.Reader.Env}).ClearSparse(ctx, root)
 	return err
 }
-

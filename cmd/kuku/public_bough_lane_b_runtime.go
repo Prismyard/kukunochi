@@ -106,4 +106,3 @@ func writeCreateResult(p publicBoughArgs, result kukucreate.Result, out io.Write
 	}
 	return errors.Join(outcome, err)
 }
-

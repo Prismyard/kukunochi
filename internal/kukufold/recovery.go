@@ -106,7 +106,7 @@ func (e Engine) Recover(ctx context.Context, name string, key boughpublic.Genera
 		return result, errors.Join(ErrFoldHeld, errors.New("original formation name differs"), err)
 	}
 	if current.Live.Event.Phase == "complete" {
-		return completed(current, ref), nil
+		return completed(current, ref, e.primaryReceipt(ctx, current.Live, ref)), nil
 	}
 	row, err := selected(s, key)
 	if err != nil || row.Intent != current.Live.Intent || !reflect.DeepEqual(row.Event, current.Live.Event) {
@@ -115,13 +115,22 @@ func (e Engine) Recover(ctx context.Context, name string, key boughpublic.Genera
 	return e.drive(ctx, current, ref, nil, nil)
 }
 
-func completed(current RetainedFold, ref state.Reference) FoldResult {
+func (e Engine) primaryReceipt(ctx context.Context, row boughpublic.Live, ref state.Reference) string {
+	if owner, ok := e.Native.(interface {
+		PrimaryReceipt(context.Context, boughpublic.Live, state.Reference) string
+	}); ok {
+		return owner.PrimaryReceipt(ctx, row, ref)
+	}
+	return ""
+}
+
+func completed(current RetainedFold, ref state.Reference, nativeReceipt string) FoldResult {
 	state := "COMPLETE"
 	i := current.Live.Intent
 	if current.Live.Event.Epoch == i.Epoch {
 		state = "NO_OP"
 	}
-	return FoldResult{State: state, Phase: "complete", Record: referenceText(ref), Bough: i.Bough, Primary: i.Candidate, PrimaryProven: true, Epoch: current.Live.Event.Epoch}
+	return FoldResult{State: state, Phase: "complete", Record: referenceText(ref), Receipt: nativeReceipt, Bough: i.Bough, Primary: i.Candidate, PrimaryProven: true, Epoch: current.Live.Event.Epoch}
 }
 
 func (e Engine) binding(ctx context.Context, current RetainedFold, ref state.Reference, phase string) (PhaseBinding, error) {
@@ -176,7 +185,11 @@ func (e Engine) drive(ctx context.Context, current RetainedFold, ref state.Refer
 		phase := current.Origin.Phase
 		result.Phase, result.Epoch = phase, current.Live.Event.Epoch
 		if phase == "complete" {
-			return completed(current, ref), nil
+			nativeReceipt := result.Receipt
+			if nativeReceipt == "" {
+				nativeReceipt = e.primaryReceipt(ctx, current.Live, ref)
+			}
+			return completed(current, ref, nativeReceipt), nil
 		}
 		if err = ctx.Err(); err != nil {
 			return result, err
@@ -205,6 +218,9 @@ func (e Engine) drive(ctx context.Context, current RetainedFold, ref state.Refer
 				return result, errors.Join(recoverErr, proofErr)
 			}
 			primary, result.PrimaryProven = &proof, true
+			if proof.Receipt != "" {
+				result.Receipt = proof.Receipt
+			}
 		}
 		switch phase {
 		case "reserved":
@@ -233,6 +249,9 @@ func (e Engine) drive(ctx context.Context, current RetainedFold, ref state.Refer
 					return result, err
 				}
 				primary, result.PrimaryProven = &proof, true
+				if proof.Receipt != "" {
+					result.Receipt = proof.Receipt
+				}
 				noOp := current.Live.Event.Base == binding.Intent.Candidate && binding.Intent.ExpectedBough == binding.Intent.Candidate && binding.Intent.ExpectedMain == binding.Intent.Candidate
 				nextPhase := "primary_proven"
 				if noOp {
@@ -262,6 +281,9 @@ func (e Engine) drive(ctx context.Context, current RetainedFold, ref state.Refer
 			proofErr := validateOutcome(binding, proof)
 			if proofErr == nil {
 				primary, result.PrimaryProven = &proof, true
+				if proof.Receipt != "" {
+					result.Receipt = proof.Receipt
+				}
 				current, err = e.step(ctx, current, ref, "primary_proven", phaseAttachments(proof.Native, nil, &proof))
 			}
 			if nativeErr != nil || proofErr != nil || err != nil {
@@ -277,6 +299,9 @@ func (e Engine) drive(ctx context.Context, current RetainedFold, ref state.Refer
 				return result, errors.Join(nativeErr, proofErr)
 			}
 			primary, result.PrimaryProven = &proof, true
+			if proof.Receipt != "" {
+				result.Receipt = proof.Receipt
+			}
 			current, err = e.step(ctx, current, ref, "primary_proven", phaseAttachments(proof.Native, nil, &proof))
 		case "primary_proven":
 			current, err = e.step(ctx, current, ref, "epoch_closed", nil)
@@ -339,4 +364,3 @@ func (e Engine) step(ctx context.Context, current RetainedFold, ref state.Refere
 	}
 	return next, nil
 }
-

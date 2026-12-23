@@ -345,4 +345,3 @@ func (c SupervisorCapability) Validate(request []byte, peer TransportPeer) error
 	}
 	return nil
 }
-

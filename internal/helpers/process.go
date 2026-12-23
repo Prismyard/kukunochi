@@ -376,4 +376,3 @@ func LookPath(pathValue, cwd, name string) (string, bool) {
 	}
 	return "", false
 }
-

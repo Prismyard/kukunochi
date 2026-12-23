@@ -1010,4 +1010,3 @@ func ResolveTree(ctx context.Context, directory, commit string) (string, error) 
 	}
 	return c.Tree, nil
 }
-
