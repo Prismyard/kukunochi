@@ -22,6 +22,10 @@ import (
 
 var ErrFoldHeld = errors.New("BOUGH_OUTCOME_UNCERTAIN")
 
+// Lease and Locks are owner joins to the existing lock order. The operation
+// lease excludes a second driver for this exact generation across checks and
+// recovery. Publication serialization is short and is never held over checks,
+// a native execution, a human wait or a network wait.
 type Lease interface {
 	boughpublic.Held
 	Close() error
@@ -33,11 +37,21 @@ type Locks interface {
 
 type Observation struct{ Operation, Main, Bough string }
 
+// Admission is source-owned integration, never a CLI-provided callback. Capture
+// must observe without snapshotting and enforce BOTH caller-clean conditions,
+// all-workspace immutable/conflict-free inputs, exact profile/policy admission,
+// complete scope reservations and S disposition. Recheck repeats relevant
+// generation/epoch, chronology (including ABA), tip, policy and duty checks.
+// Its bool requires the whole v2 apply/RELEASE path even after OFF/PAUSED when
+// previously enrolled obligations survive. A nil implementation refuses.
 type Admission interface {
 	Capture(context.Context, settings.Configuration, boughpublic.Snapshot, boughpublic.Live) (Observation, error)
 	Recheck(context.Context, settings.Configuration, boughpublic.Snapshot, boughpublic.Live, boughpublic.Intent, string) (bool, error)
 }
 
+// PhaseBinding is process-local correlation, not a new persisted format. Native
+// implementations must bind the entire original canonical Intent, not only the
+// present candidate/head, and recheck under their normal mutation serialization.
 type PhaseBinding struct {
 	Intent       boughpublic.Intent
 	IntentSHA256 string
@@ -55,6 +69,19 @@ type PhaseOutcome struct {
 	Receipt                string
 }
 
+// Transitions must be implemented by the normal protected-line owner. Prepare
+// durably fixes the native request/claim identity and materializes exact objects
+// without a protected effect. Its existing native/qualification bytes are
+// persisted as boughpublic attachments BEFORE Execute. Execute uses that exact
+// preparation, with no ordinary-land topology relaxation or native ON bypass.
+// Repeated preparation for one IntentSHA256/phase must rejoin that same native
+// identity, including after preparation errors; it must never select a new claim.
+// Integrated proves prior exact integration; content equality alone refuses.
+// Recover may reconcile/finish only the retained original native transaction;
+// missing/third/ABA chronology stays held, with no replacement preparation,
+// claim, mutation retry, rollback or raw ref repair. Proven includes exact
+// durable native apply and, when Network, accepted RELEASE. Bytes returned by
+// these methods must already be validated by their native/D/T2 owner.
 type Transitions interface {
 	Prepare(context.Context, PhaseBinding, *Composition, *kukulocal.BoughCheckRun) (Preparation, error)
 	Execute(context.Context, Preparation) (PhaseOutcome, error)
@@ -62,6 +89,8 @@ type Transitions interface {
 	Recover(context.Context, PhaseBinding, RetainedFold) (PhaseOutcome, error)
 }
 
+// CheckRunner is an explicitly source-composed testing/integration seam with
+// Sol A's exact frozen interface. Nil uses the real fresh committed-check runner.
 type CheckRunner func(context.Context, settings.Configuration, kukulocal.BoughCheckRequest, guardruntime.Streams) (kukulocal.BoughCheckRun, error)
 
 type Engine struct {
@@ -123,6 +152,8 @@ func selected(s boughpublic.Snapshot, key boughpublic.Generation) (boughpublic.L
 	return boughpublic.Live{}, errors.New("exact formation generation is absent")
 }
 
+// intentReference uses the shared Go record and the existing canonical encoder;
+// Begin must return these identical bytes/reference. No alternate record exists.
 func (e Engine) intentReference(i boughpublic.Intent) (state.Reference, error) {
 	raw, err := state.Encode(i)
 	if err != nil {
@@ -139,6 +170,8 @@ func randomToken() (string, error) {
 	return hex.EncodeToString(raw[:]), err
 }
 
+// Fold checks only private content before Begin. Every protected-effect owner
+// call happens after the exact canonical intent is durably published.
 func (e Engine) Fold(ctx context.Context, request FoldRequest) (result FoldResult, err error) {
 	result.State = "REFUSED_BEFORE_EFFECT"
 	if err = e.validate(ctx); err != nil {

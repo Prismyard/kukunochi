@@ -30,7 +30,7 @@ Please report a suspected security vulnerability privately, as
 The project license is [Apache 2.0](LICENSE). The only third-party code in
 this tree is golang.org/x/sys (BSD-3-Clause), carried in
 `vendor/golang.org/x/sys` with its `LICENSE` and `PATENTS` files and compiled
-only into macOS builds. Nothing else is needed to build.
+into Linux and macOS builds. Nothing else is needed to build.
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) retains the MIT license and
 copyright notice of go-toml v2, for test inputs copied from that project; the
 tests that use them are not part of this public projection.

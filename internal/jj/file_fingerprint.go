@@ -23,12 +23,16 @@ const (
 
 var errFingerprintOverflow = errors.New("file fingerprint byte count overflow")
 
+// FileFingerprint describes only bytes read at the declared repository
+// operation. It is not review evidence or a claim about a materialized file.
 type FileFingerprint struct {
 	SHA256      string
 	Bytes       uint64
 	ContainsNUL bool
 }
 
+// FingerprintError separates exact-literal refusal from a subsequent file-read
+// failure and retains the actual child exit and diagnostic bytes.
 type FingerprintError struct {
 	Stage  string
 	Exit   int
@@ -106,6 +110,9 @@ func (r Reader) fingerprintSpec(root, operation string, args ...string) helpers.
 	return helpers.ProcessSpec{Path: r.Executable, Args: argv, Dir: r.Dir, Env: append([]string(nil), r.Env...)}
 }
 
+// Fingerprint proves the exact root-file literal through a JSON path listing,
+// then streams file show using that same candidate, literal and operation.
+// Neither the file's total size nor its stdout is buffered in memory.
 func (r Reader) Fingerprint(ctx context.Context, root, operation, candidate, repoPath string) (FileFingerprint, error) {
 	if !filepath.IsAbs(root) || !scopeHex(operation, 128) || !scopeHex(candidate, 40) {
 		return FileFingerprint{}, fingerprintFailure(FingerprintLiteralStage, helpers.ProcessResult{}, errors.New("file fingerprint requires an absolute repository and exact operation/commit IDs"))

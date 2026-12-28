@@ -16,6 +16,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Routing stays with the existing command owner. This adapter supplies the
+// concrete source-owned lifetime without installing another command path.
 func runPublicBoughLand(ctx context.Context, p publicBoughArgs, cfg settings.Configuration, roots boughpublic.Roots, key boughpublic.Generation, streams guardruntime.Streams) error {
 	if ctx == nil || p.action != "land" && p.action != "recover" {
 		return errors.New("a live public land or original recovery request is required")

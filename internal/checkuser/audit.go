@@ -1,3 +1,10 @@
+// Package checkuser implements portable OS custody auditing, systemd unit
+// rendering, and bounded Unix-socket transport for running repository checks
+// under a dedicated unprivileged system account with zero supplementary groups.
+//
+// Every check defaults to NoNewPrivileges=yes with an empty capability bounding
+// set. Only explicitly named per-check setuid exceptions may use a separate
+// scoped setuid-helper unit.
 package checkuser
 
 import (
@@ -16,8 +23,12 @@ const (
 	AuditSchema = "kuku.check-user-audit.v1"
 )
 
+// ErrUnsupportedPlatform is returned on platforms where Linux OS custody or
+// kernel peer-credential enforcement is unavailable.
 var ErrUnsupportedPlatform = errors.New("dedicated check-user OS boundary requires Linux")
 
+// AccountRecord describes one OS user entry observed from the local account
+// database.
 type AccountRecord struct {
 	User                string
 	UID                 int
@@ -28,6 +39,7 @@ type AccountRecord struct {
 	Shell               string
 }
 
+// PathInfo describes observed filesystem metadata without following symlinks.
 type PathInfo struct {
 	Exists    bool
 	IsSymlink bool
@@ -38,6 +50,8 @@ type PathInfo struct {
 	Mode      os.FileMode
 }
 
+// SystemLookup abstracts local OS account and filesystem inspection so custody
+// audits remain pure and fully testable without root privileges.
 type SystemLookup interface {
 	LookupUser(name string) (AccountRecord, error)
 	LookupGroup(name string) (int, error)
@@ -45,12 +59,14 @@ type SystemLookup interface {
 	CurrentUser() (uid, gid int, home string, err error)
 }
 
+// Finding reports one custody failure with an exact remediation command or fix.
 type Finding struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Fix     string `json:"fix"`
 }
 
+// AuditReport is the read-only OS custody report for a dedicated check account.
 type AuditReport struct {
 	Schema              string    `json:"schema"`
 	Outcome             string    `json:"outcome"`
@@ -76,6 +92,9 @@ var allowedNologinShells = map[string]bool{
 	"/bin/false":        true,
 }
 
+// AuditAccount verifies that policy names a dedicated unprivileged account
+// distinct from the caller, with zero supplementary groups, a non-login shell,
+// a private non-overlapping physical home directory, and safe socket custody.
 func AuditAccount(policy *kukupolicy.CheckUserPolicy, lookup SystemLookup) AuditReport {
 	report := AuditReport{
 		Schema:              AuditSchema,
@@ -234,9 +253,9 @@ func auditSocketPath(label, sockPath string, userUID int, group string, lookup S
 			fmt.Sprintf("replace %s with a real directory owned by root or the check user", parent))
 		return
 	}
-	if pInfo.UID != 0 && pInfo.UID != userUID {
-		fail("CHECK_USER_SOCKET_DIR_OWNERSHIP", fmt.Sprintf("%s directory %q is owned by UID %d; expected root (0) or check user (%d)", label, parent, pInfo.UID, userUID),
-			fmt.Sprintf("let systemd manage %s as root or the dedicated check user", parent))
+	if pInfo.UID != 0 {
+		fail("CHECK_USER_SOCKET_DIR_OWNERSHIP", fmt.Sprintf("%s directory %q is owned by UID %d; expected root (0)", label, parent, pInfo.UID),
+			fmt.Sprintf("let systemd manage %s as root so the check user cannot modify or replace socket entries", parent))
 	}
 	if pInfo.Mode.Perm()&0o007 != 0 {
 		fail("CHECK_USER_SOCKET_DIR_WORLD_ACCESS", fmt.Sprintf("%s directory %q mode is %04o; must not be world-accessible", label, parent, pInfo.Mode.Perm()),
@@ -253,9 +272,9 @@ func auditSocketPath(label, sockPath string, userUID int, group string, lookup S
 			"remove the stray non-socket entry and restart the systemd socket unit")
 		return
 	}
-	if sInfo.UID != 0 && sInfo.UID != userUID {
-		fail("CHECK_USER_SOCKET_OWNERSHIP", fmt.Sprintf("%s %q is owned by UID %d; expected root (0) or check user (%d)", label, sockPath, sInfo.UID, userUID),
-			"set SocketUser=<check-user> in the systemd socket unit")
+	if sInfo.UID != 0 {
+		fail("CHECK_USER_SOCKET_OWNERSHIP", fmt.Sprintf("%s %q is owned by UID %d; expected root (0), never check user (%d)", label, sockPath, sInfo.UID, userUID),
+			"set SocketUser=root in the systemd socket unit so the unprivileged check user cannot connect to its own or the setuid socket")
 	}
 	if sInfo.Mode.Perm()&0o007 != 0 {
 		fail("CHECK_USER_SOCKET_WORLD_ACCESS", fmt.Sprintf("%s %q mode is %04o; must not be world-accessible", label, sockPath, sInfo.Mode.Perm()),
@@ -279,6 +298,8 @@ func pathsOverlap(a, b string) bool {
 	return errBA == nil && relBA != ".." && !strings.HasPrefix(relBA, "../")
 }
 
+// WriteAuditText formats report for human review, highlighting any per-check
+// setuid exceptions at the top so reviewers see them immediately.
 func WriteAuditText(w io.Writer, report AuditReport) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Outcome: %s\n", report.Outcome)
@@ -319,6 +340,8 @@ func WriteAuditText(w io.Writer, report AuditReport) error {
 	return err
 }
 
+// ProcessCreds captures real/effective UID, GID, and supplementary groups of
+// the running worker process.
 type ProcessCreds struct {
 	UID    int
 	EUID   int
@@ -327,6 +350,8 @@ type ProcessCreds struct {
 	Groups []int
 }
 
+// VerifyWorkerCreds enforces that a worker process runs strictly as the
+// dedicated unprivileged account with zero supplementary groups.
 func VerifyWorkerCreds(creds ProcessCreds, expectedUID, expectedGID, forbiddenCallerUID int) error {
 	if expectedUID <= 0 || expectedGID <= 0 {
 		return errors.New("worker identity requires positive non-root expected UID and GID")
@@ -351,6 +376,8 @@ func VerifyWorkerCreds(creds ProcessCreds, expectedUID, expectedGID, forbiddenCa
 	return nil
 }
 
+// VerifyWorkerProcess inspects the live running OS process and validates it
+// against expectedUID, expectedGID, and zero supplementary groups.
 func VerifyWorkerProcess(expectedUID, expectedGID, forbiddenCallerUID int) error {
 	creds, err := currentProcessCreds()
 	if err != nil {

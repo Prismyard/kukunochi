@@ -7,16 +7,30 @@ import (
 	"strings"
 )
 
+// RecordBudgetBytes is the bound of one qualification record. It equals the
+// qualification package's MaxBytes; a test there holds the two together.
 const RecordBudgetBytes = 1 << 20
 
+// RecordEnvelopeReserveBytes is the selection-only allowance for fields outside
+// its rows. Scope projections are captured separately: qualification must also
+// admit the captured scope and measured execution metadata with its own encoder
+// before dispatch. This allowance is not a bound on that actual envelope.
 const RecordEnvelopeReserveBytes = 128 << 10
 
 const RecordLeasePathBytes = 512
 
 const RunnerReplyBudgetBytes = 32 << 20
 
+// RunnerReplyEnvelopeReserveBytes covers a runner reply outside its check
+// rows: the schema names, the request and bundle bindings, the node, toolchain
+// and jj observations, the two timestamps and the v2 lease reference with
+// both of its paths at the longest path the system admits, each character at
+// its widest JSON escape. A test in the qualification package builds that
+// envelope with the reply encoder and holds it under this reserve.
 const RunnerReplyEnvelopeReserveBytes = 64 << 10
 
+// The ordinary lane unit ID is 121 unescaped ASCII bytes. Its runtime
+// spelling is unrelated to admission; the encoder test pins the width.
 const recordLaneUnitIDBytes = 121
 
 const (
@@ -29,6 +43,9 @@ const (
 	worstOutputSize = 262144
 )
 
+// The three row shapes mirror the record encoder's own types field for field.
+// The qualification package cannot be imported here, so its tests compare
+// these bytes with the bytes its encoder writes for the same values.
 type worstArtifactRef struct {
 	SHA256 string `json:"sha256"`
 	Bytes  int64  `json:"bytes"`
@@ -67,6 +84,9 @@ type worstLaneRow struct {
 	RunnerLease  worstLeaseRef `json:"runner_lease"`
 }
 
+// worstReplyRow mirrors the runner reply encoder's check row field for field.
+// A test in the qualification package compares the size worked out here with
+// the size its encoder gives for the same checks.
 type worstReplyRow struct {
 	ID              string   `json:"id"`
 	SHA256          string   `json:"sha256"`
@@ -79,6 +99,7 @@ type worstReplyRow struct {
 	FinishedAt      string   `json:"finished_at"`
 }
 
+// Saturate size sums so an unrepresentable publication always refuses.
 func addSize(a, b int64) int64 {
 	if a < 0 || b < 0 || b > math.MaxInt64-a {
 		return math.MaxInt64
@@ -86,6 +107,10 @@ func addSize(a, b int64) int64 {
 	return a + b
 }
 
+// WorstCaseRunnerReplyBytes is the largest reply one request can draw: the
+// envelope reserve and, for every check, its result row with the fixed-width
+// fields at their maxima, the check's own id and argv, and a full output cap
+// in base64. It depends only on the checks and the Profile's output cap.
 func WorstCaseRunnerReplyBytes(checks []RequiredCheck, outputCapBytes int) (int64, error) {
 	if outputCapBytes < 0 || outputCapBytes > 262144 {
 		return 0, invalid("output cap is outside its byte budget")
@@ -103,6 +128,10 @@ func WorstCaseRunnerReplyBytes(checks []RequiredCheck, outputCapBytes int) (int6
 	return total, nil
 }
 
+// WorstCaseRecordRows returns the largest rows one selected check can add to
+// a record: its row in the record body, its row in a lane record and its row
+// in a reuse record's execution block. Fixed-width fields are at their
+// maxima; the id and the argv are the check's own, through the same encoder.
 func WorstCaseRecordRows(check RequiredCheck) (body, lane, execution []byte, err error) {
 	failure, phase, stamp := worstFailure, worstPhase, worstUTC
 	body, err = json.Marshal(worstCheckRow{ID: check.ID, SHA256: worstHex64, Argv: check.Argv, RC: worstRC,
@@ -125,6 +154,9 @@ func WorstCaseRecordRows(check RequiredCheck) (body, lane, execution []byte, err
 	return body, lane, execution, nil
 }
 
+// LaneRun reports whether a selection runs as lane units: a train (or the
+// Daily) under a lane-unit Profile with at least one runner check. A fresh
+// lane run holds every unit's output until writing the lane receipt.
 func LaneRun(profile Profile, train bool, checks []RequiredCheck) bool {
 	if !train || profile.Qualification == nil || !profile.Qualification.LaneUnits {
 		return false
@@ -137,8 +169,12 @@ func LaneRun(profile Profile, train bool, checks []RequiredCheck) bool {
 	return false
 }
 
+// WorstCaseRecordBytes sizes the selection's rows plus an envelope allowance.
+// Qualification separately admits the actual envelope before dispatch. Rows
+// include the body plus the lane row (a lane run) or execution row (reuse).
 func WorstCaseRecordBytes(selection CheckSelection, lane, reuse bool) (int64, error) {
-
+	// A lane miss writes v4. A hit writes v3, never both sets of rows in
+	// one receipt. Count each form in the same pass over the selection.
 	var laneBytes, reuseBytes int64
 	total := int64(RecordEnvelopeReserveBytes)
 	for _, class := range selection.Classes {
@@ -164,6 +200,11 @@ func WorstCaseRecordBytes(selection CheckSelection, lane, reuse bool) (int64, er
 	return addSize(total, max(laneBytes, reuseBytes)), nil
 }
 
+// admitSelection refuses a selection whose modeled sizes do not fit. It never
+// changes the selection. The refusal names the bytes needed, the budget and
+// the classes that selected the checks, and is the same on every run. A
+// selection too large for one request is told to run as a train when the
+// Profile has lane units.
 func admitSelection(selection CheckSelection, profile Profile, train bool) error {
 	if len(selection.Checks) == 0 {
 		return invalid("qualification requires at least one exact check")

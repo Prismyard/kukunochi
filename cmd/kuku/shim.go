@@ -391,8 +391,7 @@ func runShimConfiguredProject(ctx context.Context, toolName, selfPath, refText, 
 	}
 	executionPath, err := cfg.ExecutionPath()
 	if err != nil {
-		fmt.Fprintf(diag, "kuku: PROFILE_REFUSED: %q\n", err.Error())
-		return 1
+		return writeRefusal(diag, "PROFILE_REFUSED", err, "pass a valid immutable --profile FILE@SHA256 or rerun kuku init")
 	}
 	env := []string{"PATH=" + executionPath, "HOME=" + d.ConfigHome, "LC_ALL=C", "TZ=UTC"}
 	verify := func() error {
@@ -685,6 +684,9 @@ func firstToolOnPATH(toolName, envPATH string) (string, error) {
 	return "", fmt.Errorf("%s not found on PATH", toolName)
 }
 
+// resolveRealTool walks PATH to locate the next executable named toolName that
+// does not resolve to the running kuku binary itself (preventing self-recursion
+// through symlinks or hardlinks).
 func resolveRealTool(toolName, selfPath, envPATH string) (string, error) {
 	var selfInfo, selfEvalInfo os.FileInfo
 	if selfPath != "" {

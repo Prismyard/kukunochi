@@ -8,14 +8,23 @@ import (
 	"time"
 )
 
+// NetworkDemand is the immutable operation presented to the local gate. The
+// settings request (including auto) is distinct from the effective provider
+// selected in the verified group receipt.
 type NetworkDemand struct {
 	ProfileReference, ProfileSource, Mode          string
 	LineID, RepositoryID, FabricID, EpochOneSHA256 string
 	Binding                                        Binding
 }
 
+// NetworkCapture is the trusted local reader of the verified request chain,
+// signed enrollment, provider pin, local census and wake facts. It runs under
+// the machine guard. It must never dial or derive a receipt from discovery.
 type NetworkCapture func(context.Context, NetworkDemand) (Inputs, error)
 
+// NetworkLease borrows no repository lock across network calls. The shared
+// machine guard comes first. An actual mover takes the repository lock last,
+// just for its final recheck and one protected effect.
 type NetworkLease struct {
 	mu       sync.Mutex
 	demand   NetworkDemand
@@ -47,6 +56,9 @@ func networkChanged() error {
 	return refused("STONES_SWITCH_CHANGED", "network route is no longer bound to this request", "reload the current request and its signed enrollment")
 }
 
+// HoldNetworkRoute is for bounded, already enrolled, unprivileged operations
+// only. OFF never touches the machine guard or the repository. A guard alone
+// cannot fill the independent enrollment and provider evidence requirements.
 func HoldNetworkRoute(ctx context.Context, d NetworkDemand, capture NetworkCapture) (*NetworkLease, error) {
 	if ctx == nil || ctx.Err() != nil || os.Geteuid() == 0 || capture == nil || (d.Mode != "auto" && d.Mode != "nats") || !validLineID(d.LineID) || !validBinding(d.Binding) {
 		return nil, networkChanged()
@@ -76,6 +88,9 @@ func HoldNetworkRoute(ctx context.Context, d NetworkDemand, capture NetworkCaptu
 	return lease, nil
 }
 
+// ResolveNetwork verifies the exact requested mode against its head receipt.
+// Resolve's V1 vocabulary contains providers only. Lower the local copy after
+// checking the original mode and the separately verified group selection.
 func ResolveNetwork(in Inputs, mode string) (Decision, error) {
 	if (mode != "auto" && mode != "nats") || in.RequestMode != mode || in.Chain.ReceiptMode != mode ||
 		in.Enrollment == nil || !in.Enrollment.Verified || in.Enrollment.State != "enrolled" || in.Enrollment.Provider != "nats" {
@@ -89,6 +104,7 @@ func ResolveNetwork(in Inputs, mode string) (Decision, error) {
 	return d, nil
 }
 
+// A lease pins local facts, never a machine lock across a peer wait.
 func (l *NetworkLease) withGuard(ctx context.Context, binding Binding, lineID string, requireCurrent bool, work func(networkGuard) error) (err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -169,6 +185,8 @@ func (l *NetworkLease) Recheck(ctx context.Context, binding Binding, lineID stri
 	return l.withGuard(ctx, binding, lineID, requireCurrent, nil)
 }
 
+// Initiate admits one dial or write. The caller must observe the deadline,
+// never queue for later dispatch and release before reading any response.
 func (l *NetworkLease) Initiate(ctx context.Context, binding Binding, lineID string, start func(context.Context) error) error {
 	if start == nil {
 		return networkChanged()
@@ -183,6 +201,8 @@ func (l *NetworkLease) Initiate(ctx context.Context, binding Binding, lineID str
 	})
 }
 
+// Move admits one local mover. Its callback must not initiate network traffic,
+// wait for a peer or acquire another guard.
 func (l *NetworkLease) Move(ctx context.Context, binding Binding, lineID string, move func() error) error {
 	if move == nil {
 		return networkChanged()
@@ -214,6 +234,10 @@ func (l *NetworkLease) Release() error {
 	return nil
 }
 
+// CheckNetworkProfile pins an explicit command to its requested network
+// route before entering the generic landing dispatcher. In particular, an
+// OFF profile must never convert a network-only invocation into a local land.
+// This check grants no admission. HoldNetworkRoute rereads the same profile.
 func CheckNetworkProfile(d NetworkDemand, repository string) error {
 	if d.ProfileSource != "explicit" || (d.Mode != "nats" && d.Mode != "auto") || !validBinding(d.Binding) || !validLineID(d.LineID) {
 		return networkChanged()

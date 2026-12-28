@@ -35,6 +35,8 @@ func shellDirectory(cwd string) (string, bool) {
 	return cwd, true
 }
 
+// TextLength supports the guard's C and UTF-8 locale profiles. Unproven locale
+// encodings and invalid UTF-8 in a multibyte locale refuse, without spawning zsh.
 func TextLength(ctx context.Context, cwd, value string, environment []string) (int, error) {
 	if ctx.Err() != nil || strings.ContainsRune(value, 0) {
 		return 0, zshcompat.ErrTextLength
@@ -62,6 +64,9 @@ func TextLength(ctx context.Context, cwd, value string, environment []string) (i
 	return 0, zshcompat.ErrTextLength
 }
 
+// QuoteWord implements the printable-ASCII ${(q-)...} subset. Locale-sensitive
+// control and non-ASCII spellings are deliberately held for later differential
+// refinement. Refusal is safer than emitting a different legacy fix-line byte.
 func QuoteWord(ctx context.Context, cwd, value string, environment []string) (string, error) {
 	if ctx.Err() != nil || len(value) > 16384 {
 		return "", zshcompat.ErrQuoteWord
@@ -86,11 +91,14 @@ func QuoteWord(ctx context.Context, cwd, value string, environment []string) (st
 	return strings.Join(segments, `\'`), nil
 }
 
+// Physical resolves existing paths and preserves an unresolved suffix verbatim
+// (including ..), as ${value:P} does. Over-PATH_MAX inputs, loops, inaccessible
+// prefixes and dangling symlinks are held until their exact fallback is proven.
 func Physical(ctx context.Context, cwd, value string) (string, error) {
 	if ctx.Err() != nil || strings.ContainsRune(value, 0) {
 		return "", zshcompat.ErrPhysicalPath
 	}
-
+	// The old child process must chdir even when its operand is absolute.
 	var ok bool
 	cwd, ok = shellDirectory(cwd)
 	if !ok {

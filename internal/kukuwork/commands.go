@@ -1,3 +1,4 @@
+// Package kukuwork shares the branch and leaf command grammar across entries.
 package kukuwork
 
 import (
@@ -53,10 +54,14 @@ type Hooks struct {
 	ResolveNames    kukubranch.RevisionResolver
 }
 
+// Run selects an explicit profile from argv or discovers the trusted local
+// project profile via hooks.DiscoverProfile. Hooks are linked by source.
 func Run(ctx context.Context, args []string, streams guardruntime.Streams, hooks Hooks) int {
 	return run(ctx, args, nil, streams, hooks)
 }
 
+// RunLocked uses the exact profile admitted by an installed command handoff.
+// An explicit matching --profile is harmless; a different one is refused.
 func RunLocked(ctx context.Context, reference string, args []string, streams guardruntime.Streams, hooks Hooks) int {
 	hooks.ResolveNames = nil
 	return run(ctx, args, &reference, streams, hooks)
@@ -70,6 +75,8 @@ func (v *checks) Set(value string) error {
 	return nil
 }
 
+// Keep --json a boolean flag (including --json=false) and let strict
+// decoders select one schema without ever repeating a command.
 type worksetJSON struct {
 	flag.Value
 	workset bool
@@ -106,6 +113,8 @@ func (v *onceFlag) IsBoolFlag() bool {
 	return ok && boolean.IsBoolFlag()
 }
 
+// Go's flag parser can consume the next option as a value, even --help.
+// Check only successfully parsed flags, leaving collect operands alone.
 func missingWorksetValue(fs *flag.FlagSet, args []string) string {
 	parsed := args[:len(args)-fs.NArg()]
 	for i := 0; i+1 < len(parsed); i++ {

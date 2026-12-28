@@ -13,12 +13,18 @@ import (
 	"github.com/prismyard/kukunochi/internal/helpers"
 )
 
+// These bound one row, one name's duplicate-detection keys, and the retained
+// governed projection respectively. None bounds the complete namespace.
 const scopeBookmarkBytes = helpers.DefaultOutputLimit
 
 func scopeBookmarkArgs() []string {
 	return []string{"--color", "never", "bookmark", "list", "--all-remotes", "--sort", "name", "-T", `json(self) ++ "\n"`}
 }
 
+// scopeBookmarksTo is a closed observation, not a general streaming query.
+// The pinned JJ sorts names; tracked remotes may precede lexically earlier
+// untracked remotes, so no remote-order assumption is made. Like Query, a
+// successful child may emit stderr, but its capture remains byte-bounded.
 func (r Reader) scopeBookmarksTo(ctx context.Context, root, operation string, dst io.Writer) error {
 	if !filepath.IsAbs(root) || filepath.Clean(root) != root || strings.IndexByte(root, 0) >= 0 || !scopeHex(operation, 128) || dst == nil {
 		return &QueryFailure{Err: errors.New("bookmark census requires an absolute clean repository, exact operation and destination")}
@@ -37,11 +43,24 @@ type scopeBookmarkReader interface {
 	scopeBookmarksTo(context.Context, string, string, io.Writer) error
 }
 
+// JJ represents a deleted side of a bookmark or tracking conflict as an
+// explicit null array term. Preserve that term in the governed projection,
+// while keeping malformed strings fail-closed on every row.
+//
+// A conflicted target is serialized as interleaved adds and removes, so a
+// conflict between more than two sides legitimately repeats a null or a
+// commit ID ([A,null,B,null,C], [A,P,B,P,C]). A repeated term is therefore
+// refused only on a governed row, where this guard reads exactly one target;
+// on a bookmark the landing does not govern it is another hand's unresolved
+// conflict and decides nothing here.
 type scopeBookmarkWire struct {
 	Target         []json.RawMessage `json:"target"`
 	TrackingTarget []json.RawMessage `json:"tracking_target,omitempty"`
 }
 
+// scopeBookmarkTerms returns the terms in order, whether any is null, whether
+// any term repeats, and whether every term is well formed (null or an exact
+// commit ID).
 func scopeBookmarkTerms(raw []json.RawMessage) (terms []string, hasNull, repeated, ok bool) {
 	if raw == nil {
 		return nil, false, false, true
@@ -77,7 +96,8 @@ func (s *LandingScope) readBookmarks(ctx context.Context, q scopeQuery, op strin
 	if reader, ok := q.(scopeBookmarkReader); ok {
 		err = reader.scopeBookmarksTo(ctx, s.root, op, &stream)
 	} else {
-
+		// Closed observation transcripts keep their existing Query seam. They
+		// still pass every byte through the same streaming validator.
 		var raw []byte
 		raw, err = q.Query(ctx, s.root, op, scopeBookmarkArgs()...)
 		if err == nil {

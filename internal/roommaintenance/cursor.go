@@ -20,6 +20,8 @@ type cursor struct {
 	Last           string `json:"last"`
 }
 
+// The cursor is scheduling metadata only. It never proves a room empty or
+// authorizes a lifecycle effect; every selected room is freshly re-admitted.
 func readCursor(cfg Config) (string, error) {
 	raw, err := state.ReadPrivate(cfg.Registrar.LockRoot, cursorName, 8192)
 	if errors.Is(err, os.ErrNotExist) {

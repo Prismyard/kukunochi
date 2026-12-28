@@ -19,6 +19,9 @@ func withLocalGenerationLease(ctx context.Context, store *receipt.Store) (contex
 	return context.WithValue(ctx, localGenerationLeaseKey{}, lease), nil
 }
 
+// LocalGenerationLease returns the sampled lease for the transaction's current
+// acquisition. The transaction owns its lifetime; a retained context cannot
+// extend it beyond release or use it for a later acquisition.
 func LocalGenerationLease(ctx context.Context) (*receipt.GenerationLease, error) {
 	if ctx == nil {
 		return nil, receipt.ErrLockMissing

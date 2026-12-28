@@ -14,6 +14,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// openPhysicalDirectory follows no link in the repository path and creates none.
 func openPhysicalDirectory(path string) (*os.File, error) {
 	if !cleanAbsolute(path) {
 		return nil, errors.New("physical absolute directory required")
@@ -77,6 +78,8 @@ type repositoryLease struct {
 	route                    *routeAdmission
 }
 
+// HoldRepository takes the innermost cooperative repository flock. It creates
+// no lock file. It never by itself admits a route.
 func HoldRepository(ctx context.Context, root string) (Held, error) {
 	if ctx == nil {
 		return nil, refused("STONES_REPOSITORY_BUSY", "context is required", "retry with a bounded context")
@@ -161,6 +164,8 @@ func (l *repositoryLease) recheckRoot() error {
 	return nil
 }
 
+// Recheck reopens the exact sources under the same locks. A raw repository
+// flock, a modified prior decision or a switched request cannot gain admission.
 func (l *repositoryLease) Recheck(ctx context.Context, prior Decision, request Request) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -206,6 +211,9 @@ func (l *repositoryLease) Release() error {
 	return err
 }
 
+// The machine lock is outermost. The shared Linux OFD lock is attached to
+// this descriptor, not to all file descriptors opened by the same process.
+// Closing this descriptor (only after the repository lock) releases it.
 const (
 	commitGuardName = "stones-switch.commit-guard"
 	ofdSetLK        = 37
@@ -226,6 +234,8 @@ func guardBusy(cause error) error {
 		Fix: "retry after the current machine operation finishes", cause: cause}
 }
 
+// The permanent guard is empty. The owner needs the write bit to take EX.
+// Both kinds of reader open it read-only and lock the same byte.
 func (r routeFiles) guardShape(info os.FileInfo) bool {
 	if info == nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		return false
@@ -234,6 +244,8 @@ func (r routeFiles) guardShape(info os.FileInfo) bool {
 	return ok && st.Uid == r.uid && st.Gid == r.gid && st.Mode&07777 == 0644 && st.Nlink == 1
 }
 
+// Require the held description, the permanent name and its parent to
+// agree with the original no-follow walk, including after a blocking wait.
 func (m *machineLease) recheck() error {
 	dir, err := m.open(m.varRoot, true)
 	if err != nil {
@@ -249,6 +261,8 @@ func (m *machineLease) recheck() error {
 	return nil
 }
 
+// holdMachine owns only the physical lock. New work must additionally check
+// completion and disable records. A recorded finish retains its own binding.
 func (r routeFiles) holdMachine(ctx context.Context) (*machineLease, error) {
 	if ctx == nil {
 		return nil, invalidGuard()
@@ -338,6 +352,10 @@ func changed(reason string) error {
 	return refused("STONES_SWITCH_CHANGED", reason, "restart admission without moving a ref")
 }
 
+// Admit opens only a fresh, projected Stones route. The caller selects a
+// provider before entering this gate. Never hold this local lease over TURN,
+// peer replies or any network wait. Recheck just before the bounded local
+// effect and release on every exit. A committed HOLD needs the finish path.
 func Admit(ctx context.Context, req Request, read RouteReader) (Decision, Held, error) {
 	if req.Operation != "" {
 		return Decision{}, nil, refused("STONES_FINISH_PHASE", "finish requires the recorded claim path", "use the exact decision binding")
@@ -419,6 +437,9 @@ func (r routeFiles) openRoute(ctx context.Context, req Request, read RouteReader
 	return l, nil
 }
 
+// The same local profile, switch, guard inode, project identity and barriers
+// must bracket the reader and the authenticated wake check. Always obtain the
+// project from the physical switch before allowing any project-state reads.
 func (a *routeAdmission) physical(ctx context.Context, l *repositoryLease, starting bool) (Inputs, error) {
 	if ctx.Err() != nil || l.recheckRoot() != nil {
 		return Inputs{}, errors.Join(changed("repository or context changed"), ctx.Err())

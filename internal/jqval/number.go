@@ -10,6 +10,10 @@ import (
 
 var ErrNumber = errors.New("jqval: invalid number")
 
+// NumberProvenance retains the distinction jq makes between a decNumber
+// literal and a number produced by an arithmetic builtin. Literal/literal
+// equality is decimal-exact; if either side is computed jq compares the
+// binary64 result instead.
 type NumberProvenance uint8
 
 const (
@@ -26,6 +30,9 @@ const (
 
 const jqMinimumExponent int64 = -1_147_483_646
 
+// Number stores a JSON/decNumber literal without rounding it through float64.
+// digits has no leading zero unless the coefficient is zero; exponent is the
+// base-10 exponent applied to the integer coefficient.
 type Number struct {
 	valid      bool
 	provenance NumberProvenance
@@ -42,10 +49,15 @@ func NewLiteralNumber(literal string) (Number, error) {
 	return parseNumber(literal, false)
 }
 
+// NewPythonNumber admits the three non-standard constants accepted by
+// Python's json module. jq's JSON decoder does not call this constructor.
 func NewPythonNumber(literal string) (Number, error) {
 	return parseNumber(literal, true)
 }
 
+// NewJQSpecialNumber constructs the three non-finite spellings accepted by
+// jq's input reader. They retain literal provenance, while infinity's cached
+// arithmetic value is saturated to jq's finite binary64 ceiling.
 func NewJQSpecialNumber(literal string) (Number, error) {
 	switch literal {
 	case "NaN":
@@ -318,6 +330,8 @@ func (n Number) Equal(other Number) bool {
 	return ok && comparison == 0
 }
 
+// Compare follows jq numeric ordering and returns -1, 0 or 1. jq orders NaN
+// below every other number (while equality with NaN remains false).
 func (n Number) Compare(other Number) (int, error) {
 	if !n.valid || !other.valid {
 		return 0, ErrNumber
@@ -431,6 +445,8 @@ func compareLiteralNumbers(left, right Number) (int, bool) {
 	return comparison, true
 }
 
+// FloorEqual models jq's `floor == .`: floor is a computed binary64 value,
+// so a decimal literal just beyond binary64 precision may still compare equal.
 func (n Number) FloorEqual() bool {
 	return n.valid && n.special != numberNaN && math.Floor(n.binary64) == n.binary64
 }
@@ -474,6 +490,8 @@ func (n Number) Abs() Number {
 	return n
 }
 
+// AddZero models the provenance-changing arithmetic used by the differential
+// corpus and by jq filters that force binary64 computation.
 func (n Number) AddZero() Number {
 	if !n.valid {
 		return Number{}

@@ -12,6 +12,8 @@ import (
 	"sync"
 )
 
+// World tracks only source-created entries in a fresh private directory.
+// Its owner serializes registration and Close; no cleanup walk adopts files.
 type World struct {
 	once        sync.Once
 	parent, dir *os.Root
@@ -110,6 +112,8 @@ func (s *World) Record(parentPath, name string, file *os.File) error {
 	return s.add(parent, name, file)
 }
 
+// Created records a staged entry before the subprocess can run. Keep regular
+// files pinned so even an unlink followed by inode reuse cannot impersonate one.
 func (s *World) Created(path string, info os.FileInfo) error {
 	parent := s.dirs[filepath.Join(s.Path(), filepath.Dir(path))]
 	if parent == nil {
@@ -149,6 +153,8 @@ func (s *World) Created(path string, info os.FileInfo) error {
 	return nil
 }
 
+// CheckedOutputs grants cleanup of checker products only after its contained
+// descendants have terminated. An exchanged tracked name invalidates the grant.
 func (s *World) CheckedOutputs() error {
 	top, err := fs.ReadDir(s.dir.FS(), ".")
 	if err != nil || len(top) != 3 {

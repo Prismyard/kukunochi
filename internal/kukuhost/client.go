@@ -12,6 +12,8 @@ import (
 
 var ErrStonesOff = errors.New("Stones is off")
 
+// CommandRunner captures both output streams with a bound. Err denotes an
+// incomplete transport observation; Exit is meaningful only when Err is nil.
 type CommandRunner interface {
 	Run(context.Context, helpers.ProcessSpec) helpers.ProcessResult
 }
@@ -43,6 +45,9 @@ func NewClient(config ClientConfig, runner CommandRunner) (*Client, error) {
 	return &Client{config: config, runner: runner}, nil
 }
 
+// TransportError never asserts host refusal or absence. A submit may already
+// have taken effect. Query the same retained request ID; do not choose a new ID
+// or automatically submit again because this error was returned.
 type TransportError struct {
 	Request          Request
 	Cause            error
@@ -58,6 +63,8 @@ func (e *TransportError) Error() string {
 }
 func (e *TransportError) Unwrap() error { return e.Cause }
 
+// Keep one bounded printable ASCII line. CLI, SSH and host stderr share this
+// stream, so even a recognizable message supplies no protocol evidence.
 func remoteDiagnostic(stderr []byte) string {
 	const limit = 256
 	if len(stderr) > limit {
@@ -74,8 +81,12 @@ func remoteDiagnostic(stderr []byte) string {
 	}, string(stderr)))
 }
 
+// RemoteRefusal is available only for a complete, validated, request-bound
+// response in the REFUSED state. SSH exit status alone cannot prove refusal.
 type RemoteRefusal struct{ Result Result }
 
+// BlockedError is the transient, validated answer that the designated line is held by an UNCERTAIN request. It is
+// neither a refusal nor a transport failure, and the request it answers was not recorded.
 type BlockedError struct{ Blocked Blocked }
 
 func (e *BlockedError) Error() string {
@@ -93,6 +104,8 @@ func (c *Client) Submit(ctx context.Context, submission Submission, bundle []byt
 	return c.exchange(ctx, NewSubmitRequest(submission), bytes.NewReader(bundle))
 }
 
+// Query needs only RequestID, Actor, Repository, and Line from submission. It
+// never transmits bundle bytes or asks the host to repeat a mutation.
 func (c *Client) Query(ctx context.Context, submission Submission) (Result, error) {
 	if c == nil || !c.config.Enabled() {
 		return Result{}, ErrStonesOff

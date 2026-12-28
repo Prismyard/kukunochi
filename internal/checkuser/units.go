@@ -12,8 +12,20 @@ import (
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
 )
 
-const RenderUnitsSchema = "kuku.check-user-units.v1"
+const (
+	RenderUnitsSchema = "kuku.check-user-units.v1"
 
+	// RunnerKindQualifyRunner selects the `serve-check-user` worker command.
+	RunnerKindQualifyRunner = "qualify-runner"
+	// RunnerKindKuku selects the public `check-user serve` worker command.
+	RunnerKindKuku = "kuku"
+)
+
+// DefaultSetuidCapabilities is the minimal Linux capability bounding set
+// empirically required for setuid fusermount3 mounts under an unprivileged
+// dedicated user with zero supplementary groups. Every other capability
+// (including CAP_SETUID, CAP_SETGID, CAP_NET_ADMIN, CAP_SYS_PTRACE, etc.)
+// remains stripped from the bounding set even in the scoped setuid unit.
 var DefaultSetuidCapabilities = []string{"CAP_SYS_ADMIN", "CAP_DAC_OVERRIDE"}
 
 var (
@@ -25,12 +37,17 @@ var (
 	runtimeLimitPattern = regexp.MustCompile(`^[1-9][0-9]{0,5}[smh]$`)
 )
 
+// UnitSpec describes the data-only inputs used to render systemd socket and
+// template service units for a dedicated check user. Rendering never touches
+// /etc or starts services.
 type UnitSpec struct {
 	User               string   `json:"user"`
 	Group              string   `json:"group,omitempty"`
 	CallerGroup        string   `json:"caller_group"`
 	Home               string   `json:"home"`
 	RunnerPath         string   `json:"runner_path"`
+	RunnerKind         string   `json:"runner_kind,omitempty"`
+	ProfilePath        string   `json:"profile_path,omitempty"`
 	SocketPath         string   `json:"socket_path,omitempty"`
 	SetuidSocketPath   string   `json:"setuid_socket_path,omitempty"`
 	SetuidChecks       []string `json:"setuid_checks,omitempty"`
@@ -39,12 +56,15 @@ type UnitSpec struct {
 	RuntimeMaxSec      string   `json:"runtime_max_sec,omitempty"`
 }
 
+// RenderedUnit is one deterministic systemd unit file payload.
 type RenderedUnit struct {
 	Name    string `json:"name"`
 	Kind    string `json:"kind"`
 	Content string `json:"content"`
 }
 
+// RenderBundle holds all rendered systemd units plus reversible root install
+// and undo commands.
 type RenderBundle struct {
 	Schema           string         `json:"schema"`
 	User             string         `json:"user"`
@@ -59,6 +79,11 @@ type RenderBundle struct {
 	UndoNotes        []string       `json:"undo_notes"`
 }
 
+// RenderSystemdUnits deterministically renders the tight default socket and
+// service units (NoNewPrivileges=yes, empty CapabilityBoundingSet). Only when
+// spec.SetuidChecks is non-empty does it also render a separate scoped
+// <user>-setuid.socket / <user>-setuid@.service pair pinning those exact check
+// IDs in ExecStart= with the bounded capability set.
 func RenderSystemdUnits(spec UnitSpec) (RenderBundle, error) {
 	if !kukupolicy.ValidCheckUserName(spec.User) {
 		return RenderBundle{}, fmt.Errorf("invalid check user %q", spec.User)
@@ -81,6 +106,26 @@ func RenderSystemdUnits(spec UnitSpec) (RenderBundle, error) {
 	}
 	if err := validateUnitPath("runner_path", spec.RunnerPath); err != nil {
 		return RenderBundle{}, err
+	}
+	runnerKind := strings.TrimSpace(spec.RunnerKind)
+	if runnerKind == "" {
+		runnerKind = RunnerKindQualifyRunner
+	}
+	if runnerKind != RunnerKindQualifyRunner && runnerKind != RunnerKindKuku {
+		return RenderBundle{}, fmt.Errorf("invalid runner_kind %q: expected %q or %q", runnerKind, RunnerKindQualifyRunner, RunnerKindKuku)
+	}
+	profilePath := strings.TrimSpace(spec.ProfilePath)
+	if runnerKind == RunnerKindKuku {
+		if profilePath == "" {
+			profilePath = "/etc/kuku/" + spec.User + "-checks.json"
+		}
+		if err := validateUnitPath("profile_path", profilePath); err != nil {
+			return RenderBundle{}, err
+		}
+	} else if profilePath != "" {
+		if err := validateUnitPath("profile_path", profilePath); err != nil {
+			return RenderBundle{}, err
+		}
 	}
 	socketPath := spec.SocketPath
 	if socketPath == "" {
@@ -159,13 +204,20 @@ Accept=yes
 ListenStream=%s
 RuntimeDirectory=%s
 RuntimeDirectoryMode=0750
-SocketUser=%s
+SocketUser=root
 SocketGroup=%s
 SocketMode=0660
 
 [Install]
 WantedBy=sockets.target
-`, spec.User, socketPath, spec.User, spec.User, spec.CallerGroup),
+`, spec.User, socketPath, spec.User, spec.CallerGroup),
+	}
+
+	serveCmd := "serve-check-user"
+	extraServeArgs := fmt.Sprintf(" --allow-caller-group %s", spec.CallerGroup)
+	if runnerKind == RunnerKindKuku {
+		serveCmd = "check-user serve"
+		extraServeArgs = fmt.Sprintf(" --allow-caller-group %s --profile %s", spec.CallerGroup, profilePath)
 	}
 
 	tightService := RenderedUnit{
@@ -182,6 +234,7 @@ SupplementaryGroups=
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
+PrivateTmp=yes
 UMask=0077
 WorkingDirectory=%s
 Environment=HOME=%s
@@ -194,8 +247,8 @@ KillMode=control-group
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal
-ExecStart=%s serve-check-user --user %s --group %s
-`, spec.User, spec.User, group, spec.Home, spec.Home, memoryMax, runtimeMax, spec.RunnerPath, spec.User, group),
+ExecStart=%s %s --user %s --group %s%s
+`, spec.User, spec.User, group, spec.Home, spec.Home, memoryMax, runtimeMax, spec.RunnerPath, serveCmd, spec.User, group, extraServeArgs),
 	}
 
 	units := []RenderedUnit{tightSocket, tightService}
@@ -223,13 +276,13 @@ Accept=yes
 ListenStream=%s
 RuntimeDirectory=%s
 RuntimeDirectoryMode=0750
-SocketUser=%s
+SocketUser=root
 SocketGroup=%s
 SocketMode=0660
 
 [Install]
 WantedBy=sockets.target
-`, spec.User, strings.Join(setuidChecks, ", "), setuidSocketPath, spec.User, spec.User, spec.CallerGroup),
+`, spec.User, strings.Join(setuidChecks, ", "), setuidSocketPath, spec.User, spec.CallerGroup),
 		}
 
 		allowFlags := make([]string, 0, len(setuidChecks))
@@ -250,6 +303,7 @@ SupplementaryGroups=
 NoNewPrivileges=no
 CapabilityBoundingSet=%s
 AmbientCapabilities=
+PrivateTmp=yes
 UMask=0077
 WorkingDirectory=%s
 Environment=HOME=%s
@@ -262,8 +316,8 @@ KillMode=control-group
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal
-ExecStart=%s serve-check-user --user %s --group %s --setuid-helper %s
-`, spec.User, strings.Join(setuidChecks, ", "), spec.User, group, strings.Join(setuidCaps, " "), spec.Home, spec.Home, memoryMax, runtimeMax, spec.RunnerPath, spec.User, group, strings.Join(allowFlags, " ")),
+ExecStart=%s %s --user %s --group %s%s --setuid-helper %s
+`, spec.User, strings.Join(setuidChecks, ", "), spec.User, group, strings.Join(setuidCaps, " "), spec.Home, spec.Home, memoryMax, runtimeMax, spec.RunnerPath, serveCmd, spec.User, group, extraServeArgs, strings.Join(allowFlags, " ")),
 		}
 		units = append(units, setuidSocket, setuidService)
 		installNotes = append(installNotes,

@@ -1,3 +1,5 @@
+// Package kukufold prepares foreground fold inputs without moving protected
+// lines. Composition is not admission, integration proof or a lifecycle record.
 package kukufold
 
 import (
@@ -36,6 +38,11 @@ var (
 const defaultCommitLimit = 4096
 const maxCommitLimit = 65536
 
+// ComposeRequest names already captured immutable commits in a local colocated
+// object store. The caller must separately verify the formation, epoch base,
+// scopes, conflict/mutable-workspace census, profile and protected-line history.
+// No request here can authorize a protected effect. ScratchRoot must already
+// exist, be private, and be physically disjoint from Repository.
 type ComposeRequest struct {
 	Repository   string
 	ScratchRoot  string
@@ -47,6 +54,9 @@ type ComposeRequest struct {
 	MaxCommits   int
 }
 
+// Composition owns one disposable object directory containing the final tree
+// and candidate commit, without refs, configuration, alternates or a checkout.
+// It is ephemeral input for checks; it is not a durable fold/store record.
 type Composition struct {
 	mu         sync.RWMutex
 	name       string
@@ -75,8 +85,13 @@ func (c *Composition) GitDirectory() string {
 }
 func (c *Composition) Portable() *bundle.PortableTree { return c.portable }
 
+// NoTreeChange means only that the composed content equals captured main.
+// Even identical content on unrelated branches is not proof of an earlier
+// governed landing, a completed fold, or permission to skip a lifecycle phase.
 func (c *Composition) NoTreeChange() bool { return c.noChange }
 
+// Verify re-reads the complete private candidate after checks. A check runner
+// must also verify its staged working tree. The result is still not admission.
 func (c *Composition) Verify(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("%w: context required", ErrComposition)
@@ -106,6 +121,10 @@ func (c *Composition) Verify(ctx context.Context) error {
 	return nil
 }
 
+// Close releases handles and deliberately RETAINS scratch. A pathname identity
+// precheck cannot make a later RemoveAll safe against substitution. Cleanup is
+// left to the enclosing owned-world lifecycle; this function never deletes a
+// directory, including on an error path. It is idempotent.
 func (c *Composition) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -123,6 +142,14 @@ func (c *Composition) Close() error {
 	return c.closeError
 }
 
+// Compose performs a conservative three-way merge of exact Git entries. Equal
+// entries include mode, type and blob identity; delete/modify and file/directory
+// conflicts refuse. It does not attempt text conflict resolution. Exclusive
+// public Bough scopes make supported main/Bough changes disjoint, but that
+// reservation gate belongs to the caller, not this content-only helper.
+//
+// The implementation invokes no program and writes only its private scratch
+// directory. It never imports objects into Repository or promotes a bookmark.
 func Compose(ctx context.Context, request ComposeRequest) (result *Composition, err error) {
 	if owner := request.scratchOwner; owner != nil {
 		owner.mu.Lock()
@@ -429,6 +456,10 @@ func effectiveCompositionMount(mounts []procview.Mount, path string) (procview.M
 	return selected, nil
 }
 
+// Compare filesystem coordinates, including nested mounts, rather than lexical
+// mount-point names. This catches observed same-device bind aliases without a
+// repository scan. It is a bracketed topology observation, not containment
+// against a concurrent privileged mount change or a malicious same-UID process.
 func compositionMountsDisjoint(mounts []procview.Mount, repository, scratch string) error {
 	type region struct {
 		major, minor uint64

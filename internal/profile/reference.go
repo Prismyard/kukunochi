@@ -1,3 +1,4 @@
+// Package profile holds opaque references admitted by source-owned policy.
 package profile
 
 import (
@@ -16,14 +17,20 @@ type RetainedJJMember struct {
 	Node, ReceiptSHA256, RowMode, Addendum, AddendumSHA256, CustodySHA256 string
 }
 
+// Only a source-linked installation adapter can reserve a repository path.
+// Portable profiles carry no private installation facts or ambient selector.
 var reservedRepository func(string) bool
 
 func IsReservedRepository(root string) bool {
 	return reservedRepository != nil && reservedRepository(root)
 }
 
+// TrunkReference preserves the existing guard's fixed policy. Effect seams
+// receive this opaque value rather than selecting a bookmark themselves.
 func TrunkReference() Reference { ref, _ := ProtectedReference("trunk"); return ref }
 
+// ProtectedLines names the primary line and the namespace of scoped lines.
+// It contains no authority: callers still need the exact installed profile.
 type ProtectedLines = linepolicy.Lines
 
 func DefaultProtectedLines() ProtectedLines { return linepolicy.Default() }
@@ -32,6 +39,8 @@ func ProtectedReference(name string) (Reference, error) {
 	return linepolicy.ProtectedReference(name)
 }
 
+// Bough binds one existing protected bough to separate source and receipt
+// stores. Constructing a binding does not create or protect a bookmark.
 type Bough struct {
 	repository, generationRoot, receiptRoot string
 	sourceRoot                              string
@@ -42,6 +51,7 @@ type Bough struct {
 	id                                      string
 }
 
+// DarkBough preserves the explicit synthetic fixture API.
 type DarkBough = Bough
 
 var boughReference = regexp.MustCompile(`^bough/[a-z][a-z0-9_-]{0,63}$`)
@@ -79,6 +89,8 @@ func bindBough(repository, generationRoot, receiptRoot, bookmark string) (Bough,
 		lines: DefaultProtectedLines(), historicalMain: true, id: strings.TrimPrefix(bookmark, "bough/")}, nil
 }
 
+// BindBough is a source-owned binding constructor; product argv cannot choose
+// these roots. Live records are read from sourceRoot before every admission.
 func BindBough(repository, generationRoot, receiptRoot, sourceRoot, bookmark string) (Bough, error) {
 	p, err := bindBough(repository, generationRoot, receiptRoot, bookmark)
 	if err != nil {
@@ -91,6 +103,8 @@ func BindBough(repository, generationRoot, receiptRoot, sourceRoot, bookmark str
 	return p, nil
 }
 
+// ConfiguredBough relocates all three bough-owned stores together. Its
+// generation lease never aliases the canonical trunk generation store.
 func ConfiguredBough(repository, boughRoot, id string) (Bough, error) {
 	return ConfiguredBoughWithLines(repository, boughRoot, id, DefaultProtectedLines(), true)
 }

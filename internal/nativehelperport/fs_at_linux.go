@@ -33,4 +33,5 @@ func linkAt(fd int, name string) (string, error) {
 	return linkAtProc(fd, name, proc)
 }
 
+// systemJJDir is where jj reads its system-wide configuration.
 const systemJJDir = "/etc/jj"

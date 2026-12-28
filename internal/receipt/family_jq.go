@@ -142,10 +142,15 @@ func (jqSubstrate) marshalCompactSorted(raw any) ([]byte, error) {
 	return jqjson.Marshal(value, jqjson.CompactSorted)
 }
 
+// ValidateSnapshot performs the complete five-family pair scan against the
+// jq-compatible substrate shared with the rest of the native guard.
 func ValidateSnapshot(snapshot RootSnapshot, policy ValidationPolicy) ValidationReport {
 	return validateSnapshotWith(snapshot, policy, jqSubstrate{})
 }
 
+// ValidateSnapshotMemo repeats classification and aggregate validation of a
+// freshly read snapshot, reusing only successful byte-identical pure pairs
+// under the exact effective policy. A nil memo performs full validation.
 func ValidateSnapshotMemo(snapshot RootSnapshot, policy ValidationPolicy, memo *PairMemo) ValidationReport {
 	return validateSnapshotWithMemo(snapshot, policy, jqSubstrate{}, memo)
 }

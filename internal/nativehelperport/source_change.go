@@ -10,11 +10,27 @@ import (
 	"strings"
 )
 
-const sourceChangePrefix = "BIFROST_CONFIG_SOURCE_DIFF_V1: "
+const sourceChangePrefix = "CONFIG_SOURCE_DIFF_V1: "
+const houseSourceChangePrefixLen = len(sourceChangePrefix) + 8
 const sourceChangeSchema = "bifrost.config-source-diff.v1"
+
+func matchSourceChangePrefix(line []byte, extraPrefixes ...string) ([]byte, bool) {
+	if bytes.HasPrefix(line, []byte(sourceChangePrefix)) {
+		return line[len(sourceChangePrefix):], true
+	}
+	for _, prefix := range extraPrefixes {
+		if bytes.HasPrefix(line, []byte(prefix)) {
+			return line[len(prefix):], true
+		}
+	}
+	return nil, false
+}
+
 const sourceChangeFields = 64
 const sourceChangeBytes = 16 << 10
 
+// Fields are alphabetic so Marshal produces the same canonical bytes as the
+// Python helper. Neither values nor filenames enter this evidence envelope.
 type sourceContext struct {
 	PathSHA256 string `json:"path_sha256,omitempty"`
 	Role       string `json:"role,omitempty"`
@@ -160,28 +176,34 @@ func sourceChanged(detail, phase string, before, after object) error {
 	for {
 		evidence.Truncated = len(evidence.Fields) < evidence.Changes
 		raw, _ := json.Marshal(evidence)
-		if len(sourceChangePrefix)+len(raw)+1 <= sourceChangeBytes {
+		if houseSourceChangePrefixLen+len(raw)+1 <= sourceChangeBytes {
 			line := append([]byte(sourceChangePrefix), raw...)
 			line = append(line, '\n')
-			return &Refusal{Family: "BIFROST_JJ_CONFIG_SOURCE_REFUSED", Code: "SOURCE_CHANGED", Detail: detail, Status: 1, sourceChange: line}
+			return &Refusal{Family: "JJ_CONFIG_SOURCE_REFUSED", Code: "SOURCE_CHANGED", Detail: detail, Status: 1, sourceChange: line}
 		}
 		evidence.Fields = evidence.Fields[:len(evidence.Fields)-1]
 	}
 }
 
+// SourceChangeDiagnostic admits only the closed metadata envelope, never raw
+// helper stderr. It is safe to carry through flattened transaction failures.
 func SourceChangeDiagnostic(raw []byte) []byte {
+	return sourceChangeDiagnosticWithPrefixes(raw)
+}
+
+func sourceChangeDiagnosticWithPrefixes(raw []byte, extraPrefixes ...string) []byte {
 	if len(raw) > byteLimit {
 		return nil
 	}
 	var found []byte
 	for _, line := range bytes.Split(raw, []byte{'\n'}) {
-		if !bytes.HasPrefix(line, []byte(sourceChangePrefix)) {
+		body, ok := matchSourceChangePrefix(line, extraPrefixes...)
+		if !ok {
 			continue
 		}
 		if found != nil || len(line)+1 > sourceChangeBytes {
 			return nil
 		}
-		body := line[len(sourceChangePrefix):]
 		var evidence sourceChangeEvidence
 		decoder := json.NewDecoder(bytes.NewReader(body))
 		decoder.DisallowUnknownFields()

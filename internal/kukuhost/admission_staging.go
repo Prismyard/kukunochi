@@ -27,11 +27,30 @@ const (
 	maxStageRootEntries  = 1024
 	maxStageLeaseBytes   = 1024
 	maxStageEntries      = 1 << 20
-
+	// maxStageRootScan is the most root entries recovery examines: the entry
+	// bound plus one stage's two entries, the most that admissions which
+	// checked the bound only before creating could leave behind.
 	maxStageRootScan    = maxStageRootEntries + 2
 	maxStageDebtRecords = 16
 )
 
+// stageDebtReason is the stable code of one cleanup debt: why the payload of
+// an older, authenticated stage cannot be reclaimed by this user. The set is
+// closed, and each code means exactly this:
+//   - payload-entry-unopenable: opening a listed child directory, restoring
+//     its access or reopening it for reading failed with EACCES, EPERM or
+//     EBUSY;
+//   - payload-foreign-directory: a listed child directory of the payload,
+//     held through a no-follow O_PATH descriptor whose fstat proves it the
+//     listed entry, is not owned by the effective UID; it is classified so
+//     only there (openAdmissionChild), before any chmod, and is never
+//     chmodded or read;
+//   - payload-depth-bound: the payload nests deeper than cleanup descends;
+//   - payload-entry-bound: the payload holds more than maxStageEntries
+//     entries;
+//   - payload-device-change: a child directory is on another device;
+//   - payload-unlink-refused: unlinking a non-directory, or removing an
+//     emptied child directory, failed with EACCES, EPERM or EBUSY.
 type stageDebtReason string
 
 const (
@@ -43,11 +62,15 @@ const (
 	stageDebtUnlinkRefused    stageDebtReason = "payload-unlink-refused"
 )
 
+// admissionStageDebt is one cleanup debt: the canonical stage name and the
+// reason code only, never an error text, a path or any content.
 type admissionStageDebt struct {
 	stage  string
 	reason stageDebtReason
 }
 
+// admissionStageDebts is the bounded debt record of one recovery pass: the
+// first maxStageDebtRecords debts in root listing order, and the total count.
 type admissionStageDebts struct {
 	records []admissionStageDebt
 	total   int
@@ -60,6 +83,16 @@ func (d *admissionStageDebts) add(stage string, reason stageDebtReason) {
 	}
 }
 
+// stagePayloadError marks a cleanup failure that shows a stage's payload
+// cannot be reclaimed by this user, and nothing else. It is one of the
+// structural refusals of removeAdmissionContents (a foreign-owned child
+// directory, classified only once held and proven the listed entry, nesting
+// beyond the depth bound, more entries than the entry bound, a child on
+// another device), or a system call on a payload entry that failed with
+// EACCES, EPERM or EBUSY (see payloadAccessRefused). Every other failure is a
+// plain error: any other errno, an entry that is not the listed or verified
+// one when opened or reopened, and a failed stat, read, procfs check, close or
+// sync. It reads as the failure it wraps.
 type stagePayloadError struct {
 	reason stageDebtReason
 	err    error
@@ -68,16 +101,38 @@ type stagePayloadError struct {
 func (e *stagePayloadError) Error() string { return e.err.Error() }
 func (e *stagePayloadError) Unwrap() error { return e.err }
 
+// payloadFailure returns err when it is a payload failure itself, and nil for
+// any other error, including a payload failure joined with a descriptor
+// failure.
 func payloadFailure(err error) *stagePayloadError {
 	payload, _ := err.(*stagePayloadError)
 	return payload
 }
 
+// payloadAccessRefused decides whether err, returned by a system call on a
+// payload entry, shows that this user cannot reclaim that entry: it does only
+// for the bare errno EACCES, EPERM or EBUSY. Any other errno (ENOENT, ELOOP,
+// ENOTDIR, ENOTEMPTY, EMFILE, ENFILE, ENOMEM, EIO, EROFS and so on), an errno
+// wrapped in or joined with another error, and any other error do not.
 func payloadAccessRefused(err error) bool {
 	errno, ok := err.(syscall.Errno)
 	return ok && (errno == syscall.EACCES || errno == syscall.EPERM || errno == syscall.EBUSY)
 }
 
+// The lease has exactly two links: a sibling of the scratch directory and a
+// reserved name inside that directory. Recovery retains both until all payload
+// is removed, requiring the same original inode under both names. An old
+// sidecar plus a reused directory inode cannot authorize recursive cleanup.
+// Both links are made durable before any candidate bytes are staged. Names
+// alone, including pre-protocol stages, grant no cleanup authority. Without
+// that dual-link proof only two paths remove anything, and never payload: the
+// creating call's rollback of what it itself created, identified by the
+// descriptors it still holds (see admissionCreation.rollback), and the
+// metadata-only leftover rule (see reclaimLeftover). Each removes only an
+// empty directory and the sidecar itself, plus, in the rollback, the inner
+// link that same call made.
+// This private namespace is for cooperating host tools; an adversarial
+// process running as the host UID is not a security boundary.
 type admissionStageRecord struct {
 	Schema      string `json:"schema"`
 	Name        string `json:"name"`
@@ -108,16 +163,39 @@ type admissionStaging struct {
 	debt     admissionStageDebts
 }
 
+// cleanupDebt returns the cleanup debt that the recovery run just before this
+// stage was created left behind: at most maxStageDebtRecords records, in root
+// listing order, and the total count. This package never prints it.
 func (a *admissionStaging) cleanupDebt() ([]admissionStageDebt, int) {
 	return append([]admissionStageDebt(nil), a.debt.records...), a.debt.total
 }
 
+// Test hooks, all nil in production. admissionStageCreateHook runs at a named
+// creation step ("create directory" once recovery's final recount is done,
+// just before the cancellation check and the root identity recheck that
+// precede the stage directory's creation, "create lease" just before the
+// exclusive lease create, "write lease" just before the record is written,
+// "recheck created stage" just before the final recheck, after the owner
+// link) and may fail that step.
+// admissionLeftoverHook runs after a leftover passed inspection and just
+// before its rechecked removal. admissionRecoverySyncHook is a pure failure
+// injection point: syncAdmission consults it with the stage name and the
+// operation immediately before each sync of a removal, and an error it
+// returns stands for that sync's failure. Those syncs are, for a leftover,
+// "sync root after removing leftover directory" and "sync root after
+// unlinking leftover lease"; for a stage that passed the dual-link proof,
+// removed by recovery or by its own admission's close alike, `sync directory
+// "<entry>"` once the entries listed in a payload directory are gone ("." is
+// the stage directory itself, which still holds its owner link), "sync root
+// after removing directory" and "sync root after unlinking lease". The
+// creation rollback's syncs do not consult it.
 var (
 	admissionStageCreateHook  func(step, name string) error
 	admissionLeftoverHook     func(name string)
 	admissionRecoverySyncHook func(stage, op string) error
 )
 
+// stageOpError names the stage entry and the operation that failed.
 func stageOpError(stage, op string, err error) error {
 	return fmt.Errorf("stage %s: %s: %w", stage, op, err)
 }
@@ -322,6 +400,8 @@ func newAdmissionStaging(ctx context.Context, path, fingerprint string) (attempt
 	return attempt, nil
 }
 
+// admissionCreation records what one newAdmissionStaging call positively
+// created, with the descriptors that identify it.
 type admissionCreation struct {
 	parent   *admissionStageRoot
 	name     string
@@ -332,6 +412,14 @@ type admissionCreation struct {
 	collided bool
 }
 
+// rollback runs under the namespace lock, before any descriptor closes. It
+// removes only what this call positively created, newest first, each only
+// while its name still is the descriptor this call holds: the inner owner
+// link, then the directory (AT_REMOVEDIR refuses it unless empty), then the
+// lease name, syncing the root after each root removal. It stops at the first
+// refusal, so a remainder with a complete record still meets the dual-link
+// proof or the leftover rule. A directory this call holds no descriptor for
+// is left in place.
 func (c *admissionCreation) rollback() error {
 	fail := func(op string, err error) error { return fmt.Errorf("rollback %w", stageOpError(c.name, op, err)) }
 	held := c.writer
@@ -416,6 +504,13 @@ func validAdmissionStageName(name string) bool {
 	return err == nil && strings.ToLower(name) == name
 }
 
+// reclaim runs under the namespace lock. It lists at most maxStageRootScan
+// entries plus one, so an overfull root is detected rather than truncated,
+// and refuses one that holds more. It examines every listed entry, then
+// counts what remains and refuses unless two entries for the new stage still
+// fit the entry bound. Cleanup debt is no refusal, but a stage in debt keeps
+// its entries, which count against that bound. The debt is returned in root
+// listing order.
 func (p *admissionStageRoot) reclaim(ctx context.Context) (debt admissionStageDebts, err error) {
 	entries, err := p.listRoot()
 	if err != nil {
@@ -454,6 +549,8 @@ func (p *admissionStageRoot) reclaim(ctx context.Context) (debt admissionStageDe
 	return debt, nil
 }
 
+// listRoot reads at most maxStageRootScan+1 names through a fresh open
+// description of the root.
 func (p *admissionStageRoot) listRoot() ([]string, error) {
 	listing, err := p.root.Open(".")
 	if err != nil {
@@ -469,6 +566,11 @@ func (p *admissionStageRoot) listRoot() ([]string, error) {
 	return names, nil
 }
 
+// reclaimEntry examines one root entry. Any error names the stage and the
+// operation, and refuses the admission that is recovering the namespace. The
+// one failure that does not refuse is cleanup debt, added to debt: an older
+// stage this call authenticated whose payload could not be reclaimed (see
+// payloadDebt).
 func (p *admissionStageRoot) reclaimEntry(name string, debt *admissionStageDebts) error {
 	if stage, ok := strings.CutSuffix(name, admissionLeaseSuffix); ok && validAdmissionStageName(stage) {
 
@@ -501,6 +603,15 @@ func (p *admissionStageRoot) reclaimEntry(name string, debt *admissionStageDebts
 	return removeErr
 }
 
+// payloadDebt settles the removal of an older stage that reclaim itself has
+// authenticated through openOwned. A failure is cleanup debt, returned as its
+// reason code with a nil error, only when it is a payload failure itself
+// (stagePayloadError: the payload cannot be reclaimed by this user) and the
+// root and the stage still recheck afterwards: the same root, the same
+// directory and lease under their names, the lease with both its links, and
+// the inner owner link. The stage and every proof are then left exactly as
+// they are. Any other failure, and a payload failure whose recheck fails, is
+// returned as the refusal it is.
 func (a *admissionStaging) payloadDebt(removeErr error) (stageDebtReason, error) {
 	payload := payloadFailure(removeErr)
 	if payload == nil {
@@ -535,6 +646,10 @@ func readAdmissionLease(lease *os.File) ([]byte, error) {
 	return io.ReadAll(io.NewSectionReader(lease, 0, maxStageLeaseBytes+1))
 }
 
+// canonicalLeaseRecord accepts only a record byte-equal to its own canonical
+// re-marshalling, of this schema, naming this stage, this root and the lease
+// file's own device and inode. The stage directory's identity is the caller's
+// to check.
 func (p *admissionStageRoot) canonicalLeaseRecord(name string, raw []byte, lease *syscall.Stat_t) (admissionStageRecord, bool) {
 	var record admissionStageRecord
 	if json.Unmarshal(raw, &record) != nil {
@@ -548,6 +663,8 @@ func (p *admissionStageRoot) canonicalLeaseRecord(name string, raw []byte, lease
 		record.LeaseDev == uint64(lease.Dev) && record.LeaseIno == lease.Ino
 }
 
+// A nil result means no authority, including a live lease. Failures to inspect
+// the namespace itself are custody errors, never evidence of abandonment.
 func (p *admissionStageRoot) openOwned(name string) (_ *admissionStaging, err error) {
 	info, err := p.root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -633,6 +750,29 @@ func lowerHex(value string) bool {
 	return err == nil && strings.ToLower(value) == value
 }
 
+// Leftover rule: the one metadata-only recovery without the inner link.
+// Creation and removal hold the namespace lock, so what reclaim (also under
+// it) sees is abandoned; a crash or failure between their steps can leave an
+// empty stage directory beside a one-link lease (R2) or a lone lease (R3).
+// Such a leftover is removed only when ALL of this holds: the lease name is a
+// regular file owned by this UID and group, mode 0400, with exactly one link,
+// and a non-blocking exclusive flock on it succeeds; its content is a complete
+// canonical record (byte-equal to its own re-marshalling) of this schema whose
+// name is this stage, whose root device and inode are this root's, and whose
+// lease device and inode are the lease file's own; and EITHER (R2) the stage
+// directory is safe (owned, 0700), is the device and inode the record names,
+// and is empty, OR (R3) the stage directory does not exist. Every step uses
+// retained descriptors and no-follow lookups relative to the locked root.
+// Immediately before each removal the root identity, the lease (same
+// descriptor, same name, same bytes, one link) and the directory (same
+// identity, still empty, or still absent) are rechecked. R2 removes the
+// directory with AT_REMOVEDIR and syncs the root; then the lease name is
+// unlinked and the root synced. Any drift, or a failed removal or sync, is a
+// refusal error naming the stage and operation, never authority. Everything
+// else stays preserved: a directory with no lease (W1); an empty, partial,
+// writable or noncanonical lease (W2); a non-empty directory; wrong modes or
+// owners; symlinks; mismatched names or inodes; a locked lease. No payload is
+// deleted here.
 func (p *admissionStageRoot) reclaimLeftover(name string) (err error) {
 	leftover, err := p.inspectLeftover(name)
 	if err != nil || leftover == nil {
@@ -655,14 +795,20 @@ type admissionLeftover struct {
 	dirID   os.FileInfo
 }
 
+// stageLease is the only lease shape recovery considers: a regular file of
+// mode 0400 owned by the effective UID and GID, with exactly links links and
+// a size within the lease bound. A foreign-owned file never has it.
 func stageLease(info os.FileInfo, links uint64) bool {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	return ok && info.Mode() == 0400 && ownedInfo(info, false) && stat.Gid == uint32(os.Getegid()) &&
 		uint64(stat.Nlink) == links && info.Size() >= 1 && info.Size() <= maxStageLeaseBytes
 }
 
+// leftoverLease is the only lease shape the leftover rule considers.
 func leftoverLease(info os.FileInfo) bool { return stageLease(info, 1) }
 
+// inspectLeftover returns nil, with nothing held, unless the leftover rule
+// holds for this stage name.
 func (p *admissionStageRoot) inspectLeftover(name string) (_ *admissionLeftover, err error) {
 	leftover := &admissionLeftover{parent: p, name: name}
 	keep := false
@@ -743,6 +889,10 @@ func (p *admissionStageRoot) inspectLeftover(name string) (_ *admissionLeftover,
 	return leftover, nil
 }
 
+// recheck proves, immediately before a removal, that nothing drifted since
+// inspection: the root identity, the lease under the same descriptor and
+// name with the same bytes and one link, and the recorded directory, which
+// must still be the same empty directory or, if dirPresent is false, absent.
 func (l *admissionLeftover) recheck(dirPresent bool) error {
 	if err := l.parent.recheck(); err != nil {
 		return err
@@ -805,6 +955,8 @@ func (l *admissionLeftover) remove() error {
 	return nil
 }
 
+// syncAdmission makes one step of a removal durable by syncing dir.
+// admissionRecoverySyncHook, nil in production, may fail it first.
 func syncAdmission(dir *os.File, stage, op string) error {
 	if admissionRecoverySyncHook != nil {
 		if err := admissionRecoverySyncHook(stage, op); err != nil {
@@ -827,6 +979,8 @@ func (l *admissionLeftover) close() error {
 	return nil
 }
 
+// openAdmissionAt opens a name relative to a retained directory descriptor,
+// never following a final symlink.
 func openAdmissionAt(dir *os.File, name string, flags int) (*os.File, error) {
 	fd, err := sysport.Openat(int(dir.Fd()), name, flags|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if err != nil {
@@ -835,6 +989,8 @@ func openAdmissionAt(dir *os.File, name string, flags int) (*os.File, error) {
 	return os.NewFile(uintptr(fd), name), nil
 }
 
+// statAdmissionAt is a no-follow lstat relative to a retained directory
+// descriptor: O_PATH with O_NOFOLLOW opens a final symlink itself.
 func statAdmissionAt(dir *os.File, name string) (os.FileInfo, error) {
 	file, err := openAdmissionAt(dir, name, admissionOPath)
 	if err != nil {
@@ -844,6 +1000,7 @@ func statAdmissionAt(dir *os.File, name string) (os.FileInfo, error) {
 	return info, errors.Join(err, file.Close())
 }
 
+// emptyAdmissionDirectory reads a fresh description of the retained directory.
 func emptyAdmissionDirectory(dir *os.File) (bool, error) {
 	listing, err := openAdmissionAt(dir, ".", os.O_RDONLY|syscall.O_DIRECTORY)
 	if err != nil {
@@ -899,6 +1056,8 @@ func (a *admissionStaging) ownerMatches() (bool, error) {
 	return matched, errors.Join(statErr, owner.Close())
 }
 
+// remove runs only after the dual-link custody proof. Every error names the
+// stage and the operation that failed.
 func (a *admissionStaging) remove() error {
 	fail := func(op string, err error) error { return stageOpError(a.name, op, err) }
 	if err := a.recheck(); err != nil {
@@ -983,6 +1142,38 @@ const (
 	procSuperMagic = 0x9fa0
 )
 
+// Check tools can leave unreadable or read-only directories. This runs only
+// for a stage that passed the full dual-link custody proof, whose own
+// directory is proven 0700. A listed child directory is first checked against
+// the depth bound, then opened O_PATH and no-follow (openAdmissionChild), and
+// fstat of that retained descriptor must prove it the listed entry, the same
+// file; a mismatch, or a non-directory, is a plain refusal. Only then is it
+// classified, from that fstat and before any chmod: one not owned by the
+// effective UID is a foreign directory, one on another device a device
+// change. The listing alone classifies nothing. Only a directory owned by the
+// effective UID on the stage device is made 0700 and reopened for reading,
+// both through its /proc/self/fd magic link, which names exactly that inode;
+// no pathname that could be replaced is chmodded or opened, and the reopened
+// descriptor must be the same file. A foreign directory is never chmodded,
+// read or entered: its O_PATH descriptor allows none of that. Every
+// non-directory, owned or foreign, a symlink included, is only unlinked by
+// name through its retained parent descriptor: no link is followed and no
+// target changes. A mount of the same device is not detected. Each directory
+// is synced once its listed entries are gone (the stage directory keeps its
+// owner link), after admissionRecoverySyncHook is consulted. Every error
+// names the stage and the operation, and stops cleanup.
+//
+// Only a failure that shows the payload cannot be reclaimed by this user is a
+// payload failure (stagePayloadError, cleanup debt in an older stage): the
+// structural refusals, a foreign-owned child directory (classified as above),
+// nesting deeper than 256, more than maxStageEntries entries and a child on
+// another device; and a system call on a payload entry (the open of a child,
+// its chmod and its reopen through /proc/self/fd, the unlink of a
+// non-directory, the removal of an emptied child directory) that failed with
+// an errno payloadAccessRefused accepts: EACCES, EPERM or EBUSY. Everything
+// else is a plain error that refuses: any other errno, a child that is not
+// the listed entry when opened or not the verified directory when reopened,
+// and a failed stat, read, procfs check, close or sync.
 func removeAdmissionContents(stage, name string, dir *os.File, device uint64, depth int, remaining *int) error {
 	fail := func(op, entry string, err error) error {
 		return stageOpError(stage, fmt.Sprintf("%s %q", op, entry), err)
@@ -1047,6 +1238,16 @@ func removeAdmissionContents(stage, name string, dir *os.File, device uint64, de
 	return nil
 }
 
+// openAdmissionChild restores access to one listed child directory and opens
+// it for reading, as removeAdmissionContents describes. It is the one place a
+// foreign directory is classified: only once the child is held through a
+// no-follow O_PATH descriptor whose fstat proves it the listed entry (a
+// mismatch, or a non-directory, is a plain refusal), and before any chmod, so
+// a foreign directory is never chmodded or read. A foreign child, a child on
+// another device, and an open, chmod or reopen that failed with EACCES, EPERM
+// or EBUSY are payload failures. Any other errno, a child that is not the
+// listed entry or, reopened, not the verified directory, a failed fstat, a
+// missing procfs and a failed close are not.
 func openAdmissionChild(stage string, parent *os.File, entry os.FileInfo, device uint64) (child *os.File, err error) {
 	fail := func(op string, err error) error {
 		return stageOpError(stage, fmt.Sprintf("%s %q", op, entry.Name()), err)
@@ -1115,6 +1316,9 @@ func openAdmissionChild(stage string, parent *os.File, entry os.FileInfo, device
 	return child, nil
 }
 
+// procSelfFD names the inode behind a descriptor through procfs. The magic
+// link resolves to the open file itself, not by a pathname lookup, so it
+// cannot be redirected by a rename or symlink.
 func procSelfFD(file *os.File) (string, error) {
 	var fs syscall.Statfs_t
 	if err := syscall.Statfs("/proc/self/fd", &fs); err != nil {

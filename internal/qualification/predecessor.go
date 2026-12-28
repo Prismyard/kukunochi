@@ -11,6 +11,9 @@ import (
 	"github.com/prismyard/kukunochi/internal/receipt"
 )
 
+// PredecessorStore names exact source-bound stores, never caller-provided
+// projection assertions. Static execution evidence is prepared before the
+// generation lock; its receipt/transition joins are rederived while held.
 type PredecessorStore struct {
 	Qualifications string
 	Annex          string
@@ -24,6 +27,8 @@ type preparedPredecessor struct {
 	record, plan, profile string
 }
 
+// VerifyFoldTrainEvidence binds a pre-intent link to retained, content-addressed
+// qualification and its exact sealed composition; it grants no landing.
 func VerifyFoldTrainEvidence(planRoot, stateRoot, repository, receipts, planSHA, qualificationSHA, head, candidate, base string) error {
 	plans, err := plan.OpenStore(planRoot, repository, receipts)
 	if err != nil {
@@ -209,6 +214,12 @@ func (s PredecessorStore) resolveForPlan(ctx context.Context, reader jj.Reader, 
 	return chain, nil
 }
 
+// RebindQueued reconstructs RB3 at the recorded capture, retaining the full
+// projection and ancestry proof. Its deferred recheck resolves and validates
+// the complete predecessor chain only inside GuardedFold's generation lock.
+// For speculatively stacked trains carrying a PendingPredecessor on the plan,
+// it requires the predecessor's queue row to be LANDED and validates its
+// qualification record and receipt-bound annex.
 func RebindQueued(ctx context.Context, reader jj.Reader, record *Record, p *plan.Plan, profile plan.Profile, store PredecessorStore) (*Scope, *Seal, error) {
 	hasPending := p != nil && p.View().PendingPredecessor != nil
 	if record == nil || (record.View().Predecessor == nil && !hasPending) {
@@ -247,6 +258,9 @@ func PredecessorOf(record *Record) *Predecessor {
 	return &Predecessor{QualificationSHA256: record.Digest(), PlanSHA256: v.PlanSHA256, Carrier: v.Candidate, Base: v.Base}
 }
 
+// ValidateQueuedPredecessor checks static execution evidence and exact links
+// before spending another suite; LANDED evidence is intentionally not required
+// while a successor is composing and qualifying ahead of its predecessor.
 func ValidateQueuedPredecessor(ctx context.Context, reader jj.Reader, record *Record, p *plan.Plan, profile plan.Profile) error {
 	_, _, err := rebindValidated(ctx, reader, record, p, profile, func(context.Context, *plan.Plan, RecordInput, []string) (*Scope, error) { return nil, nil })
 	if err != nil {

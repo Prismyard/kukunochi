@@ -31,6 +31,9 @@ func reportClosureNames(root *os.Root) ([]string, error) {
 	return result, nil
 }
 
+// readReportClosureJoins inventories every relevant direct leaf before using
+// any closure. Orphan intents, outcomes and ledgers cannot disappear merely
+// because a reader happened to start from the other side of a join.
 func readReportClosureJoins(path string) ([]ClosureJoin, bool, error) {
 	if !canonicalPath(path) {
 		return nil, false, errors.New("closure history root is not canonical")

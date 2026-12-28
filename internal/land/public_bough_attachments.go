@@ -22,6 +22,8 @@ var ErrPublicBoughNative = errors.New("PUBLIC_BOUGH_NATIVE_HELD")
 const publicBoughHistoryBytes = 64 << 20
 const publicBoughHistoryFrames = 65536
 
+// PublicBoughAttachments reads existing public custody. It never creates a
+// directory, publishes a record, or treats storage integrity as duty authority.
 type PublicBoughAttachments struct {
 	roots  boughpublic.Roots
 	duties boughpublic.DutyVerifier
@@ -68,6 +70,8 @@ type publicBoughFile struct {
 	path string
 }
 
+// Check all ancestors as well as the opened final identity. This is sampled
+// same-account custody, not exclusion of an uncooperative same-UID writer.
 func publicBoughOpen(path string, directory bool, mode os.FileMode) (*publicBoughFile, error) {
 	if !publicBoughPath(path) {
 		return nil, ErrPublicBoughNative
@@ -167,6 +171,9 @@ func publicBoughReadFile(path string, mode os.FileMode, limit int) ([]byte, *pub
 	return raw, f, nil
 }
 
+// Read retrieves a proof from an exact event in the original anchored intent
+// chain, including an old completed operation after same-name reuse. Returned
+// bytes are integrity evidence only; their native/D/T2 owner must interpret them.
 func (a *PublicBoughAttachments) Read(ctx context.Context, key boughpublic.Generation, intentSHA256, eventPhase, kind string) (raw []byte, err error) {
 	if a == nil || ctx == nil || eventPhase == "" || kind == "" || !state.Hex(intentSHA256, 64) {
 		return nil, ErrPublicBoughNative
@@ -317,6 +324,8 @@ func publicBoughStampMatches(info os.FileInfo, stamp boughpublic.Stamp) bool {
 	return ok && uint64(stat.Dev) == stamp.Device && stat.Ino == stamp.Inode && uint64(info.Size()) == stamp.Length && info.ModTime().UnixNano() == stamp.MtimeNS && publicBoughCTime(info) == stamp.CtimeNS
 }
 
+// NativeRequest additionally applies the existing native owner's closed decoder
+// and binds every effect identity to the original public fold, not its name.
 func (a *PublicBoughAttachments) NativeRequest(ctx context.Context, key boughpublic.Generation, intentSHA256, phase string) ([]byte, error) {
 	if phase != "primary" {
 		return nil, errors.Join(ErrPublicBoughNative, errors.New("successor/T2 native request decoder is not supplied by the primary owner"))

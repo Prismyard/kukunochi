@@ -16,6 +16,9 @@ import (
 
 var ErrPreparedFold = errors.New("PREPARED_FOLD_REFUSED")
 
+// FoldPreparation is source-owned correlation, not an importable proof format.
+// The real check runner supplies Specs/Results; the owner must separately admit
+// configuration, caller cleanliness, scopes/disposition and whole-v2 duties.
 type FoldPreparation struct {
 	Roots                            boughpublic.Roots
 	Duties                           boughpublic.DutyVerifier
@@ -31,10 +34,15 @@ type FoldPreparation struct {
 	Results                          []LocalCheckResult
 	OmissionsStatus                  string
 	ChecksOmitted                    []LocalCheckOmitted
-
+	// For a held reservation, this must be the exact retained preceding event.
+	// Reading/validating that history remains the public store owner's task.
 	HeldOrigin *boughpublic.Event
 }
 
+// PreparedFold binds validated content and the one original operation. It
+// grants no mutation authority and is deliberately not a LocalRequest. The
+// native non-projecting merge effect is still an explicit existing-file join:
+// Transaction.Run currently projects default and cannot safely execute it.
 type PreparedFold struct {
 	intent            boughpublic.Intent
 	record            state.Reference
@@ -55,10 +63,18 @@ func (p *PreparedFold) Checks() ([]LocalCheckSpec, []LocalCheckResult) {
 	return cloneFoldChecks(p.specs, p.results)
 }
 
+// ExplicitMergeRequest supplies the existing merge-admission vocabulary with
+// exactly one noncanonical parent. This seed is NOT completed native admission:
+// it lacks the normal observer's caller/default facts and qualified checks.
+// No caller may pass it directly to Transaction.Run or use LocalTransaction.
 func (p *PreparedFold) ExplicitMergeRequest() Request {
 	return Request{Candidate: p.intent.Candidate, ExpectedTrunk: p.intent.ExpectedMain, ExpectedGit: p.intent.ExpectedMain, Admits: []string{p.intent.ExpectedBough}}
 }
 
+// PrepareFold validates exact retained identity, both parents, the private
+// object closure, final tree/manifest and fresh complete check evidence. It
+// performs only read-only observation. A proven/initiated primary is never
+// newly prepared here; recovery belongs to the retained native transaction.
 func PrepareFold(ctx context.Context, input FoldPreparation) (result *PreparedFold, err error) {
 	refuse := func(cause error) (*PreparedFold, error) { return nil, errors.Join(ErrPreparedFold, cause) }
 	if ctx == nil || input.Candidate == nil || input.Duties == nil {

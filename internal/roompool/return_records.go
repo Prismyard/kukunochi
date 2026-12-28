@@ -13,6 +13,8 @@ import (
 const ReturningSchema = "bifrost.room-pool-returning.v1"
 const ReturnedSchema = "bifrost.room-pool-returned.v1"
 
+// Returning preserves the original record bytes, not a re-encoding of Lease or
+// Free. Existing shell publications use a different canonical field order.
 type Returning struct {
 	Schema          string           `json:"schema"`
 	Authority       bool             `json:"authority"`

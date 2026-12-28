@@ -12,11 +12,15 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// QueueSelection projects whole tickets, never individual revision files.
+// Zero selection requests the entire supplied directory within the report cap.
 type QueueSelection struct {
 	Last  int
 	Train string
 }
 
+// QueueWindow describes the supplied copy only. A narrower view cannot
+// discharge historical holds, even when the held row is outside that view.
 type QueueWindow struct {
 	Mode         string   `json:"mode"`
 	Available    int      `json:"available_trains"`

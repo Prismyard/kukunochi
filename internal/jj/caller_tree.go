@@ -6,8 +6,14 @@ import (
 	"fmt"
 )
 
+// ErrCallerTreeChanged means the registered caller no longer names the exact
+// clean, empty child of the candidate captured for qualification.
 var ErrCallerTreeChanged = errors.New("landing caller tree changed")
 
+// CallerTree is an operation-pinned repository-tree observation. It never
+// reads the caller's materialized filesystem, so sparse workspaces are valid.
+// Pair its endpoint recheck with LandingScope when intervening-operation
+// detection is required.
 type CallerTree struct {
 	operation string
 	root      string
@@ -21,6 +27,7 @@ func (c *CallerTree) Workspace() string { return c.workspace }
 func (c *CallerTree) Candidate() string { return c.candidate }
 func (c *CallerTree) Target() string    { return c.target }
 
+// Workspace membership is filled from the operation-pinned registry after decoding.
 const callerTreeCommitTemplate = `"{\"id\":" ++ json(commit_id) ++ ",\"parents\":" ++ json(parents.map(|p| p.commit_id())) ++ ",\"empty\":" ++ if(empty, "true", "false") ++ ",\"conflict\":" ++ if(conflict, "true", "false") ++ ",\"bookmarks\":" ++ json(local_bookmarks.map(|b| b.name())) ++ ",\"workspaces\":" ++ "[]" ++ "}\n"`
 
 type callerTreeCommit struct {
@@ -32,6 +39,9 @@ type callerTreeCommit struct {
 	Workspaces []string `json:"workspaces"`
 }
 
+// CaptureCallerTree binds a registered non-default caller to the exact tree of
+// candidate using only Jujutsu's repository view at operation. A valid caller
+// is one clean, empty, unbookmarked child, solely owned by that workspace.
 func (r Reader) CaptureCallerTree(ctx context.Context, root, operation, workspace, candidate string) (*CallerTree, error) {
 	return captureCallerTree(ctx, r, root, operation, workspace, candidate)
 }
@@ -47,6 +57,8 @@ func captureCallerTree(ctx context.Context, q scopeQuery, root, operation, works
 	return &CallerTree{operation: operation, root: root, workspace: workspace, candidate: candidate, target: target}, nil
 }
 
+// RecheckCallerTree repeats the same repository-tree observation at operation.
+// It is deliberately insensitive to sparse patterns and materialized paths.
 func (r Reader) RecheckCallerTree(ctx context.Context, bound *CallerTree, operation string) error {
 	if bound == nil || bound.root == "" || !scopeHex(bound.operation, 128) || !scopeHex(operation, 128) || !scopeName(bound.workspace) || bound.workspace == "default" || !scopeHex(bound.candidate, 40) || !scopeHex(bound.target, 40) {
 		return fmt.Errorf("%w: no caller-tree capture", ErrScopeEvidence)

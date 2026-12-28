@@ -35,8 +35,18 @@ const (
 
 var ErrTransport = errors.New("QUALIFY_TRANSPORT_STOP")
 
+// RunnerReplyEnvelopeReserveBytes is the selector's reserve for a runner
+// reply outside its check rows. It is defined once, beside the selector's
+// other budgets. TestRunnerReplyEnvelopeReserveAtValidatedMaxima encodes both
+// versions at the validated field maxima, including six-byte JSON escapes and
+// the lease-reference path budget, and holds them under the reserve.
 const RunnerReplyEnvelopeReserveBytes = plan.RunnerReplyEnvelopeReserveBytes
 
+// WorstCaseRunnerReplyBytes is the largest reply one request can draw: the
+// envelope reserve and, for every check, its result row from the reply
+// encoder itself with the fixed-width fields at their maxima, the check's own
+// id and argv, and a full output cap in base64. It depends only on the checks
+// and the Profile's output cap, never on the machine or the run.
 func WorstCaseRunnerReplyBytes(checks []plan.RequiredCheck, outputCapBytes int) (int64, error) {
 	if outputCapBytes < 0 || outputCapBytes > 262144 {
 		return 0, fmt.Errorf("%w: output cap is outside its byte budget", ErrTransport)
@@ -58,6 +68,10 @@ func WorstCaseRunnerReplyBytes(checks []plan.RequiredCheck, outputCapBytes int) 
 	return total, nil
 }
 
+// admitRunnerReply is the per-request bound. One request draws one reply, and
+// the reply is read under MaxRunnerResponseBytes; a request whose worst-case
+// reply cannot fit is refused before any byte is sent or any check runs. A
+// lane unit carries one check and always fits.
 func admitRunnerReply(checks []plan.RequiredCheck, outputCapBytes int) error {
 	needed, err := WorstCaseRunnerReplyBytes(checks, outputCapBytes)
 	if err != nil {
@@ -69,12 +83,18 @@ func admitRunnerReply(checks []plan.RequiredCheck, outputCapBytes int) error {
 	return nil
 }
 
+// WallProfile and WallCheck keep bough qualification within this package's
+// public boundary while retaining the exact canonical plan types.
 type WallProfile = plan.Profile
 type WallCheck = plan.RequiredCheck
 
 func CanonicalWallProfile(p WallProfile) (WallProfile, error) { return plan.CanonicalProfile(p) }
 func WallProfileDigest(p WallProfile) (string, error)         { return plan.ProfileDigest(p) }
 
+// SelectWallChecks preserves the union of all pinned wall sets and required
+// path classes. An unknown set refuses. A wall runs as one request, so a union
+// whose worst-case reply does not fit the reply bound refuses too; nothing is
+// ever dropped to make it fit.
 func SelectWallChecks(p WallProfile, wallSets [][]string, paths []string) ([]WallCheck, error) {
 	p, err := plan.CanonicalProfile(p)
 	if err != nil || p.Qualification == nil {
@@ -151,12 +171,18 @@ func SelectWallChecks(p WallProfile, wallSets [][]string, paths []string) ([]Wal
 	return checks, nil
 }
 
+// WallCheckOmission names one configured check in a WallProfile that
+// SelectWallChecks did not select, with its check-set class and reason
+// ("skipped by scope" or "not selected").
 type WallCheckOmission struct {
 	ID     string
 	Class  string
 	Reason string
 }
 
+// OmittedWallChecks returns the configured checks in p.CheckSets that were not
+// selected by SelectWallChecks(p, wallSets, paths), preserving deterministic
+// sorted order by (ID, Class).
 func OmittedWallChecks(p WallProfile, wallSets [][]string, paths []string, selected []WallCheck) ([]WallCheckOmission, error) {
 	p, err := plan.CanonicalProfile(p)
 	if err != nil || p.Qualification == nil {
@@ -229,6 +255,8 @@ type RunnerRequest struct {
 	LaneUnit       bool                 `json:"lane_unit,omitempty"`
 }
 
+// DailyBinding is a typed, request-digest-bound handoff. It never changes an
+// ordinary landing request's bytes and conveys no independent authority.
 type DailyBinding struct {
 	Schema               string          `json:"schema"`
 	RunID                string          `json:"run_id"`
@@ -296,16 +324,19 @@ type RunnerResult struct {
 	Checks        []RunnerCheckResult  `json:"checks"`
 	StartedAt     string               `json:"started_at"`
 	FinishedAt    string               `json:"finished_at"`
-
+	// Lease is runtime metadata. It is encoded only by the explicit v2 envelope.
 	Lease *RunnerLeaseRef `json:"-"`
 }
 
+// RunnerResultV2 carries the required lease around the unchanged v1 result.
 type RunnerResultV2 struct {
 	Schema string         `json:"schema"`
 	Result RunnerResult   `json:"result"`
 	Lease  RunnerLeaseRef `json:"lease"`
 }
 
+// The v1 wire shape never acquires a lease key. Schema and runtime metadata
+// must select the same version; silent upgrades and downgrades are refused.
 func (r RunnerResult) MarshalJSON() ([]byte, error) {
 	type legacy RunnerResult
 	switch r.Schema {
@@ -336,6 +367,8 @@ func RunnerResultVersionValid(r RunnerResult) bool {
 	return r.Schema == RunnerResultSchema && r.Lease == nil || r.Schema == RunnerResultSchemaV2 && r.Lease != nil && validateRunnerLeaseRef(r.Lease) == nil
 }
 
+// VerifyRunnerResultLease is the lease-aware observer boundary. A retained v1
+// result proves no lease, even when its checks and other bindings are valid.
 func VerifyRunnerResultLease(r RunnerResult, request RunnerRequest) error {
 	if r.Schema != RunnerResultSchemaV2 || r.Lease == nil {
 		return leaseError("external cleanup requires a v2 runner result")
@@ -373,6 +406,8 @@ func runnerCanonical(v any) ([]byte, error) {
 func (r RunnerRequest) CanonicalJSON() ([]byte, error) { return runnerCanonical(r) }
 func (r RunnerResult) CanonicalJSON() ([]byte, error)  { return runnerCanonical(r) }
 
+// DecodeRunnerRequest requires exact closed canonical protocol bytes. The node
+// still checks every binding against its compiled Profile and received manifest.
 func DecodeRunnerRequest(raw []byte) (RunnerRequest, error) {
 	var r RunnerRequest
 	if len(raw) > MaxBytes {
@@ -394,6 +429,8 @@ func DecodeRunnerRequest(raw []byte) (RunnerRequest, error) {
 	return r, nil
 }
 
+// ValidateRunnerTransportRequest checks policy before the transport retains a
+// request or sends any bytes. The node separately verifies the received tree.
 func ValidateRunnerTransportRequest(p plan.Profile, r RunnerRequest) error {
 	if p.Qualification == nil || ValidateDailyBinding(r.Daily) != nil || r.Schema != RunnerRequestSchema || !runnerHex(r.PlanSHA256, 64) || !runnerHex(r.CheckSetSHA256, 64) || !runnerHex(r.Commit, 40) || !runnerHex(r.Tree, 40) || !runnerHex(r.Bundle.ManifestSHA256, 64) || r.Bundle.Paths < 1 || r.Bundle.Bytes < 0 || r.OutputCapBytes != p.Qualification.OutputCapBytes || len(r.Checks) < 1 {
 		return fmt.Errorf("%w: transport request policy", ErrTransport)
@@ -474,6 +511,11 @@ func executionPermitted(route, declared string) bool {
 	return declared == route || route == "runner" && declared == "local-static"
 }
 
+// validateRunnerRequest binds one request to the Profile and the bundle. A
+// single request is admitted by its worst-case reply. A lane selection is
+// never sent as one request: each check travels alone, so the whole selection
+// is admitted by the output the guard may retain before the record is
+// written. Neither path trims; both refuse.
 func validateRunnerRequest(p plan.Profile, b *bundle.Bundle, r RunnerRequest, execution string, laneSelection bool) error {
 	if p.Qualification == nil || b == nil {
 		return fmt.Errorf("%w: qualification Profile is unselected", ErrTransport)
@@ -519,6 +561,9 @@ func validateRunnerRequest(p plan.Profile, b *bundle.Bundle, r RunnerRequest, ex
 	return nil
 }
 
+// RunCandidateProfile builds and scans one exact candidate, checks its tree,
+// then qualifies that same bundle. It returns the request with the immutable
+// export paths that were actually sent to the selected runner.
 func RunCandidateProfile(ctx context.Context, p plan.Profile, gitDir string, request RunnerRequest, exportDirectory string) (RunnerRequest, RunnerResult, error) {
 	if request.Bundle != (RunnerBundle{}) {
 		return RunnerRequest{}, RunnerResult{}, errors.New("candidate bundle must be derived by qualification")
@@ -551,10 +596,15 @@ func RunProfile(ctx context.Context, p plan.Profile, b *bundle.Bundle, request R
 	return runProfileExported(ctx, p, request, exported)
 }
 
+// UsesLaneUnits selects lane units for a train or Daily run with runner checks;
+// it preserves the local route when every selected check is static.
 func UsesLaneUnits(p plan.Profile, train bool, checks []plan.RequiredCheck) bool {
 	return plan.LaneRun(p, train, checks)
 }
 
+// RunProfileLaneUnits publishes one export and schedules singleton requests
+// within the already-admitted train or Daily run. A nonzero check exit still
+// yields a complete result; a transport stop cancels and joins running sends.
 func RunProfileLaneUnits(ctx context.Context, p plan.Profile, b *bundle.Bundle, request RunnerRequest, exportDirectory string) ([]RunnerResult, error) {
 	if err := validateRunnerRequest(p, b, request, "runner", true); err != nil {
 		return nil, err
@@ -586,6 +636,10 @@ func RunProfileLaneUnits(ctx context.Context, p plan.Profile, b *bundle.Bundle, 
 	return results, nil
 }
 
+// runLaneUnitWaves applies the same Profile-bound overlap policy as the
+// multi-check receiver to independently transported singleton requests.
+// Contiguous explicitly-safe checks may share node lanes. Every unmarked
+// check drains the preceding wave and runs alone before later work starts.
 func runLaneUnitWaves(ctx context.Context, concurrency int, checks []plan.RequiredCheck, safe map[string]bool, run func(context.Context, int) error) error {
 	if concurrency < 1 {
 		return fmt.Errorf("%w: lane concurrency must be positive", ErrTransport)
@@ -722,6 +776,8 @@ func runProfileExported(ctx context.Context, p plan.Profile, request RunnerReque
 	return result, nil
 }
 
+// FoldLaneResults checks the exact ordered union before any output or receipt
+// is published. Each result was independently validated against its request.
 func FoldLaneResults(request RunnerRequest, results []RunnerResult) (RunnerResult, error) {
 	if len(results) == 0 || len(results) != len(request.Checks) {
 		return RunnerResult{}, fmt.Errorf("%w: incomplete lane unit coverage", ErrTransport)
@@ -754,6 +810,9 @@ func runnerEnvironment(p plan.Profile) ([]string, error) {
 	return []string{"PATH=" + path, "LC_ALL=C", "TZ=UTC"}, nil
 }
 
+// Regular unlinked capture files avoid a child-inherited pipe keeping Wait alive.
+// The visible protocol has a hard byte bound; an overlarge result is never read
+// unboundedly or accepted as a truncated protocol document.
 func captureRunnerProcess(c *exec.Cmd, limit int) ([]byte, []byte, bool, bool, error) {
 	out, err := os.CreateTemp("", "kuku-qualification-out-")
 	if err != nil {
@@ -925,6 +984,7 @@ func validateRunnerResultFields(p plan.Profile, request RunnerRequest, raw []byt
 	return nil
 }
 
+// Processors the Go tools of one Daily check may use. See dailyFanoutBound.
 const (
 	dailySharedGoProcs = "GOMAXPROCS=2"
 	dailyAloneGoProcs  = "GOMAXPROCS=4"
@@ -941,6 +1001,8 @@ func dailyFanoutBound(p plan.Profile, request RunnerRequest) []string {
 	return []string{procs, "CARGO_BUILD_JOBS=2"}
 }
 
+// The admission is bound by the Profile digest and never comes from the
+// request. Unmarked checks remain exclusive with every other check.
 func parallelCheckAdmissions(p plan.Profile, selected []plan.RequiredCheck) map[string]bool {
 	safe := make(map[string]bool)
 	wanted := make(map[string]bool)
@@ -969,6 +1031,10 @@ func parallelCheckAdmissions(p plan.Profile, selected []plan.RequiredCheck) map[
 	return safe
 }
 
+// ReceivedTreeCustody carries caller-retained request and tree descriptors
+// across full-tree verification and check execution without pathname
+// re-resolution. The caller owns the underlying descriptors and closes them
+// after execution returns.
 type ReceivedTreeCustody struct {
 	ReqRoot   *os.Root
 	CloneRoot *os.Root
@@ -976,10 +1042,18 @@ type ReceivedTreeCustody struct {
 	Rebind    func() error
 }
 
+// RunReceived is the node-side primitive. Observations must be measured by the
+// selected runner, not accepted from the request. This function first rehashes
+// the complete received tree; every check then runs even after an earlier RED.
+// It provides no sandbox by itself: the selected runner must establish its fence.
+// A mixed cohort includes its local-static-tagged checks at this same remote
+// node; no local result is fabricated and no selected check is dropped.
 func RunReceived(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations) (RunnerResult, error) {
 	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", "", "", nil)
 }
 
+// RunReceivedWithLaneTmp receives an already-owned short per-unit directory.
+// A TMPDIR is scratch selection, not a sandbox or authority boundary.
 func RunReceivedWithLaneTmp(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations, scratch string) (RunnerResult, error) {
 	if !filepath.IsAbs(scratch) || filepath.Clean(scratch) != scratch || scratch == "/tmp" {
 		return RunnerResult{}, fmt.Errorf("%w: invalid lane temporary directory", ErrTransport)
@@ -987,6 +1061,8 @@ func RunReceivedWithLaneTmp(ctx context.Context, p plan.Profile, request RunnerR
 	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", scratch, "", nil)
 }
 
+// RunReceivedWithLaneTmpCustody is the retained-custody variant of
+// RunReceivedWithLaneTmp.
 func RunReceivedWithLaneTmpCustody(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations, scratch string, custody ReceivedTreeCustody) (RunnerResult, error) {
 	if !filepath.IsAbs(scratch) || filepath.Clean(scratch) != scratch || scratch == "/tmp" {
 		return RunnerResult{}, fmt.Errorf("%w: invalid lane temporary directory", ErrTransport)
@@ -994,6 +1070,8 @@ func RunReceivedWithLaneTmpCustody(ctx context.Context, p plan.Profile, request 
 	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", scratch, "", &custody)
 }
 
+// RunReceivedWithLaneResources receives directories allocated by the selected
+// node adapter. The disk target is runner-owned and never comes from a request.
 func RunReceivedWithLaneResources(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations, scratch, cargoTarget string) (RunnerResult, error) {
 	if !filepath.IsAbs(scratch) || filepath.Clean(scratch) != scratch || scratch == "/tmp" {
 		return RunnerResult{}, fmt.Errorf("%w: invalid lane temporary directory", ErrTransport)
@@ -1001,6 +1079,8 @@ func RunReceivedWithLaneResources(ctx context.Context, p plan.Profile, request R
 	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", scratch, cargoTarget, nil)
 }
 
+// RunReceivedWithLaneResourcesCustody is the retained-custody variant of
+// RunReceivedWithLaneResources.
 func RunReceivedWithLaneResourcesCustody(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations, scratch, cargoTarget string, custody ReceivedTreeCustody) (RunnerResult, error) {
 	if !filepath.IsAbs(scratch) || filepath.Clean(scratch) != scratch || scratch == "/tmp" {
 		return RunnerResult{}, fmt.Errorf("%w: invalid lane temporary directory", ErrTransport)
@@ -1008,6 +1088,9 @@ func RunReceivedWithLaneResourcesCustody(ctx context.Context, p plan.Profile, re
 	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "runner", scratch, cargoTarget, &custody)
 }
 
+// RunLocalStatic is an explicit labelled local route. It never accepts a runner
+// check, and is never called as transport recovery. Its Profile must separately
+// admit this node and its exact observations.
 func RunLocalStatic(ctx context.Context, p plan.Profile, request RunnerRequest, receivedRoot string, canonicalManifest []byte, observed RunnerObservations) (RunnerResult, error) {
 	return runReceived(ctx, p, request, receivedRoot, canonicalManifest, observed, "local-static", "", "", nil)
 }
@@ -1356,6 +1439,14 @@ func classifyCheckFailure(ctx context.Context, err error, output []byte) string 
 	return "UNCLASSIFIED"
 }
 
+// captureCheck runs c with stdout and stderr spooled to one unlinked file and
+// returns the kept bytes, whether the stream exceeded cap, the exit code and the
+// run error. A stream within cap is kept whole. A longer stream is kept as its
+// head, one marker line and its tail, filled to exactly cap bytes, so every
+// reader's invariant holds unchanged (len <= cap; truncated => len == cap) while
+// a receipt still carries the final lines, where a test runner prints its
+// summary. The marker names the omitted and total byte counts and the sha256 of
+// the whole stream, so the kept bytes state honestly what they are.
 func captureCheck(c *exec.Cmd, cap int, directory string) ([]byte, bool, int, error) {
 	f, err := os.CreateTemp(directory, "kuku-qualification-check-")
 	if err != nil {
@@ -1413,6 +1504,8 @@ func createRootTempDir(root *os.Root, prefix string) (string, error) {
 	return "", errors.New("retained scratch directory allocation exhausted")
 }
 
+// captureCheckRoot runs c with stdout and stderr spooled to one O_EXCL file
+// created and unlinked strictly through the retained request root.
 func captureCheckRoot(c *exec.Cmd, cap int, reqRoot *os.Root) ([]byte, bool, int, error) {
 	f, name, err := createRootTempFile(reqRoot, ".kuku-qualification-check-")
 	if err != nil {
@@ -1461,8 +1554,13 @@ func runCapturedCheck(c *exec.Cmd, f *os.File, cap int) ([]byte, bool, int, erro
 	return kept, true, rc, runErr
 }
 
+// captureTailMax bounds the tail kept from an over-long check stream: a quarter
+// of the cap, at most 64 KiB. The head takes the rest of the cap.
 const captureTailMax = 64 << 10
 
+// keepHeadAndTail reads a spooled stream of size bytes (size > cap) and returns
+// exactly cap bytes: head, marker line, tail. When cap is too small to hold a
+// marker and any head at all, it keeps the head alone, as the guard always did.
 func keepHeadAndTail(f *os.File, size int64, cap int) ([]byte, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -1476,7 +1574,8 @@ func keepHeadAndTail(f *os.File, size int64, cap int) ([]byte, error) {
 	if tail > captureTailMax {
 		tail = captureTailMax
 	}
-
+	// The marker's length depends on the digits of the omitted count, which
+	// depends on the marker's length: a few rounds settle it.
 	var marker string
 	head := 0
 	for round := 0; round < 4; round++ {

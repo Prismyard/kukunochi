@@ -276,6 +276,8 @@ func prepareInitHome(ctx context.Context, request *kukusetup.Request, scanner *b
 	return errors.Join(store.PublishPrivate("config.toml", raw), store.Close())
 }
 
+// This is argv notation, not a shell: quotes and escapes group literal words;
+// pipelines, redirections and substitutions are never executed by setup.
 func splitInitCommand(command string) ([]string, error) {
 	var words []string
 	var word strings.Builder
@@ -330,7 +332,11 @@ func splitInitCommand(command string) ([]string, error) {
 }
 
 func initPolicyCheck(ctx context.Context, request kukusetup.Request) string {
-	raw, ok := initQuery(ctx, request.JJ, request.Repository, os.Environ(), "--ignore-working-copy", "file", "show", "-r", `bookmarks(exact:"main")`, ".kuku/policy.json")
+	primary := request.PrimaryLine
+	if primary == "" {
+		primary = "main"
+	}
+	raw, ok := initQuery(ctx, request.JJ, request.Repository, os.Environ(), "--ignore-working-copy", "file", "show", "-r", fmt.Sprintf(`bookmarks(exact:%q)`, primary), ".kuku/policy.json")
 	if !ok {
 		return ""
 	}
@@ -357,6 +363,10 @@ func initSummary(diag io.Writer, request kukusetup.Request, result kukusetup.Res
 	for _, arg := range request.CheckArgs {
 		words = append(words, zshcompat.PasteWord(arg))
 	}
-	_, err := fmt.Fprintf(diag, "Kukunochi setup for %s\n  Protected line main (%s, same in Git)\n  Jujutsu        %s (%s)\n  Check          %s\n                 %s is %s here; kuku pins its exact bytes. After a system update, run kuku init again.\n  Kuku's folder  %s\nReady. Nothing was moved. Portable settings are in kuku.toml; machine bindings stay private.\nNext: finish a change with jj describe and jj new, then run:\n  kuku check\n  kuku status --profile %s\n  kuku land\nExplicit profile: %s\n", strconv.QuoteToGraphic(request.Repository), result.Main, strconv.QuoteToGraphic(request.JJ), result.JJVersion, strings.Join(words, " "), strconv.QuoteToGraphic(request.CheckName), strconv.QuoteToGraphic(result.CheckTool.Path), strconv.QuoteToGraphic(request.Home), zshcompat.PasteWord(result.ProfileReference), zshcompat.PasteWord(result.ProfileReference))
+	primary := request.PrimaryLine
+	if primary == "" {
+		primary = "main"
+	}
+	_, err := fmt.Fprintf(diag, "Kukunochi setup for %s\n  Protected line %s (%s, same in Git)\n  Jujutsu        %s (%s)\n  Check          %s\n                 %s is %s here; kuku pins its exact bytes. After a system update, run kuku init again.\n  Kuku's folder  %s\nReady. Nothing was moved. Portable settings are in kuku.toml; machine bindings stay private.\nNext: finish a change with jj describe and jj new, then run:\n  kuku check\n  kuku status --profile %s\n  kuku land\nExplicit profile: %s\n", strconv.QuoteToGraphic(request.Repository), primary, result.Main, strconv.QuoteToGraphic(request.JJ), result.JJVersion, strings.Join(words, " "), strconv.QuoteToGraphic(request.CheckName), strconv.QuoteToGraphic(result.CheckTool.Path), strconv.QuoteToGraphic(request.Home), zshcompat.PasteWord(result.ProfileReference), zshcompat.PasteWord(result.ProfileReference))
 	return err
 }

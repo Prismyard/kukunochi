@@ -84,6 +84,8 @@ type Provenance struct {
 	Landed         *LandedEvidence  `json:"landed"`
 }
 
+// A nil proof object means unestablished, never zero/false. Nested scalar facts
+// are populated only as complete typed observations from the bound backend.
 type Observation struct {
 	Operation  *string            `json:"operation"`
 	Workspace  *string            `json:"workspace"`
@@ -190,6 +192,8 @@ type AttemptRecord struct {
 
 const ContractMaxBytes = 64 << 10
 
+// ReadCloseRecord validates a declaration, not the live estate. A Board may
+// display only "closed per record <close_id>"; it never verifies the op log.
 func ReadCloseRecord(raw []byte) (CloseRecord, error) {
 	var r CloseRecord
 	if len(raw) > ContractMaxBytes {
@@ -315,6 +319,9 @@ func ReadAttempt(raw []byte) (AttemptRecord, error) {
 	return a, nil
 }
 
+// JoinCloseEvidence admits exact immutable byte joins. Supersession is ONLY a
+// digest edge; timestamps and later HELD records never resolve UNKNOWN. The
+// legacy digest is supplied by the historical v1 reader, which is unchanged.
 func JoinCloseEvidence(intents map[string][]byte, records [][]byte, legacyClosedSHA *string) ([]CloseRecord, error) {
 	result := []CloseRecord{}
 	bySHA := map[string]CloseRecord{}
@@ -416,6 +423,8 @@ func consistentPublication(p PublicationStatus) bool {
 	return p.Error != nil
 }
 
+// This validates self-contained declared proofs only; it never re-reads live
+// files, infers admission from timestamps, or substitutes a missing proof.
 func establishedObservation(r RequestBinding, o *Observation) bool {
 	if o == nil || o.Operation == nil || !state.Hex(*o.Operation, 128) || o.Workspace == nil || *o.Workspace != r.Workspace || o.Root == nil || *o.Root != r.Root || o.From.IsZero() || o.To.Before(o.From) || o.Binding == nil || o.Target == nil || o.Card == nil || o.Provenance == nil || o.Provenance.Landed == nil || o.Patterns == nil || *o.Patterns == nil || o.Physical == nil {
 		return false

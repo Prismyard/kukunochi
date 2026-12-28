@@ -9,6 +9,8 @@ import (
 	"sort"
 )
 
+// ScopeProof is retained local observation evidence, not authority or an ABA
+// proof from equal endpoints. Every intervening operation view is included.
 type ScopeProof struct {
 	Schema     string           `json:"schema"`
 	Base       string           `json:"base"`
@@ -40,6 +42,9 @@ func (s *LandingScope) BoundaryDigest() (string, error) {
 	return scopeDigest(raw), nil
 }
 
+// ValidateAnchoredScopeProof binds the declared graph boundary to the one
+// captured before intent publication. A branch cannot disappear by being
+// reclassified as an old ancestor in a rewritten proof.
 func ValidateAnchoredScopeProof(raw []byte, base, head, projection, boundary string) error {
 	if !scopeHex(projection, 64) || !scopeHex(boundary, 64) {
 		return ErrScopeEvidence
@@ -123,6 +128,9 @@ func (r Reader) LandingScopeProof(ctx context.Context, s *LandingScope) (ScopePr
 	return proof, nil
 }
 
+// ValidateScopeProof checks internal graph consistency against its declared
+// boundary. A consumer must use ValidateAnchoredScopeProof with independently
+// captured baseline digests before accepting it as complete retained evidence.
 func ValidateScopeProof(raw []byte, base, head string) error {
 	if len(raw) == 0 || len(raw) > 1<<20 {
 		return ErrScopeEvidence

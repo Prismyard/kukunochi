@@ -1,3 +1,5 @@
+// Package roomcapacity computes the room budget from one filesystem snapshot.
+// A budget is an admission estimate, not a reservation against other writers.
 package roomcapacity
 
 import (
@@ -7,6 +9,9 @@ import (
 
 const MaxRooms = 100000
 
+// Input values are bytes allocated or available on the workspace filesystem.
+// Reservations conservatively include the full estimated size of each in-flight
+// checkout, even when some bytes have already appeared in Available.
 type Input struct {
 	Total, Available, Checkout, Pooled, Reservations uint64
 	Rooms                                            int
@@ -21,6 +26,9 @@ type Budget struct {
 	PoolCap                                                             uint64
 }
 
+// Compute keeps the free-pool ceiling and room count tied to the same free
+// space. Existing pool allocation is already reflected in Available and is
+// added only to the absolute pool ceiling, never to incremental headroom.
 func Compute(in Input) (Budget, error) {
 	if in.Total == 0 || in.Available > in.Total || in.Checkout == 0 || in.ReservePercent > 100 || in.Rooms < 0 || in.Rooms > MaxRooms || in.RoomOverride < 0 || in.RoomOverride > MaxRooms {
 		return Budget{}, errors.New("invalid room capacity input")

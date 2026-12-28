@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/prismyard/kukunochi/internal/checkuser"
@@ -16,16 +18,73 @@ func runCheckUser(args []string, out, diag io.Writer) int {
 
 func runCheckUserWithLookup(args []string, lookup checkuser.SystemLookup, out, diag io.Writer) int {
 	if len(args) == 0 {
-		return usageRefusal(diag, "check-user requires a subcommand: audit or render-units", "run `kuku help check-user`")
+		return usageRefusal(diag, "check-user requires a subcommand: audit, render-units, or serve", "run `kuku help check-user`")
 	}
 	switch args[0] {
 	case "audit":
 		return runCheckUserAudit(args[1:], lookup, out, diag)
 	case "render-units":
 		return runCheckUserRenderUnits(args[1:], out, diag)
+	case "serve":
+		return runCheckUserServe(context.Background(), args[1:], os.Stdin, out, diag)
 	default:
-		return usageRefusal(diag, "unknown check-user subcommand: "+args[0], "use `kuku check-user audit` or `kuku check-user render-units`")
+		return usageRefusal(diag, "unknown check-user subcommand: "+args[0], "use `kuku check-user audit`, `kuku check-user render-units`, or `kuku check-user serve`")
 	}
+}
+
+func runCheckUserServe(ctx context.Context, args []string, in io.Reader, out, diag io.Writer) int {
+	cfg, err := checkuser.ParsePublicWorkerArgs(args)
+	if err != nil {
+		return usageRefusal(diag, err.Error(), "pass --user NAME [--group GROUP] --profile PATH [--allow-caller-uid UID | --allow-caller-group GROUP] [--setuid-helper --allow-setuid-check ID ...]")
+	}
+	cfg, err = checkuser.LoadWorkerProfileAtStartup(cfg)
+	if err != nil {
+		if diag != nil {
+			_, _ = fmt.Fprintf(diag, "kuku check-user serve: %v\n", err)
+		}
+		return 1
+	}
+	if err := checkuser.ServePublic(ctx, cfg, in, out); err != nil {
+		if diag != nil {
+			_, _ = fmt.Fprintf(diag, "kuku check-user serve: %v\n", err)
+		}
+		return 1
+	}
+	return 0
+}
+
+func runCheckUserServeWithHooks(ctx context.Context, args []string, in io.Reader, out, diag io.Writer, hooks checkuser.PublicWorkerHooks) int {
+	cfg, err := checkuser.ParsePublicWorkerArgs(args)
+	if err != nil {
+		return usageRefusal(diag, err.Error(), "pass --user NAME [--group GROUP] --profile PATH [--allow-caller-uid UID | --allow-caller-group GROUP] [--setuid-helper --allow-setuid-check ID ...]")
+	}
+	if len(cfg.PinnedChecks) == 0 && cfg.ProfilePath != "" {
+		if hooks.LoadProfile != nil {
+			loaded, err := hooks.LoadProfile(cfg.ProfilePath)
+			if err != nil {
+				if diag != nil {
+					_, _ = fmt.Fprintf(diag, "kuku check-user serve: %v\n", err)
+				}
+				return 1
+			}
+			cfg.PinnedChecks = loaded
+		} else {
+			cfg, err = checkuser.LoadWorkerProfileAtStartup(cfg)
+			if err != nil {
+				if diag != nil {
+					_, _ = fmt.Fprintf(diag, "kuku check-user serve: %v\n", err)
+				}
+				return 1
+			}
+		}
+	}
+	if err := checkuser.ServePublicWithHooks(ctx, cfg, in, out, hooks); err != nil {
+		if diag != nil {
+			_, _ = fmt.Fprintf(diag, "kuku check-user serve: %v\n", err)
+		}
+		return 1
+	}
+	return 0
 }
 
 func runCheckUserAudit(args []string, lookup checkuser.SystemLookup, out, diag io.Writer) int {
@@ -93,7 +152,7 @@ func runCheckUserRenderUnits(args []string, out, diag io.Writer) int {
 			asJSON = true
 			continue
 		}
-		if len(args) == 0 || (key != "--user" && key != "--group" && key != "--caller-group" && key != "--home" && key != "--runner" && key != "--socket" && key != "--setuid-socket" && key != "--setuid-check" && key != "--memory-max" && key != "--runtime-max") || (key != "--setuid-check" && seen[key]) {
+		if len(args) == 0 || (key != "--user" && key != "--group" && key != "--caller-group" && key != "--home" && key != "--runner" && key != "--runner-kind" && key != "--profile" && key != "--socket" && key != "--setuid-socket" && key != "--setuid-check" && key != "--memory-max" && key != "--runtime-max") || (key != "--setuid-check" && seen[key]) {
 			return usageRefusal(diag, "invalid, duplicate or incomplete check-user render-units option: "+key, "run `kuku help check-user render-units`")
 		}
 		value := args[0]
@@ -113,6 +172,10 @@ func runCheckUserRenderUnits(args []string, out, diag io.Writer) int {
 			spec.Home = value
 		case "--runner":
 			spec.RunnerPath = value
+		case "--runner-kind":
+			spec.RunnerKind = value
+		case "--profile":
+			spec.ProfilePath = value
 		case "--socket":
 			spec.SocketPath = value
 		case "--setuid-socket":

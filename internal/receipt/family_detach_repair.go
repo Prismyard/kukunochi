@@ -203,6 +203,9 @@ func twoCommitIDs(value string) bool {
 	return len(parts) == 2 && parts[0] != parts[1] && jqCommitText(parts[0]) && jqCommitText(parts[1])
 }
 
+// jq's `$` anchor also matches immediately before one final LF. The source
+// two_commit_ids predicate applies that regex independently to each split
+// parent, unlike the generation family's explicit byte-length guards.
 func jqCommitText(value string) bool {
 	return exactCommitText(strings.TrimSuffix(value, "\n"))
 }

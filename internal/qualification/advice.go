@@ -20,6 +20,8 @@ import (
 	"unicode/utf8"
 )
 
+// AdviceCheck is an explicit local command, not a shell command or landing
+// qualification. SHA256 pins Argv[0]; Env is never inherited from the caller.
 type AdviceCheck struct {
 	ID     string   `json:"id"`
 	Argv   []string `json:"argv"`
@@ -53,11 +55,25 @@ type AdviceResult struct {
 
 var errAdviceOutputLimit = errors.New("advice output limit exceeded")
 
+// ErrOffDescendantContainmentUnavailable means the affected check did not
+// execute. Trusted setup processes may have run with its execution gate closed.
+// Root privileges alone do not establish the required boundary.
 var ErrOffDescendantContainmentUnavailable = errors.New("OFF_DESCENDANT_CONTAINMENT_UNAVAILABLE: no check started; required OS-enforced boundary unavailable")
 
 type offDescendantRequirementKey struct{}
 type offUnavailableRequirement struct{}
 
+// RequireOffDescendantContainment makes whole-descendant OFF containment a
+// mandatory precondition at the shared fresh-command launch boundary. It is a
+// requirement, not evidence of isolation or an admission capability. Derived
+// contexts preserve it. The transaction owner selects it after resolving the
+// admitted Stones mode; it neither selects a mode nor changes ON transactions.
+//
+// The supported enforcing launcher has a source-pinned identity and a fixed
+// mount boundary. Missing OS, kernel or launcher capability refuses before the
+// check executes. Omitting the requirement retains generic same-UID advice;
+// it does not prove OFF isolation. Other subprocess launchers are outside this
+// context's scope.
 func RequireOffDescendantContainment(ctx context.Context) context.Context {
 	if ctx == nil {
 		return nil
@@ -68,6 +84,10 @@ func RequireOffDescendantContainment(ctx context.Context) context.Context {
 	return context.WithValue(ctx, offDescendantRequirementKey{}, true)
 }
 
+// RequireUnavailableOffDescendantContainment makes the shared fresh-command
+// OFF branch refuse deterministically before launcher, tool or check work.
+// This source-only denial requirement cannot enable execution or select a
+// launcher. Ordinary RequireOffDescendantContainment cannot weaken it.
 func RequireUnavailableOffDescendantContainment(ctx context.Context) context.Context {
 	if ctx == nil {
 		return nil
@@ -77,10 +97,24 @@ func RequireUnavailableOffDescendantContainment(ctx context.Context) context.Con
 
 const adviceWaitDelay = time.Second
 
+// RunAdvice runs independent checks in order, including checks after a red.
+// By default it is non-authoritative same-UID execution, not a sandbox;
+// RequireOffDescendantContainment selects the enforcing path. The caller owns
+// the private source tree, its before/after binding, and the explicit environment.
+// In the default path each command gets a process group killed on exit or cancellation. A
+// descendant which creates a new session/group escapes that cleanup boundary.
+// Only the direct child is waited: this function is not an orphan reaper and
+// never changes the caller's subreaper state or waits for unrelated children.
 func RunAdvice(ctx context.Context, checks []AdviceCheck, limits AdviceLimits) ([]AdviceResult, error) {
 	return RunFreshCommands(ctx, checks, limits)
 }
 
+// RunFreshCommands is the shared process executor. It always executes the
+// supplied commands now; callers own tree/configuration binding and decide
+// whether these fresh results can qualify their separate transaction. A context
+// requiring OFF containment never uses the process-group fallback. Unavailable
+// containment refuses the affected check before execution; an error may be
+// accompanied by earlier completed results, never by qualification authority.
 func RunFreshCommands(ctx context.Context, checks []AdviceCheck, limits AdviceLimits) ([]AdviceResult, error) {
 	if ctx == nil || len(checks) < 1 || len(checks) > 64 || limits.OutputBytes < 1 || limits.OutputBytes > 16<<20 || limits.Timeout <= 0 || limits.Timeout > 24*time.Hour {
 		return nil, errors.New("ADVICE_LIMITS_INVALID: use 1-64 checks, 1-16777216 output bytes and a timeout up to 24 hours")
@@ -130,6 +164,8 @@ func runAdviceCheck(parent context.Context, check AdviceCheck, limits AdviceLimi
 	return runAdviceCheckUsing(parent, check, limits, nil)
 }
 
+// OffProcessResult is a fresh, Go-only observation, not serialized evidence or
+// an admission capability. Its sealed token binds this exact invocation.
 type OffProcessResult struct {
 	Result      AdviceResult   `json:"-"`
 	Stdout      []byte         `json:"-"`
@@ -138,11 +174,14 @@ type OffProcessResult struct {
 	invocation  [32]byte
 }
 
+// OffContainment is a sealed, invocation-bound, non-serialized observation.
 type OffContainment struct {
 	valid   bool
 	binding [32]byte
 }
 
+// Verified reports completed namespace teardown. Consumers must also use
+// Matches to bind the observation to their exact check and returned bytes.
 func (c OffContainment) Verified() bool { return c.valid }
 
 func (c OffContainment) Launcher() (path, sha256 string) {
@@ -167,6 +206,12 @@ func offObservationBinding(check AdviceCheck, result OffProcessResult) [32]byte 
 	return sha256.Sum256(raw)
 }
 
+// RunOffProcess always requires the OS-enforcing OFF boundary. Only /usr and
+// the measured executable/interpreter are exposed read-only; check.Dir is the
+// sole writable host mount. External repository/config roots are not implicit.
+// OutputBytes bounds stdout and stderr together. An unavailable pre-execution
+// boundary returns ErrOffDescendantContainmentUnavailable; after execution a
+// missing teardown proof is a different error and can never produce GREEN.
 func RunOffProcess(ctx context.Context, check AdviceCheck, limits AdviceLimits) (OffProcessResult, error) {
 	var result OffProcessResult
 	if ctx == nil || limits.OutputBytes < 1 || limits.OutputBytes > 16<<20 || limits.Timeout <= 0 || limits.Timeout > 24*time.Hour {
@@ -372,6 +417,8 @@ func adviceEnvironment(environment []string) bool {
 	return true
 }
 
+// Direct shebang interpreters are made explicit and measured. env-based
+// interpreter selection is refused rather than delegated to ambient lookup.
 func AdviceCommand(input []string) ([]string, string, string) {
 	if len(input) == 0 || !advicePath(input[0]) {
 		return nil, "", "CHECK_INVALID"
@@ -510,6 +557,8 @@ func adviceProcessCode(waitErr, captureErr, cleanupErr error) string {
 	}
 }
 
+// offSupervisedExit is the proved bootstrap's shell status. Its process state
+// belongs to the private descendant supervisor that actually waited for it.
 type offSupervisedExit int
 
 func (e offSupervisedExit) valid() bool { return e > 0 && e <= 255 }
@@ -545,6 +594,11 @@ func (out *adviceOutput) snapshot() ([]byte, int64, bool) {
 	return append([]byte{}, out.bytes...), out.total, out.truncated
 }
 
+// RemoveScratch removes a private scratch tree this process created for one
+// check. Tools such as a Go module cache leave read-only directories behind,
+// which a plain removal cannot empty, so owner access is restored and the
+// removal retried. Only real directories inside root are changed: the walk is
+// confined to root and never follows a link out of it.
 func RemoveScratch(root string) error {
 	first := os.RemoveAll(root)
 	if first == nil {

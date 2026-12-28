@@ -46,6 +46,8 @@ func observeHeldProject(ctx context.Context, result kukusetup.Result, held *kuku
 	return observeHeldProjectLease(ctx, cfg, result.Profile, held, lease, release)
 }
 
+// The final disposition is consumed only after the real read-side acquisition
+// has been rechecked and released. No setup or writer is opened here.
 func observeHeldProjectLease(ctx context.Context, cfg settings.Configuration, ref state.Reference, held *kukusetup.ErrPublicBoughsHeld, lease *receipt.GenerationLease, release func() error) (out heldProjectObservation) {
 	if lease == nil || release == nil {
 		out.err = errors.New("held-result observation requires its existing receipt lease")
@@ -271,6 +273,9 @@ func diagnoseUninitializedPublicBoughs(ctx context.Context, cfg settings.Configu
 	return diagnoseUninitializedPublicBoughsWith(ctx, cfg, profileRef, action, snapErr, runtime.GOOS, switchgate.CaptureNeverEnrolled)
 }
 
+// diagnoseUninitializedPublicBoughsWith distinguishes an uninitialized public
+// Bough copy (InitNone / InitLegacyOnly) from an interrupted or damaged store,
+// without creating any files, directories, or locks.
 func diagnoseUninitializedPublicBoughsWith(
 	ctx context.Context,
 	cfg settings.Configuration,

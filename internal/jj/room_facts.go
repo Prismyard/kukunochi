@@ -12,6 +12,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// These observations use the retained 0.45.1 public interface. Debug output is
+// deliberately closed to the resolved-tree grammar; unfamiliar state is held.
 type RoomWorkingCopyFacts struct {
 	Tree, Operation string
 	Patterns        []string
@@ -165,6 +167,8 @@ type RoomNode struct {
 	Parents []string `json:"parents"`
 }
 
+// RoomAncestry captures the bounded operation-pinned DAG in ONE child query,
+// retaining all real parent edges before reconstructing a selected proof path.
 func (r Reader) RoomAncestry(ctx context.Context, root, op, descendant, ancestor string, limit int) ([]RoomNode, error) {
 	if !state.Hex(descendant, 40) || !state.Hex(ancestor, 40) || limit < 1 || limit > 1024 {
 		return nil, errors.New("invalid DAG proof bound/endpoint")

@@ -2,6 +2,9 @@ package nativehelperport
 
 import "strings"
 
+// CheckDefaultDispatch verifies the persistent configuration used for stock
+// JJ dispatch. The caller supplies the child's environment and rechecks the
+// observation before launch. Both captures are private to this call.
 func (c ConfigSource) CheckDefaultDispatch(workspace, protectedProfile string) error {
 	if _, _, ok := ProtectedProfileLines(protectedProfile); !ok {
 		return configError("PROFILE_INVALID", "direct default dispatch requires a protected-line profile")

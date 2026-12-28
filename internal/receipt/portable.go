@@ -24,44 +24,54 @@ import (
 )
 
 const (
+	// PortableReceiptSchema identifies the versioned Kukunochi portable receipt predicate.
 	PortableReceiptSchema = "kuku.portable-receipt.v1"
-
+	// PortableStatementType is the in-toto Statement v1 envelope type URI.
 	PortableStatementType = "https://in-toto.io/Statement/v1"
-
+	// PortablePredicateType is the Kukunochi portable receipt predicate type URI.
 	PortablePredicateType = "https://kukunochi.dev/receipt/v1"
 
+	// PortableSignatureMethodNone declares that no cryptographic signature is attached in v1.
 	PortableSignatureMethodNone = "none"
-
+	// PortableTrustModelUnsigned declares an unsigned content-addressed receipt.
 	PortableTrustModelUnsigned = "unsigned-content-addressed"
-
+	// PortableSLSALevelNone declares that no SLSA build level is claimed or inferred.
 	PortableSLSALevelNone = "none"
 
+	// PortableVerifySchema identifies the structured output of VerifyPortableReceipt.
 	PortableVerifySchema = "kuku.portable-receipt-verify.v1"
 
+	// PortableQualificationSchema identifies an optional portable supplement JSON input.
 	PortableQualificationSchema = "kuku.portable-qualification.v1"
 
+	// PortableOmissionsRecorded means the source explicitly listed omitted checks (possibly empty).
 	PortableOmissionsRecorded = "recorded"
-
+	// PortableOmissionsNotRecorded means the source did not state which checks were omitted.
 	PortableOmissionsNotRecorded = "not_recorded"
 
+	// PortableTimestampRecorded means terminal.timestamp_utc came from the source receipt.
 	PortableTimestampRecorded = "recorded"
-
+	// PortableTimestampNotRecorded means the source receipt format does not record a timestamp.
 	PortableTimestampNotRecorded = "not_recorded"
 
+	// PortablePlatformRecorded means predicate.platform came from the source record.
 	PortablePlatformRecorded = "recorded"
-
+	// PortablePlatformNotRecorded means the source record did not record an execution platform.
 	PortablePlatformNotRecorded = "not_recorded"
 
+	// PortableMembersRecorded means predicate.members holds the complete recorded member list (possibly empty).
 	PortableMembersRecorded = "recorded"
-
+	// PortableMembersNotRecorded means the source record did not record its member set.
 	PortableMembersNotRecorded = "not_recorded"
 
+	// PortablePolicyRecorded means predicate.policy_sha256 came from the source record.
 	PortablePolicyRecorded = "recorded"
-
+	// PortablePolicyNotRecorded means the source record did not record a policy digest.
 	PortablePolicyNotRecorded = "not_recorded"
 
+	// PortablePolicySourceCommitted means predicate.policy_sha256 is the SHA-256 of the governing committed .kuku/policy.json.
 	PortablePolicySourceCommitted = "committed"
-
+	// PortablePolicySourceLocalProfile means predicate.policy_sha256 is the local profile digest (no committed .kuku/policy.json governed).
 	PortablePolicySourceLocalProfile = "local-profile"
 
 	boughIntentSchema       = "kukunochi.bough-intent.v1"
@@ -72,8 +82,9 @@ const (
 	boughEventSchema        = "kukunochi.bough-event.v1"
 	foldNativeRequestSchema = "kuku.fold-native-request.v1"
 
+	// PortableReceiptScope documents what offline verification establishes and what it does not.
 	PortableReceiptScope = "Integrity of the unsigned portable receipt matches receipt_digest and no known local path pattern was found. No cryptographic signature, issuer identity, repository state, or SLSA build level is claimed or verified."
-
+	// PortableReceiptFailureScope is emitted when verification fails so failures never claim a digest match.
 	PortableReceiptFailureScope = "Verification failed. No integrity, check outcome, signature, issuer identity, or SLSA build level claim is established."
 
 	portableMaxReceiptBytes = 2 << 20
@@ -86,18 +97,19 @@ const (
 )
 
 var (
+	// ErrPortableInvalidJSON marks malformed, duplicate-key, trailing-byte, or oversized JSON.
 	ErrPortableInvalidJSON = errors.New("PORTABLE_RECEIPT_INVALID_JSON")
-
+	// ErrPortableSchema marks schema, envelope, type, or invariant violations.
 	ErrPortableSchema = errors.New("PORTABLE_RECEIPT_SCHEMA_INVALID")
-
+	// ErrPortableTrustClaim marks unsupported signature, trust model, or SLSA level claims.
 	ErrPortableTrustClaim = errors.New("PORTABLE_RECEIPT_TRUST_CLAIM_REFUSED")
-
+	// ErrPortableLocalPath marks leaked filesystem paths, URIs, or machine-local identifiers.
 	ErrPortableLocalPath = errors.New("PORTABLE_RECEIPT_LOCAL_PATH_LEAK")
-
+	// ErrPortableDigestMismatch marks a receipt_digest that does not match the canonical statement.
 	ErrPortableDigestMismatch = errors.New("PORTABLE_RECEIPT_DIGEST_MISMATCH")
-
+	// ErrPortableExpectation marks a valid receipt that fails caller-supplied expectations.
 	ErrPortableExpectation = errors.New("PORTABLE_RECEIPT_EXPECTATION_MISMATCH")
-
+	// ErrPortableUnsupportedSource marks an unrecognized local terminal or qualification schema.
 	ErrPortableUnsupportedSource = errors.New("PORTABLE_RECEIPT_UNSUPPORTED_SOURCE")
 )
 
@@ -130,12 +142,14 @@ func portableErrorMessage(err error) string {
 	return err.Error()
 }
 
+// PortableTrust explicitly records the absence of signatures and SLSA claims in v1.
 type PortableTrust struct {
 	SignatureMethod string `json:"signature_method"`
 	TrustModel      string `json:"trust_model"`
 	SLSALevel       string `json:"slsa_level"`
 }
 
+// DefaultPortableTrust returns the only trust declaration accepted by v1.
 func DefaultPortableTrust() PortableTrust {
 	return PortableTrust{
 		SignatureMethod: PortableSignatureMethodNone,
@@ -144,21 +158,25 @@ func DefaultPortableTrust() PortableTrust {
 	}
 }
 
+// PortableDigest holds standard in-toto v1 content-addressed Git digests.
 type PortableDigest struct {
 	GitCommit string `json:"gitCommit"`
 	GitTree   string `json:"gitTree"`
 }
 
+// PortableSubject names the protected line and binds its candidate commit and tree.
 type PortableSubject struct {
 	Name   string         `json:"name"`
 	Digest PortableDigest `json:"digest"`
 }
 
+// PortableRevision identifies a commit and optional tree with full lowercase hex digests.
 type PortableRevision struct {
 	Commit string `json:"commit"`
 	Tree   string `json:"tree,omitempty"`
 }
 
+// PortableMember records an original member commit and whether its change survived.
 type PortableMember struct {
 	Commit   string `json:"commit"`
 	Survived bool   `json:"survived"`
@@ -166,6 +184,7 @@ type PortableMember struct {
 	Note     string `json:"note,omitempty"`
 }
 
+// PortableCheckRun records one executed (or explicitly reused) check without local paths.
 type PortableCheckRun struct {
 	ID           string `json:"id"`
 	ToolName     string `json:"tool_name"`
@@ -177,18 +196,23 @@ type PortableCheckRun struct {
 	Reused       bool   `json:"reused,omitempty"`
 }
 
+// PortableCheckOmitted explicitly records a check or check class that was not run.
 type PortableCheckOmitted struct {
 	ID     string `json:"id"`
 	Class  string `json:"class,omitempty"`
 	Reason string `json:"reason"`
 }
 
+// PortableToolPin binds a portable tool basename to its content-addressed SHA-256 digest.
 type PortableToolPin struct {
 	Name   string `json:"name"`
 	SHA256 string `json:"sha256"`
 	Role   string `json:"role,omitempty"`
 }
 
+// PortableTerminal binds the source terminal state, digest, and UTC timestamp without paths.
+// When the source receipt format records no timestamp, TimestampUTC is omitted and
+// TimestampStatus is set to PortableTimestampNotRecorded rather than inventing a clock time.
 type PortableTerminal struct {
 	State               string `json:"state"`
 	SourceReceiptSHA256 string `json:"source_receipt_sha256"`
@@ -196,6 +220,7 @@ type PortableTerminal struct {
 	TimestampStatus     string `json:"timestamp_status,omitempty"`
 }
 
+// PortablePredicate holds all Honest-Green evidence inside the in-toto Statement v1 envelope.
 type PortablePredicate struct {
 	Schema           string                 `json:"schema"`
 	Trust            PortableTrust          `json:"trust"`
@@ -219,6 +244,7 @@ type PortablePredicate struct {
 	Terminal         PortableTerminal       `json:"terminal"`
 }
 
+// PortableReceipt is an unsigned in-toto Statement v1 paired with its canonical SHA-256 digest.
 type PortableReceipt struct {
 	Type          string            `json:"_type"`
 	Subject       []PortableSubject `json:"subject"`
@@ -227,6 +253,7 @@ type PortableReceipt struct {
 	ReceiptDigest string            `json:"receipt_digest"`
 }
 
+// portableUnsignedStatement is the exact canonical payload hashed into receipt_digest.
 type portableUnsignedStatement struct {
 	Type          string            `json:"_type"`
 	Subject       []PortableSubject `json:"subject"`
@@ -234,6 +261,7 @@ type portableUnsignedStatement struct {
 	Predicate     PortablePredicate `json:"predicate"`
 }
 
+// PortableReceiptInput supplies normalized, path-free facts to BuildPortableReceipt.
 type PortableReceiptInput struct {
 	Operation        string
 	Platform         string
@@ -258,6 +286,7 @@ type PortableReceiptInput struct {
 	LocalHosts       []string
 }
 
+// ExportOptions configures ExportPortableReceiptFromLocal.
 type ExportOptions struct {
 	QualificationPath      string
 	StateDir               string
@@ -278,6 +307,7 @@ type ExportOptions struct {
 	SkipAutoHostname       bool
 }
 
+// VerifyExpectations defines optional caller-supplied acceptance checks for offline verification.
 type VerifyExpectations struct {
 	ExpectedCandidate     string            `json:"expected_candidate,omitempty"`
 	ExpectedTree          string            `json:"expected_tree,omitempty"`
@@ -292,6 +322,7 @@ type VerifyExpectations struct {
 	ForbidOmitted         bool              `json:"forbid_omitted,omitempty"`
 }
 
+// VerifyResult is returned by VerifyPortableReceipt for both PASS and FAIL outcomes.
 type VerifyResult struct {
 	Schema          string           `json:"schema"`
 	OK              bool             `json:"ok"`
@@ -319,6 +350,7 @@ type VerifyResult struct {
 	Receipt         *PortableReceipt `json:"receipt,omitempty"`
 }
 
+// BuildPortableReceipt validates, normalizes, scrubs, digests, and encodes a portable receipt.
 func BuildPortableReceipt(input PortableReceiptInput) ([]byte, PortableReceipt, error) {
 	trust := DefaultPortableTrust()
 	if input.Trust != nil {
@@ -463,6 +495,7 @@ func hasExpectations(expect VerifyExpectations) bool {
 		expect.ForbidOmitted
 }
 
+// VerifyPortableReceipt verifies a portable receipt strictly offline with zero repository or tool access.
 func VerifyPortableReceipt(raw []byte, expect VerifyExpectations) (VerifyResult, error) {
 	fail := func(err error, rec *PortableReceipt) (VerifyResult, error) {
 		res := VerifyResult{
@@ -697,6 +730,8 @@ func verifyExpectations(rec PortableReceipt, expect VerifyExpectations) error {
 	return nil
 }
 
+// ValidateNoLocalPaths fails closed if any field contains absolute paths, drive letters,
+// UNC paths, home-relative paths, or file:// URIs.
 func ValidateNoLocalPaths(rec PortableReceipt) error {
 	if err := checkSafeText("subject.name", rec.SubjectNameForCheck(), true); err != nil {
 		return err
@@ -1718,6 +1753,9 @@ type schemaProbe struct {
 	Schema string `json:"schema"`
 }
 
+// ExportPortableReceiptFromLocal reads a local guard terminal receipt JSON and its
+// digest-matched sibling .intent.json (plus an optional qualification JSON), strips
+// local machine paths and hostnames, and builds a verified portable receipt.
 func ExportPortableReceiptFromLocal(terminalPath string, opts ExportOptions) ([]byte, PortableReceipt, error) {
 	termRaw, err := readBoundedRegularFile(terminalPath, portableMaxLocalBytes)
 	if err != nil {
@@ -1958,7 +1996,7 @@ func ExportPortableReceiptFromLocal(terminalPath string, opts ExportOptions) ([]
 		if err := applyRecordedSourceOmissions(intent.OmissionsStatus, intent.ChecksOmitted, input.ChecksRun, &input); err != nil {
 			return nil, PortableReceipt{}, err
 		}
-	case NonProjectingTerminalSchema:
+	case NonProjectingTerminalSchema, PublicNonProjectingTerminalSchema:
 		if err := loadGenerationFoldSource(terminalPath, termRaw, opts, &input); err != nil {
 			return nil, PortableReceipt{}, err
 		}
@@ -2218,8 +2256,23 @@ func loadGenerationFoldSource(terminalPath string, termRaw []byte, opts ExportOp
 	if err := json.Unmarshal(intentRaw, &intent); err != nil {
 		return newPortableError(ErrPortableInvalidJSON, "INTENT_JSON_INVALID", "decode sibling fold intent: %v", err)
 	}
-	if intent.Schema != NonProjectingIntentSchema {
+	wantIntentSchema := NonProjectingIntentFor(term.Schema)
+	if wantIntentSchema == "" {
+		return newPortableError(ErrPortableUnsupportedSource, "TERMINAL_SCHEMA_UNSUPPORTED", "unsupported terminal receipt schema %q", term.Schema)
+	}
+	if intent.Schema != wantIntentSchema {
 		return newPortableError(ErrPortableUnsupportedSource, "INTENT_SCHEMA_INVALID", "sibling fold intent schema %q unsupported", intent.Schema)
+	}
+	var intentExpected struct {
+		ExpectedTerminal struct {
+			Schema string `json:"schema"`
+		} `json:"expected_terminal"`
+	}
+	if err := json.Unmarshal(intentRaw, &intentExpected); err != nil {
+		return newPortableError(ErrPortableInvalidJSON, "INTENT_JSON_INVALID", "decode sibling fold intent: %v", err)
+	}
+	if intentExpected.ExpectedTerminal.Schema != term.Schema {
+		return newPortableError(ErrPortableSchema, "INTENT_EXPECTED_TERMINAL_MISMATCH", "sibling fold intent expected_terminal.schema %q does not match terminal schema %q", intentExpected.ExpectedTerminal.Schema, term.Schema)
 	}
 	if term.TransactionID == "" || term.TransactionID != intent.TransactionID {
 		return newPortableError(ErrPortableSchema, "INTENT_TRANSACTION_MISMATCH", "sibling fold intent transaction_id does not match terminal")

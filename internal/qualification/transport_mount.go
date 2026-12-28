@@ -15,6 +15,8 @@ import (
 
 const transportOPath = 0x200000
 
+// ObserveTransportMount reports namespace-local facts; IDs are intentionally
+// never compared across the peer and the verifier's derived mount namespace.
 func ObserveTransportMount(path string) (uint64, bool, string, error) {
 	if path != "/" && !transportPath(path) {
 		return 0, false, "", ErrTransport
@@ -194,6 +196,8 @@ func parseTransportMount(raw []byte, path string, mountID uint64) (uint64, bool,
 	return mountID, readonly, filesystem, nil
 }
 
+// validateObservedSupervisorRoot binds an observation to the authorized root.
+// Filesystem labels are retained as evidence, never used as authorization.
 func validateObservedSupervisorRoot(binding SupervisorRootBinding, observed SupervisorObservedRoot) error {
 	if observed.Role != binding.Role || observed.Root != binding.Logical || observed.Type != binding.Type ||
 		observed.Mode != binding.Mode || observed.MountID == 0 || observed.ReadOnly != binding.VerifierReadOnly {

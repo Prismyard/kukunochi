@@ -22,6 +22,7 @@ const ReportSchema = "bifrost.guard-rooms-report.v1"
 
 var reportPoolName = regexp.MustCompile(`^pool-h-[0-9a-f]{8}$`)
 
+// This projection never widens AdmitCard's lifecycle eligibility for closure.
 func reportPoolCard(card Card, gate string) bool {
 	return gate == "LIFECYCLE" && card.Lifecycle == "POOLED_ROOM" &&
 		reportPoolName.MatchString(card.Workspace) &&
@@ -70,6 +71,8 @@ type ReportClosure struct {
 	Decision               state.Reference `json:"decision"`
 }
 
+// ApplyReportClosure is called only after a complete fleet/annex/history join.
+// It augments the governance wrapper, never rewrites the frozen observation.
 func ApplyReportClosure(report *Report, workspace string, closure ReportClosure, landed GuardLandedReport) {
 	for i := range report.Rooms {
 		row := &report.Rooms[i]
@@ -123,6 +126,10 @@ type reportPoolRecord struct {
 	missing, unreadable bool
 }
 
+// ObserveReport uses only operation-pinned Reader queries and descriptor-rooted
+// reads. In particular it never opens a writer, snapshots a working copy, or
+// manufactures a receipt/annex when no exact standalone join exists. Train
+// membership and integrated close accounting remain the W7b consumer's work.
 func ObserveReport(ctx context.Context, p ReportProfile, releases []state.Reference, joins []ClosureJoin) (Report, error) {
 	report := Report{Schema: ReportSchema, OwnerGrouping: ReportOwnerGroupingNone, ClosureEvidence: "NOT_PROVIDED", ObservedAt: time.Now().UTC(), Holds: []string{}, Rooms: []ReportRow{}}
 	if p.Reader.Dir != p.Repository || !canonicalPath(p.Repository) || !canonicalPath(p.Pool) || p.CardRoot != filepath.Join(p.Pool, ".cards") || !canonicalPath(p.ReceiptRoot) || p.ClosureRoot != "" && !canonicalPath(p.ClosureRoot) || p.ClosureRoot != "" && len(joins) > 0 {
@@ -460,11 +467,15 @@ func invalidateReportLanding(rows []ReportRow, reason string) {
 	}
 }
 
+// ReportOwnerGroupingNone and SecondLaneNoOwners are the report's no-owners
+// values: rooms are never grouped by a name on their card.
 const (
 	ReportOwnerGroupingNone = "none"
 	SecondLaneNoOwners      = "NO_OWNERS"
 )
 
+// finishSecondLanes never groups rooms by owner: there are no owners, so no
+// lane is anyone's second. A closed room keeps its closure status.
 func finishSecondLanes(rows []ReportRow) {
 	for i := range rows {
 		row := &rows[i]
@@ -476,6 +487,8 @@ func finishSecondLanes(rows []ReportRow) {
 	}
 }
 
+// WriteReport quotes every data-bearing cell, so card/workspace content cannot
+// manufacture a new terminal row. The machine interface is the Report JSON.
 func WriteReport(w io.Writer, report Report) error {
 	if _, err := fmt.Fprintln(w, "WORKSPACE\tCARD_LANE_OWNER (HISTORY ONLY; NO OWNERS)\tAGE_SECONDS\tSEVEN_DAY_STATUS\tGUARD_LANDED\tSECOND_LANES\tEVIDENCE\tCLASS\tPOOL_STATE\tLEASE_LABEL"); err != nil {
 		return err

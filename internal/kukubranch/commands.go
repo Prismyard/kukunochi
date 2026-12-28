@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/prismyard/kukunochi/internal/kukutrain/journal"
 	"io"
 	"os"
 	"path/filepath"
@@ -30,6 +31,8 @@ import (
 )
 
 type Request struct {
+	// WorksetOutput selects the public report only. It never changes the
+	// record format, bookmark namespace or landing delegate.
 	WorksetOutput                                                   bool
 	Action, Name, Purpose, RecordSHA256, Candidate, Expected, Actor string
 	Destination, Bough                                              string
@@ -83,6 +86,8 @@ type Result struct {
 	ConflictMembers  []string        `json:"conflict_members,omitempty"`
 }
 
+// WorksetResult adds the original outcome names to the opt-in public
+// schema. Keep Result itself unchanged for strict branch-result.v1 readers.
 type WorksetResult struct {
 	Result
 	BranchSchema string `json:"branch_schema,omitempty"`
@@ -91,10 +96,15 @@ type WorksetResult struct {
 
 type RevisionResolver func(ctx context.Context, reference, repository string, names []string, diag io.Writer) ([]string, error)
 
+// Run coordinates durable workset/branch groups without moving protected lines
+// directly. Compose builds a clean combined commit from exact collected members
+// and refuses conflicts; the promotion callback retains protected-line policy.
 func Run(ctx context.Context, reference string, request Request, asJSON bool, streams guardruntime.Streams, admit kukulocal.AdmissionFactory, promote Promote) int {
 	return RunWithResolver(ctx, reference, request, asJSON, streams, admit, promote, nil)
 }
 
+// RunWithResolver lets the public CLI pin revisions before validation or any
+// workset effect. Installed handoffs and signed profiles retain exact-ID inputs.
 func RunWithResolver(ctx context.Context, reference string, request Request, asJSON bool, streams guardruntime.Streams, admit kukulocal.AdmissionFactory, promote Promote, resolve RevisionResolver) int {
 	if streams.Stdout == nil {
 		streams.Stdout = io.Discard
@@ -106,6 +116,8 @@ func RunWithResolver(ctx context.Context, reference string, request Request, asJ
 	return reportResult(request, result, err, asJSON, streams)
 }
 
+// Resolve all inputs for one request together. Exact IDs, oversized lists,
+// misplaced flags and unrelated selectors stay on the normal validation path.
 func (r *Request) pinRevisions(ctx context.Context, reference string, diag io.Writer, resolve RevisionResolver) error {
 	var names []string
 	switch r.Action {
@@ -167,6 +179,8 @@ func (r *Request) pinRevisions(ctx context.Context, reference string, diag io.Wr
 	return nil
 }
 
+// Derive the new name from the final outcome, never the retained state.
+// Dropping the last member, for example, reports DROPPED while leaving OPEN.
 func worksetCode(code string) string {
 	if suffix, ok := strings.CutPrefix(code, "BRANCH_"); ok {
 		return "WORKSET_" + suffix
@@ -213,7 +227,8 @@ func reportResult(request Request, result Result, err error, asJSON bool, stream
 	}
 	var outputErr error
 	if asJSON {
-
+		// Project only the finalized outer result. Stored records and nested
+		// delegate receipts keep their own exact schemas.
 		var report any = result
 		if request.WorksetOutput {
 			paired := WorksetResult{Result: result, BranchSchema: result.Schema, BranchCode: result.Code}
@@ -363,6 +378,15 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 			err = errors.Join(err, unlock())
 		}
 	}()
+	if r.Action == "promote" {
+		held, e := guard.HeldLease()
+		if e != nil {
+			return result, e
+		}
+		if e = journal.CheckClear(held, d.Roots.Receipts); e != nil {
+			return result, e
+		}
+	}
 	if err := checkDefaultBeforeMutation(ctx, r.Action, binding); err != nil {
 		return result, err
 	}
@@ -872,6 +896,8 @@ func run(ctx context.Context, reference string, r Request, streams guardruntime.
 	return result, errors.Join(err, outcomeErr)
 }
 
+// Reconciliation after a delegated promotion does not pass through this
+// check: it must retain its ability to record an outcome after drift.
 func checkDefaultBeforeMutation(ctx context.Context, action string, binding *kukulocal.Binding) error {
 	switch action {
 	case "create", "collect", "drop", "replace", "close", "compose", "promote":
@@ -882,6 +908,8 @@ func checkDefaultBeforeMutation(ctx context.Context, action string, binding *kuk
 	return nil
 }
 
+// These hints apply only before admission. A failed mutation may have effects
+// even when the most recent retained record still looks open.
 func requestFix(r Request) string {
 	switch r.Action {
 	case "create":
@@ -911,83 +939,188 @@ func requestFix(r Request) string {
 	return "check the action and supported options with kuku workset --help"
 }
 
+type requestField uint32
+
+const (
+	reqFieldName requestField = 1 << iota
+	reqFieldPurpose
+	reqFieldDestination
+	reqFieldBough
+	reqFieldMember
+	reqFieldWith
+	reqFieldIndex
+	reqFieldRecordSHA256
+	reqFieldCommits
+	reqFieldCandidate
+	reqFieldExpected
+	reqFieldActor
+	reqFieldChecks
+	reqFieldCompose
+	reqFieldPreview
+	reqFieldForce
+)
+
+func presentRequestFields(r Request) requestField {
+	var mask requestField
+	if r.Name != "" {
+		mask |= reqFieldName
+	}
+	if r.Purpose != "" {
+		mask |= reqFieldPurpose
+	}
+	if r.Destination != "" {
+		mask |= reqFieldDestination
+	}
+	if r.Bough != "" {
+		mask |= reqFieldBough
+	}
+	if r.Member != "" {
+		mask |= reqFieldMember
+	}
+	if r.With != "" {
+		mask |= reqFieldWith
+	}
+	if r.Index != 0 {
+		mask |= reqFieldIndex
+	}
+	if r.RecordSHA256 != "" {
+		mask |= reqFieldRecordSHA256
+	}
+	if len(r.Commits) != 0 {
+		mask |= reqFieldCommits
+	}
+	if r.Candidate != "" {
+		mask |= reqFieldCandidate
+	}
+	if r.Expected != "" {
+		mask |= reqFieldExpected
+	}
+	if r.Actor != "" {
+		mask |= reqFieldActor
+	}
+	if len(r.Checks) != 0 {
+		mask |= reqFieldChecks
+	}
+	if r.Compose {
+		mask |= reqFieldCompose
+	}
+	if r.Preview {
+		mask |= reqFieldPreview
+	}
+	if r.Force {
+		mask |= reqFieldForce
+	}
+	return mask
+}
+
+// Option presence and primary value failures share the same diagnostic.
+// Check the action's mask first so a bad option cannot expose a secondary
+// value error (for example, a malformed commit on an invalid selector).
+var requestRules = map[string]struct {
+	allowed  requestField
+	refusal  string
+	validate func(Request, string) error
+}{
+	"list":      {0, "list accepts only --profile and --json", nil},
+	"create":    {reqFieldName | reqFieldPurpose | reqFieldDestination | reqFieldBough, "create requires one explicit purpose and optional destination/bough", validateCreateRequest},
+	"show":      {reqFieldName, "show accepts only the group name and profile", nil},
+	"collect":   {reqFieldName | reqFieldCommits, "collect requires 1 to 64 explicit full commit IDs and no promotion options", validateCollectRequest},
+	"drop":      {reqFieldName | reqFieldMember | reqFieldCandidate | reqFieldIndex, "drop requires exactly one of --member, --commit, or 1-based --index", validateDropRequest},
+	"replace":   {reqFieldName | reqFieldMember | reqFieldWith, "replace requires --member and a full lowercase 40-character --with commit ID", validateReplaceRequest},
+	"close":     {reqFieldName | reqFieldForce, "close accepts only the group name, --profile, optional --force, and --json", nil},
+	"compose":   {reqFieldName | reqFieldExpected | reqFieldPreview, "compose requires one exact expected commit ID and optional --preview", validateComposeRequest},
+	"promote":   {reqFieldName | reqFieldCandidate | reqFieldExpected | reqFieldActor | reqFieldChecks | reqFieldCompose, "promote requires an exact expected commit, with optional --commit/--compose, attribution, and additive checks", validatePromotionRequest},
+	"reconcile": {reqFieldName | reqFieldRecordSHA256, "reconcile requires one exact 64-character SHA-256 record digest and no creation, collection or promotion options", validateReconcileRequest},
+}
+
 func validRequest(r Request) error {
-	switch r.Action {
-	case "list":
-		if r.Name != "" || r.Purpose != "" || r.Destination != "" || r.Bough != "" || r.Member != "" || r.With != "" || r.Index != 0 || r.RecordSHA256 != "" || len(r.Commits) != 0 || r.Candidate != "" || r.Expected != "" || r.Actor != "" || len(r.Checks) != 0 || r.Compose || r.Preview || r.Force {
-			return errors.New("list accepts only --profile and --json")
+	rule, ok := requestRules[r.Action]
+	if !ok {
+		return errors.New("expected workset/branch list, create, collect, drop, replace, compose, show, promote, close or reconcile")
+	}
+	present := presentRequestFields(r)
+	if present&^rule.allowed != 0 {
+		return errors.New(rule.refusal)
+	}
+	if rule.validate != nil {
+		return rule.validate(r, rule.refusal)
+	}
+	return nil
+}
+
+func validateCreateRequest(r Request, refusal string) error {
+	if !boundedText(r.Purpose, 1024) {
+		return errors.New(refusal)
+	}
+	_, err := resolveDestination(r.Destination, r.Bough)
+	return err
+}
+
+func validateCollectRequest(r Request, refusal string) error {
+	if len(r.Commits) == 0 || len(r.Commits) > maxMembers {
+		return errors.New(refusal)
+	}
+	for _, commit := range r.Commits {
+		if !state.Hex(commit, 40) {
+			return errors.New("collect accepts only full lowercase 40-character commit IDs")
 		}
-	case "create":
-		if !boundedText(r.Purpose, 1024) || r.Member != "" || r.With != "" || r.Index != 0 || r.RecordSHA256 != "" || len(r.Commits) != 0 || r.Candidate != "" || r.Expected != "" || r.Actor != "" || len(r.Checks) != 0 || r.Compose || r.Preview || r.Force {
-			return errors.New("create requires one explicit purpose and optional destination/bough")
+	}
+	return nil
+}
+
+func validateDropRequest(r Request, refusal string) error {
+	switch presentRequestFields(r) & (reqFieldMember | reqFieldCandidate | reqFieldIndex) {
+	case reqFieldMember:
+		return nil
+	case reqFieldIndex:
+		if r.Index > 0 {
+			return nil
 		}
-		if _, err := resolveDestination(r.Destination, r.Bough); err != nil {
-			return err
-		}
-	case "show":
-		if r.Purpose != "" || r.Destination != "" || r.Bough != "" || r.Member != "" || r.With != "" || r.Index != 0 || r.RecordSHA256 != "" || len(r.Commits) != 0 || r.Candidate != "" || r.Expected != "" || r.Actor != "" || len(r.Checks) != 0 || r.Compose || r.Preview || r.Force {
-			return errors.New("show accepts only the group name and profile")
-		}
-	case "collect":
-		if len(r.Commits) == 0 || len(r.Commits) > maxMembers || r.Purpose != "" || r.Destination != "" || r.Bough != "" || r.Member != "" || r.With != "" || r.Index != 0 || r.RecordSHA256 != "" || r.Candidate != "" || r.Expected != "" || r.Actor != "" || len(r.Checks) != 0 || r.Compose || r.Preview || r.Force {
-			return errors.New("collect requires 1 to 64 explicit full commit IDs and no promotion options")
-		}
-		for _, commit := range r.Commits {
-			if !state.Hex(commit, 40) {
-				return errors.New("collect accepts only full lowercase 40-character commit IDs")
-			}
-		}
-	case "drop":
-		selectors := 0
-		if r.Member != "" {
-			selectors++
-		}
-		if r.Candidate != "" {
-			selectors++
-		}
-		if r.Index != 0 {
-			selectors++
-		}
-		if selectors != 1 || r.Index < 0 || r.Purpose != "" || r.Destination != "" || r.Bough != "" || r.With != "" || r.RecordSHA256 != "" || len(r.Commits) != 0 || r.Expected != "" || r.Actor != "" || len(r.Checks) != 0 || r.Compose || r.Preview || r.Force {
-			return errors.New("drop requires exactly one of --member, --commit, or 1-based --index")
-		}
-		if r.Candidate != "" && !state.Hex(r.Candidate, 40) {
+	case reqFieldCandidate:
+		if !state.Hex(r.Candidate, 40) {
 			return errors.New("drop --commit requires a full lowercase 40-character commit ID")
 		}
-	case "replace":
-		if r.Member == "" || !state.Hex(r.With, 40) || r.Index != 0 || r.Purpose != "" || r.Destination != "" || r.Bough != "" || r.RecordSHA256 != "" || len(r.Commits) != 0 || r.Candidate != "" || r.Expected != "" || r.Actor != "" || len(r.Checks) != 0 || r.Compose || r.Preview || r.Force {
-			return errors.New("replace requires --member and a full lowercase 40-character --with commit ID")
+		return nil
+	}
+	return errors.New(refusal)
+}
+
+func validateReplaceRequest(r Request, refusal string) error {
+	if r.Member == "" || !state.Hex(r.With, 40) {
+		return errors.New(refusal)
+	}
+	return nil
+}
+
+func validateComposeRequest(r Request, refusal string) error {
+	if !state.Hex(r.Expected, 40) {
+		return errors.New(refusal)
+	}
+	return nil
+}
+
+func validateReconcileRequest(r Request, refusal string) error {
+	if !state.Hex(r.RecordSHA256, 64) {
+		return errors.New(refusal)
+	}
+	return nil
+}
+
+func validatePromotionRequest(r Request, refusal string) error {
+	if !state.Hex(r.Expected, 40) || (r.Actor != "" && !boundedText(r.Actor, 128)) || len(r.Checks) > 64 {
+		return errors.New(refusal)
+	}
+	if r.Compose {
+		if r.Candidate != "" {
+			return errors.New("promote accepts either --compose or --commit, not both")
 		}
-	case "close":
-		if r.Purpose != "" || r.Destination != "" || r.Bough != "" || r.Member != "" || r.With != "" || r.Index != 0 || r.RecordSHA256 != "" || len(r.Commits) != 0 || r.Candidate != "" || r.Expected != "" || r.Actor != "" || len(r.Checks) != 0 || r.Compose || r.Preview {
-			return errors.New("close accepts only the group name, --profile, optional --force, and --json")
+	} else if r.Candidate != "" && (!state.Hex(r.Candidate, 40) || r.Candidate == r.Expected) {
+		return errors.New("promote requires exact distinct candidate and expected commits, with optional attribution and additive checks")
+	}
+	for _, check := range r.Checks {
+		if len(check) == 0 || len(check) > 1<<20 || strings.ContainsRune(check, 0) {
+			return errors.New("promotion check is empty or exceeds its bound")
 		}
-	case "compose":
-		if r.Purpose != "" || r.Destination != "" || r.Bough != "" || r.Member != "" || r.With != "" || r.Index != 0 || r.RecordSHA256 != "" || len(r.Commits) != 0 || r.Candidate != "" || !state.Hex(r.Expected, 40) || r.Actor != "" || len(r.Checks) != 0 || r.Compose || r.Force {
-			return errors.New("compose requires one exact expected commit ID and optional --preview")
-		}
-	case "promote":
-		if r.Purpose != "" || r.Destination != "" || r.Bough != "" || r.Member != "" || r.With != "" || r.Index != 0 || r.RecordSHA256 != "" || len(r.Commits) != 0 || !state.Hex(r.Expected, 40) || r.Actor != "" && !boundedText(r.Actor, 128) || len(r.Checks) > 64 || r.Preview || r.Force {
-			return errors.New("promote requires an exact expected commit, with optional --commit/--compose, attribution, and additive checks")
-		}
-		if r.Compose {
-			if r.Candidate != "" {
-				return errors.New("promote accepts either --compose or --commit, not both")
-			}
-		} else if r.Candidate != "" && (!state.Hex(r.Candidate, 40) || r.Candidate == r.Expected) {
-			return errors.New("promote requires exact distinct candidate and expected commits, with optional attribution and additive checks")
-		}
-		for _, check := range r.Checks {
-			if len(check) == 0 || len(check) > 1<<20 || strings.ContainsRune(check, 0) {
-				return errors.New("promotion check is empty or exceeds its bound")
-			}
-		}
-	case "reconcile":
-		if !state.Hex(r.RecordSHA256, 64) || r.Purpose != "" || r.Destination != "" || r.Bough != "" || r.Member != "" || r.With != "" || r.Index != 0 || len(r.Commits) != 0 || r.Candidate != "" || r.Expected != "" || r.Actor != "" || len(r.Checks) != 0 || r.Compose || r.Preview || r.Force {
-			return errors.New("reconcile requires one exact 64-character SHA-256 record digest and no creation, collection or promotion options")
-		}
-	default:
-		return errors.New("expected workset/branch list, create, collect, drop, replace, compose, show, promote, close or reconcile")
 	}
 	return nil
 }
@@ -1082,6 +1215,8 @@ type branchWorkspace struct {
 	Target string  `json:"target"`
 }
 
+// Like replica admission, collection must not export a pre-existing local
+// bookmark as a side effect of an unrelated exact anchor creation.
 func collectionBookmarksSettled(snapshot []byte) error {
 	var view branchTargets
 	if err := state.Decode(snapshot, &view); err != nil {
@@ -1090,8 +1225,13 @@ func collectionBookmarksSettled(snapshot []byte) error {
 	return jj.RequireSettledGitBookmarks(view.Refs)
 }
 
+// reacquireWait bounds how long a returned promotion waits for the shared
+// lock before it gives up recording the outcome.
 var reacquireWait = 2 * time.Minute
 
+// reacquire takes the lock the delegate has just released. Another guarded
+// command can win it first; that is contention, not a failure, so the wait is
+// repeated up to reacquireWait. The context carries no cancellation here.
 func reacquire(ctx context.Context, guard *receipt.Store, diagnostics io.Writer) (func() error, error) {
 	deadline := time.Now().Add(reacquireWait)
 	announced := false
@@ -1160,6 +1300,9 @@ func promotionNative(ctx context.Context, reader jj.Reader, d settings.DTO, oper
 	return request, result.NativeResult, false, nil
 }
 
+// promotionOutcome proves what a delegated promotion did. For a proven,
+// error-free trunk landing it also names the landing's terminal receipt as
+// FILE@SHA256, the digest taken of the validated bytes, as kuku land prints it.
 func promotionOutcome(guard *receipt.Store, d settings.DTO, settingsDigest string, r Request, rc int, raw []byte) (string, string, error) {
 	var output struct {
 		Schema              string                    `json:"schema"`
@@ -1718,6 +1861,9 @@ func closeWorkset(ctx context.Context, binding *kukulocal.Binding, guard *receip
 		}
 	}
 
+	// Only abandon unpromoted, unreferenced composed commits. Promoted commits
+	// and any commits referenced by external descendants, workspaces, or
+	// bookmarks (including other worksets' anchors) are preserved intact.
 	var cleanup abandonOutcome
 	curOp := op
 	if h.latest.State != "PROMOTED" && h.latest.Composed != nil {

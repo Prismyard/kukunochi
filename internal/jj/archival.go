@@ -26,6 +26,9 @@ type HistoricalOperation struct {
 	Error       *string         `json:"error"`
 }
 
+// Archival reads deliberately bypass QueryFailure's guard presentation: both
+// failed stdout and stderr are retained. Resolution is NOT qualification and
+// never traverses or translates the guard's bounded admission window.
 func (r Reader) ResolveHistoricalOperation(ctx context.Context, root, literal string) (HistoricalOperation, error) {
 	result := HistoricalOperation{Literal: literal, Status: "UNRESOLVED", Raw: []byte{}, Diagnostics: []byte{}, From: time.Now().UTC()}
 	finish := func(err error) (HistoricalOperation, error) {

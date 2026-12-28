@@ -12,6 +12,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Source adapters may retain an existing installation's exact path policy.
 var configurationOverride func(string) (string, bool)
 
 func selectedConfiguration(name string) string {
@@ -176,6 +177,10 @@ func validMCPReferences(value string, inputs map[string]bool, sensitive bool) bo
 	}
 }
 
+// cargoStringProfile deliberately supports only single-line TOML string
+// assignments and the named tables used by these two build configurations.
+// It is not a general TOML parser. Other types, multiline strings, dotted keys,
+// quoted table names, arrays and inline tables refuse instead of being guessed.
 func cargoStringProfile(kind string, raw []byte) (map[string]string, error) {
 	values := map[string]string{}
 	tables := map[string]bool{}

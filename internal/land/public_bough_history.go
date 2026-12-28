@@ -37,6 +37,8 @@ type publicBoughOperation struct {
 	User    string   `json:"user"`
 }
 
+// PublicBoughHistory independently reads actual operation metadata and every
+// relevant view. Its output is not constructed from public receipt assertions.
 type PublicBoughHistory struct {
 	query      publicBoughQuery
 	repository string
@@ -92,7 +94,9 @@ func (h *PublicBoughHistory) interval(ctx context.Context, from, to string) (map
 	if err != nil || len(rows) == 0 || rows[0].ID != to {
 		return nil, errors.Join(ErrPublicBoughNative, err)
 	}
-
+	// Descendant-before-ancestor order plus this colored frontier proves the
+	// complete new interval, including all merged branches. Old ancestry is a
+	// boundary, never interpreted as an unobserved effect-free interval.
 	const current, shared = uint8(2), uint8(3)
 	frontier := map[string]uint8{to: current}
 	seen := map[string]bool{}
@@ -148,6 +152,9 @@ func (h *PublicBoughHistory) interval(ctx context.Context, from, to string) (map
 
 func publicBoughNativeUser(sha string) string { return "kuku-native-" + sha + "@kuku-native" }
 
+// Read proves a first-parent effect and checks every reconciled branch against
+// its fork view. A pre-capture branch, changed branch, missing edge, repeated tag
+// or ABA is a HOLD, not permission to choose a more convenient history path.
 func (h *PublicBoughHistory) Read(ctx context.Context, request NonProjectingRequest, from, to string) ([]receipt.GenerationStep, error) {
 	if ctx == nil || request.raw == "" {
 		return nil, ErrPublicBoughNative

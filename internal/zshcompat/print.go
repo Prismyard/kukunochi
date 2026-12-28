@@ -5,6 +5,15 @@ import (
 	"unicode/utf8"
 )
 
+// PrintArgument reproduces the byte-producing escape rules of the frozen
+// oracle's `print -- "$value"` calls. In particular, print is not raw: a
+// backslash introduces an escape, and \c discards the remainder of this one
+// argument as well as its trailing newline. The next print call still runs.
+//
+// The native guard's admitted profile is UTF-8. The C-locale corpus has the
+// same bytes for every non-Unicode Z3 row; its additional diagnostics for
+// non-ASCII \u/\U escapes remain an integration-edge concern rather than a
+// reason to make ordinary audit rows raw.
 func PrintArgument(out *bytes.Buffer, raw []byte) (trailingNewline bool) {
 	for index := 0; index < len(raw); index++ {
 		if raw[index] != '\\' {

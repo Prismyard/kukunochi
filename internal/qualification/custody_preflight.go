@@ -47,6 +47,9 @@ type custodyFact struct {
 	SHA256  string
 }
 
+// CustodyPreflight holds the original parent, child and input descriptors across
+// every transport effect. Recheck independently reopens names and recensuses
+// inputs; held descriptors prevent unlinked input inodes from being recycled.
 type CustodyPreflight struct {
 	manifest      HostTransport
 	manifestSHA   string
@@ -63,6 +66,9 @@ type CustodyPreflight struct {
 	inputs        []*os.File
 }
 
+// CustodyTopologyObservation is namespace-local evidence, not proof that the
+// host source parent was masked. The transport namespace observer must supply
+// and join that independent proof before any v2 effect is authorized.
 type CustodyTopologyObservation struct {
 	Schema              string        `json:"schema"`
 	Authority           bool          `json:"authority"`
@@ -212,6 +218,8 @@ func OpenCustodyPreflight(m HostTransport, manifestPath, manifestSHA string) (*C
 }
 func (p *CustodyPreflight) Recheck() error { return p.recheck(true) }
 
+// checkCustodyMountGraph rejects hidden as well as visible descendant mounts.
+// Source and target mount IDs are namespace-local and are never equated.
 func checkCustodyMountGraph(raw []byte, root string, targetMountID uint64) error {
 	if len(raw) == 0 || len(raw) >= 1<<20 || !transportPath(root) || targetMountID == 0 {
 		return ErrTransport

@@ -17,6 +17,7 @@ type repositoryIdentityRefusal struct{}
 func (repositoryIdentityRefusal) Error() string { return "repository identity refused" }
 func (repositoryIdentityRefusal) StopsJJ() bool { return true }
 
+// No later repository read is safe after a configured identity is refused.
 var ErrRepositoryIdentity error = repositoryIdentityRefusal{}
 
 type DirectoryIdentity struct {
@@ -25,6 +26,8 @@ type DirectoryIdentity struct {
 	Inode  uint64 `json:"inode"`
 }
 
+// RepositoryIdentity is a same-UID drift fence, not project authorization.
+// Pins are explicit settings bytes; no path or inode grants caller authority.
 type RepositoryIdentity struct {
 	Schema       string            `json:"schema"`
 	Repository   DirectoryIdentity `json:"repository"`
@@ -47,6 +50,9 @@ func (p RepositoryIdentity) validate(root string) error {
 	return nil
 }
 
+// CaptureRepositoryIdentity reads only a physical colocated default checkout.
+// OpenReadRoot supplies the existing no-follow ancestor walk. Retained handles
+// and a second named read bracket the tuple against replacement while sampled.
 func CaptureRepositoryIdentity(root string) (identity RepositoryIdentity, err error) {
 	if !absolute(root) || root == "/" {
 		return identity, fmt.Errorf("%w: canonical absolute repository root required", ErrRepositoryIdentity)
@@ -87,6 +93,8 @@ func CaptureRepositoryIdentity(root string) (identity RepositoryIdentity, err er
 	return identity, identity.validate(root)
 }
 
+// VerifyRepositoryIdentity re-derives every physical pin. It intentionally
+// checks no working-copy bytes and creates or repairs no repository metadata.
 func VerifyRepositoryIdentity(root string, pin RepositoryIdentity) error {
 	if err := pin.validate(root); err != nil {
 		return err

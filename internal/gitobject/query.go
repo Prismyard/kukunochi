@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+// Query is a closed compatibility vocabulary for the retained raw-reader ports.
+// Arguments describe object operations, never a process or executable fallback.
 func (s *Store) Query(ctx context.Context, args ...string) ([]byte, error) {
 	if len(args) == 0 {
 		return nil, errors.New("missing object query")

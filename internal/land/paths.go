@@ -24,6 +24,9 @@ type rawChange struct {
 	TargetType string          `json:"target_type"`
 }
 
+// A physical-line stream avoids the process helper's buffered stdout ceiling.
+// It preserves jj row order, which is land's refusal order (not manifest's
+// sorted order), and drains the child before exposing a parsing error.
 type diffStream struct {
 	line []byte
 	rows []rawChange
@@ -165,6 +168,9 @@ func (e *engine) fingerprint(subject, revision, path, operation string) (jj.File
 	return value, nil
 }
 
+// requireLiteral proves only the listing, including stderr cleanliness. Query
+// intentionally exposes stderr only on failure, so the concrete retained
+// Reader's tiny listing uses the same process primitive as Fingerprint.
 func (e *engine) requireLiteral(subject, revision, path, operation string) error {
 	args := []string{"file", "list", "-r", "commit_id(" + revision + ")", "-T", `json(path) ++ "\n"`, "--", literalFileset(path)}
 	raw, err := e.literalQuery(operation, args...)

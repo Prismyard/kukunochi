@@ -6,6 +6,9 @@ import (
 	"fmt"
 )
 
+// LaneUnitError identifies the first observed failing singleton lane. Stderr is
+// private diagnostic evidence, never part of Error's public text. Unavailable
+// request/terminal/diagnostic information is explicitly marked, not inferred.
 type LaneUnitError struct {
 	CheckID         string
 	Index           int
@@ -23,6 +26,8 @@ func (e *LaneUnitError) Error() string {
 	return fmt.Sprintf("%v: lane unit failed; fix: restore the selected runner transport, then qualify again", ErrTransport)
 }
 
+// Is preserves sentinel comparisons without exposing an error chain that may
+// contain private runner stderr. Diagnostic bytes travel only in Stderr.
 func (e *LaneUnitError) Is(target error) bool { return errors.Is(e.cause, target) }
 
 type runnerProcessError struct {

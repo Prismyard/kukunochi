@@ -13,6 +13,9 @@ type operatorSignal struct{ signal os.Signal }
 
 func (s operatorSignal) Error() string { return "operator signal: " + s.signal.String() }
 
+// OperatorContext cancels forward work on the first INT/TERM. stop unregisters
+// and joins the sole watcher. Callers finish their owned cleanup before they
+// return OperatorStatus; no signal trap can resume interrupted forward work.
 func OperatorContext(parent context.Context) (context.Context, func()) {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
@@ -30,6 +33,8 @@ func OperatorContext(parent context.Context) (context.Context, func()) {
 	return ctx, func() { once.Do(func() { signal.Stop(signals); cancel(context.Canceled); <-done }) }
 }
 
+// OperatorStatus preserves the shell contract, including when a canceled
+// helper returned a generic failure. Ordinary caller cancellation keeps rc.
 func OperatorStatus(ctx context.Context, rc int) int {
 	var cause operatorSignal
 	if errors.As(context.Cause(ctx), &cause) {

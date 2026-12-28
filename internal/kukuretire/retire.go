@@ -1,3 +1,4 @@
+// Package kukuretire owns the local, never-enrolled public retirement flow.
 package kukuretire
 
 import (
@@ -303,6 +304,7 @@ func (e *Engine) run(ctx context.Context, store *receipt.Store, held *receipt.Ge
 	return errors.Join(advance("retired", "", custody, native), held.Recheck())
 }
 
+// Recover resumes the exact request only; a durable initiation is never replayed.
 func (e *Engine) Recover(ctx context.Context, name string, key boughpublic.Generation, ref state.Reference) (result Result, err error) {
 	defer finish(&result, &err)
 	if e == nil || e.observation == nil || ctx == nil {

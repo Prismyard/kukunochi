@@ -13,9 +13,47 @@ import (
 
 const NonProjectingIntentSchema = "bifrost.trunk-generation-intent.v5"
 const NonProjectingTerminalSchema = "bifrost.trunk-generation-receipt.v5"
+const PublicNonProjectingIntentSchema = "kuku.fold-generation-intent.v1"
+const PublicNonProjectingTerminalSchema = "kuku.fold-generation-receipt.v1"
+
+// NonProjectingTerminalFor returns the matched terminal schema for
+// intentSchema, or "" when intentSchema is not a non-projecting intent schema.
+func NonProjectingTerminalFor(intentSchema string) string {
+	switch intentSchema {
+	case NonProjectingIntentSchema:
+		return NonProjectingTerminalSchema
+	case PublicNonProjectingIntentSchema:
+		return PublicNonProjectingTerminalSchema
+	default:
+		return ""
+	}
+}
+
+// NonProjectingIntentFor returns the matched intent schema for
+// terminalSchema, or "" when terminalSchema is not a non-projecting terminal schema.
+func NonProjectingIntentFor(terminalSchema string) string {
+	switch terminalSchema {
+	case NonProjectingTerminalSchema:
+		return NonProjectingIntentSchema
+	case PublicNonProjectingTerminalSchema:
+		return PublicNonProjectingIntentSchema
+	default:
+		return ""
+	}
+}
+
+// NonProjectingSchemaPair reports whether intentSchema and terminalSchema
+// form an exact matched non-projecting schema pair.
+func NonProjectingSchemaPair(intentSchema, terminalSchema string) bool {
+	return intentSchema != "" && NonProjectingTerminalFor(intentSchema) == terminalSchema
+}
+
 const PreserveWorkspaces = "PRESERVE_WORKSPACES"
 const NonProjectingApplied = "APPLIED_NON_PROJECTING"
 
+// NativeRequest is fixed before execution and retained verbatim in the native
+// intent. It correlates one public primary phase to one exact qualified input;
+// it is neither a claim of execution nor admission of network obligations.
 type NativeRequest struct {
 	Schema             string `json:"schema"`
 	Mode               string `json:"mode"`
@@ -29,6 +67,10 @@ type NativeRequest struct {
 	Tree               string `json:"tree"`
 }
 
+// NativeTransactionID is the immutable custody slot for one public phase.
+// Recapturing observations may change request bytes, never this slot. A key is
+// correlation only: this land seam admits primary requests, not successor/ON
+// execution. The explicit phase domain keeps future owner slots disjoint.
 func NativeTransactionID(publicIntentSHA256, phase string) string {
 	if !state.Hex(publicIntentSHA256, 64) || (phase != "primary" && phase != "successor") {
 		return ""
@@ -72,6 +114,10 @@ type NonProjectingBinding struct {
 	MainGit             string                   `json:"historical_main_git"`
 }
 
+// GenerationStep is supplied by a source-owned complete operation-history
+// reader. The reader must validate the whole interval and reconciled branches,
+// not sample endpoints. Exactly one effect is tagged with the retained native
+// request digest; unrelated steps carry no tag. No generic boolean proof exists.
 type GenerationStep struct {
 	Operation           string                   `json:"operation"`
 	Primary             string                   `json:"primary"`
@@ -100,6 +146,8 @@ func DecodeNativeRequest(raw []byte) (NativeRequest, error) {
 	return r, nil
 }
 
+// FoldSuccessorRequest is a distinct native role. It never enters the primary
+// receipt decoder or changes what a v5 primary receipt establishes.
 type FoldSuccessorRequest struct {
 	Schema          string `json:"schema"`
 	IntentSHA256    string `json:"intent_sha256"`
@@ -237,6 +285,9 @@ func workspaceRowMatches(row GenerationWorkspace, s GenerationWorkspaceState) bo
 	return row.Target == s.Target && reflect.DeepEqual(row.Parents, s.Parents) && row.Empty == (s.State == "empty") && row.Conflict == (s.Conflict != "clean")
 }
 
+// ValidateNonProjectingChronology checks the complete reader's closed output.
+// The source owner remains responsible for proving completeness/operation DAG
+// and binding the actual effect tag. Matching current tips are never enough.
 func ValidateNonProjectingChronology(b NonProjectingBinding, qualified, final string, steps []GenerationStep, moved bool) error {
 	r, err := ValidateNonProjectingBinding(b)
 	if err != nil {
@@ -286,6 +337,9 @@ type generationFacts struct {
 }
 
 func validateTrunkGeneration(pair Pair, policy ValidationPolicy, ops jsonOps) (ValidatedPair, error) {
+	return validateGenerationBound(pair, policy, ops, false)
+}
+func validateGenerationBound(pair Pair, policy ValidationPolicy, ops jsonOps, reobserved bool) (ValidatedPair, error) {
 	primary, alias, err := policy.PrimaryBinding()
 	if err != nil {
 		return ValidatedPair{}, err
@@ -314,7 +368,7 @@ func validateTrunkGeneration(pair Pair, policy ValidationPolicy, ops jsonOps) (V
 			return ValidatedPair{}, fmt.Errorf("%s generation intent vector: %w", pair.Transaction, err)
 		}
 	}
-	state, err := validateGenerationTerminal(pair, intent, terminal, facts)
+	state, err := validateGenerationTerminalBound(pair, intent, terminal, facts, reobserved)
 	if err != nil {
 		return ValidatedPair{}, err
 	}
@@ -322,6 +376,13 @@ func validateTrunkGeneration(pair Pair, policy ValidationPolicy, ops jsonOps) (V
 		if err := validateV4VectorDigest(terminal); err != nil {
 			return ValidatedPair{}, fmt.Errorf("%s generation terminal vector: %w", pair.Transaction, err)
 		}
+	}
+	if reobserved {
+
+		if state != "PARTIAL" {
+			return ValidatedPair{}, fmt.Errorf("%s expected a retained partial generation", pair.Transaction)
+		}
+		return ValidatedPair{Family: pair.Family, Transaction: pair.Transaction, SchemaVersion: version, TerminalState: state, generationCandidate: facts.candidate}, nil
 	}
 	if version == 5 {
 		if _, id, _, err := DecodeNonProjectingIntent(pair.Intent.Raw, policy); err != nil || id != pair.Transaction {
@@ -359,6 +420,8 @@ func generationSchemas(intentSchema string) (int, string) {
 		return 4, generationTerminalSchemaV4
 	case NonProjectingIntentSchema:
 		return 5, NonProjectingTerminalSchema
+	case PublicNonProjectingIntentSchema:
+		return 5, PublicNonProjectingTerminalSchema
 	default:
 		return 0, ""
 	}
@@ -580,6 +643,9 @@ func validateMergeAdmission(merge jsonView, parents []jsonView, canonical string
 }
 
 func validateGenerationTerminal(pair Pair, intent, terminal jsonView, facts generationFacts) (string, error) {
+	return validateGenerationTerminalBound(pair, intent, terminal, facts, false)
+}
+func validateGenerationTerminalBound(pair Pair, intent, terminal jsonView, facts generationFacts, reobserved bool) (string, error) {
 	if facts.primaryReference != "trunk" {
 		if !stringIs(terminal, facts.primaryReference, "expected", "primary_reference") {
 			return "", fmt.Errorf("%s generation terminal primary reference differs from policy", pair.Transaction)
@@ -654,6 +720,10 @@ func validateGenerationTerminal(pair Pair, intent, terminal jsonView, facts gene
 		}
 	}
 	switch state {
+	case "PARTIAL":
+		if !reobserved || facts.version != 4 || installedEvidence == nil || !installedEvidence.partial(pair, terminal) {
+			return "", fmt.Errorf("%s generation terminal holds future mutation", pair.Transaction)
+		}
 	case NonProjectingApplied:
 		if facts.version != 5 || !stringIs(terminal, state, "stage") || !boolIs(terminal, true, "mutation_attempted") ||
 			!stringIs(terminal, facts.candidate, "observed_after", "local_trunk") || !stringIs(terminal, facts.candidate, "observed_after", "git_trunk") || !stringIs(terminal, facts.candidate, "observed_after", "trunk_alias_target") {
@@ -711,7 +781,8 @@ func decodeGenerationField(v jsonView, key string, dst any) error {
 	case *NonProjectingBinding:
 		return state.Decode(raw, target)
 	case *[]GenerationStep:
-
+		// state.Decode enforces exact case-sensitive typed keys recursively. Its
+		// object-only entry is preserved by this fixed, non-persisted wrapper.
 		var envelope struct {
 			Steps []GenerationStep `json:"steps"`
 		}
@@ -765,6 +836,8 @@ func decodeNonProjecting(intent, terminal jsonView, facts generationFacts) (NonP
 	return b, ValidateNonProjectingChronology(b, facts.qualifiedOperation, final, steps, moved)
 }
 
+// DecodeNonProjectingIntent admits a retained, unresolved v5 request for
+// read-only reconciliation. It never interprets absence as permission to retry.
 func DecodeNonProjectingIntent(raw []byte, policy ValidationPolicy) (NonProjectingBinding, string, string, error) {
 	decoded, err := (jqSubstrate{}).decode(raw, true)
 	if err != nil {
@@ -793,9 +866,17 @@ func DecodeNonProjectingIntent(raw []byte, policy ValidationPolicy) (NonProjecti
 	if err != nil {
 		return b, "", "", err
 	}
-	if !stringIs(v, NonProjectingIntentSchema, "schema") || transaction != NativeTransactionID(r.PublicIntentSHA256, r.Phase) ||
+	intentSchema := ""
+	switch {
+	case stringIs(v, NonProjectingIntentSchema, "schema"):
+		intentSchema = NonProjectingIntentSchema
+	case stringIs(v, PublicNonProjectingIntentSchema, "schema"):
+		intentSchema = PublicNonProjectingIntentSchema
+	}
+	expectedTerminalSchema := NonProjectingTerminalFor(intentSchema)
+	if expectedTerminalSchema == "" || transaction != NativeTransactionID(r.PublicIntentSHA256, r.Phase) ||
 		!pathBindsTransaction(policy.ReceiptRoot+"/"+transaction+".intent.json", transaction, IntentRecord, policy) ||
-		!stringIs(v, policy.ReceiptRoot+"/"+transaction+".terminal.json", "expected_terminal", "path") || !stringIs(v, NonProjectingTerminalSchema, "expected_terminal", "schema") ||
+		!stringIs(v, policy.ReceiptRoot+"/"+transaction+".terminal.json", "expected_terminal", "path") || !stringIs(v, expectedTerminalSchema, "expected_terminal", "schema") ||
 		r.Repository != policy.RepositoryRoot || r.Primary != primary || r.Candidate != facts.candidate || r.Expected != facts.local || b.Default.Target != facts.defaultTarget || !reflect.DeepEqual(b.Default.Parents, []string{facts.defaultParent}) || !stringIs(v, b.Caller.Target, "expected", "caller_target") {
 		return b, "", "", fmt.Errorf("retained native intent correlation differs")
 	}

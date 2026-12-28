@@ -17,6 +17,8 @@ func workingCopySealPaths(root string) (directory, mark string, err error) {
 	return directory, filepath.Join(directory, "type"), nil
 }
 
+// WorkingCopySealMarked reports whether root's working copy carries the seal
+// mark. A root without a .jj/working_copy/type file is not marked.
 func WorkingCopySealMarked(root string) (bool, error) {
 	directory, mark, err := workingCopySealPaths(root)
 	if err != nil {
@@ -38,6 +40,8 @@ func WorkingCopySealMarked(root string) (bool, error) {
 	return info.Mode().Perm()&workingCopyWriteBits == 0, nil
 }
 
+// WorkingCopySealed reports whether root's working copy is marked and its
+// directory is closed.
 func WorkingCopySealed(root string) (bool, error) {
 	marked, err := WorkingCopySealMarked(root)
 	if err != nil || !marked {
@@ -51,6 +55,24 @@ func WorkingCopySealed(root string) (bool, error) {
 	return info.IsDir() && info.Mode().Perm()&workingCopyWriteBits == 0, nil
 }
 
+// CheckMoveSeal retains unmarked workspace support. A marked workspace must
+// already be closed. Checking it must never change its permissions.
+func CheckMoveSeal(root string) error {
+	marked, err := WorkingCopySealMarked(root)
+	if err != nil || !marked {
+		return err
+	}
+	sealed, err := WorkingCopySealed(root)
+	if err != nil {
+		return err
+	}
+	if !sealed {
+		return errors.New("marked default working copy is open")
+	}
+	return nil
+}
+
+// SealWorkingCopy marks root's working copy and closes its directory.
 func SealWorkingCopy(root string) error {
 	_, mark, err := workingCopySealPaths(root)
 	if err != nil {
@@ -62,6 +84,7 @@ func SealWorkingCopy(root string) error {
 	return closeWorkingCopy(root)
 }
 
+// UnsealWorkingCopy opens root's working copy directory and removes the mark.
 func UnsealWorkingCopy(root string) error {
 	_, mark, err := workingCopySealPaths(root)
 	if err != nil {
@@ -89,6 +112,9 @@ func closeWorkingCopy(root string) error {
 	return setWorkingCopyWritable(directory, true, false)
 }
 
+// setWorkingCopyWritable gives the owner write permission or removes every
+// write permission. It refuses a path that is not the expected physical kind,
+// so a link is never followed.
 func setWorkingCopyWritable(path string, directory, writable bool) error {
 	info, err := os.Lstat(path)
 	if err != nil {

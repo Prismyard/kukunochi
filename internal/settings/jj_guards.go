@@ -7,6 +7,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// JJGuards are cooperative guide rails, not authorization or a replacement for
+// the invariant reference checks in land/fold. Nil means every switch is off.
 type JJGuards struct {
 	OplogRewrite            bool     `json:"oplog_rewrite"`
 	ProtectedBookmarks      bool     `json:"protected_bookmarks"`
@@ -23,7 +25,7 @@ type JJGuards struct {
 	CommitMessageNeutral    bool     `json:"commit_message_neutral"`
 	AllowedRemotes          []string `json:"allowed_remotes,omitempty"`
 	DirectMode              string   `json:"direct_mode,omitempty"`
-
+	// Git is optional. Routing Git requires an explicitly configured byte pin.
 	Git *Tool `json:"git,omitempty"`
 }
 
@@ -56,6 +58,7 @@ func (g *JJGuards) Clone() *JJGuards {
 	return &copy
 }
 
+// Switches is an ordered status inventory. False is reported as not inspected.
 func (g *JJGuards) Switches() []struct {
 	Name string
 	On   bool

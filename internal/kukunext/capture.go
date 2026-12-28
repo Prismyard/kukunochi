@@ -12,10 +12,16 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Capture turns a supplied private queue window into an editable observation. Each
+// item represents a train candidate, not an individual member of that train.
+// Read one queue copy, then content-addressed objects. Never consult a profile
+// directory, current repository, runner or receipt root.
 func Capture(ctx context.Context, queue, plans, records string, includePaths bool) (Snapshot, error) {
 	return CaptureSelected(ctx, queue, plans, records, includePaths, QueueSelection{})
 }
 
+// captureHistory consumes only the supplied, previously read window. Failure
+// to join one train cannot remove a hold on another train from the diagnostic.
 func captureHistory(ctx context.Context, histories map[string][]qualification.QueueEntry, plans, records string, includePaths bool) (snapshot Snapshot, err error) {
 	defer func() { err = historyRefusal(histories, err) }()
 	if ctx.Err() != nil {

@@ -10,6 +10,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/nativehelperport"
 )
 
+// ObservePublicTarget identifies the selected physical repository for a
+// direct command. The ordinary command guards still decide its effects.
 func ObservePublicTarget(ctx context.Context, q Request, kind, executable string) (Target, error) {
 	stockDefault := false
 	switch kind {

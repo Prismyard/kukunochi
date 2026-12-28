@@ -14,7 +14,7 @@ kuku land --profile "$profile" --expected FULL_BASE_ID FULL_CANDIDATE_ID --json
 `/absolute/kuku-home` is a directory kept for kuku, not your everyday home: it
 holds a JJ user config with only `user.name` and `user.email`. `init` and
 every landing refuse a home whose JJ config contains anything else. The
-[README](../README.md#a-home-for-kuku) explains how to prepare it, and why the
+[SETUP.md](../SETUP.md#a-home-for-kuku) explains how to prepare it, and why the
 candidate should be the parent of your working copy rather than the commit
 your working copy is on.
 
@@ -40,7 +40,7 @@ The generated configuration selects:
 - One mandatory full check set, with the explicit executable and ordered args.
 - Local-only qualification, concurrency one, and a 262144-byte output cap.
   Landing checks run with a private empty `HOME` and a fixed environment; see
-  [the landing check environment](../README.md#the-landing-check-environment).
+  [the landing check environment](../SETUP.md#the-landing-check-environment).
 - Separate repository-namespaced custody under the chosen home directory:
   `.local/state/kukunochi`, `.local/share/kukunochi`, and `.local/lib/kukunochi`.
 - Locally retained JJ bytes, `local-byte-pin-v1` provenance, and an explicit

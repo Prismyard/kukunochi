@@ -17,6 +17,9 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// ProcProducer is a read-only candidate for a future pinned root-assisted
+// helper. It has no configurable production proc root and NO qualification
+// switch. Kernel namespace/mount/proc visibility must be qualified separately.
 type ProcProducer struct{}
 
 func (ProcProducer) Observe(ctx context.Context, target string) (ProcessObservation, error) {
@@ -299,7 +302,7 @@ func scanProcCandidateObserved(ctx context.Context, proc, target string, afterTa
 			fail("task set changed/incomplete")
 		}
 	}
-
+	// Raw candidate framing is explicitly UNKNOWN, not a forged COMPLETE frame.
 	var framed strings.Builder
 	framed.WriteString("bifrost.room-process.v1\x00UNKNOWN\x00")
 	for _, item := range observed.Leases {
@@ -309,6 +312,8 @@ func scanProcCandidateObserved(ctx context.Context, proc, target string, afterTa
 	return finish()
 }
 
+// Consume only the five fixed header columns and their padding. Do not Fields
+// or TrimSpace the pathname: repeated and trailing spaces are literal bytes.
 type processMapEntry struct {
 	Start, End, Offset, Major, Minor, Inode uint64
 	Permissions, Path                       string

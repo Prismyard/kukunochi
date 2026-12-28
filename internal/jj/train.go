@@ -13,11 +13,16 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Every durable train scope includes its aggregate and all original heads.
+// Preserve the existing qualification carrier ceiling instead of dropping
+// provenance or discovering an oversized record after the suite has run.
 const (
 	MaxTrainCarriers = 64
 	MaxTrainHeads    = MaxTrainCarriers - 1
 )
 
+// TrainCardsRootError binds a private-root refusal to the train-room card
+// directory. The wrapped error contains only checked mode and ownership facts.
 type TrainCardsRootError struct {
 	Reason *state.PrivateRootError
 }
@@ -38,6 +43,9 @@ func trainCardsRootRefusal(err error) error {
 	return err
 }
 
+// TrainComposition retains the exact creation operations and ordered head
+// inputs. Verification proves fresh, unmodified parent merges at those views;
+// neither an admission label nor a caller-supplied digest is composition proof.
 type TrainComposition struct {
 	Base               string   `json:"base"`
 	Heads              []string `json:"heads"`
@@ -50,6 +58,8 @@ type TrainComposition struct {
 	BookmarkOperation  string   `json:"bookmark_operation"`
 }
 
+// ComposeTrain creates detached merge commits and one new exact bookmark. It
+// snapshots and rewrites no working copy, and never moves an existing bookmark.
 func (m Mutator) ComposeTrain(ctx context.Context, root, base, room string, heads []string) (TrainComposition, error) {
 	c := TrainComposition{Base: base, Heads: append([]string{}, heads...), Bookmark: "candidate/" + room}
 	if !scopeHex(base, 40) || !scopeName(room) || strings.Contains(room, "/") || len(heads) < 1 || len(heads) > MaxTrainHeads {
@@ -169,4 +179,5 @@ func (r Reader) VerifyTrainComposition(ctx context.Context, root string, c Train
 
 const TrainCardHouse = "house"
 
+// TrainCardBasis is the lifecycle basis a train room's card declares.
 const TrainCardBasis = "guard train landing room; release is never inferred"

@@ -10,12 +10,18 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// NetworkGuard holds the shared, outer machine commit guard for one bounded
+// initiation. It gives no route, repository or provider authority. Callers
+// must separately admit the exact operation, recheck directly before the
+// effect and release before waiting for a reply. Never acquire it for OFF.
 type NetworkGuard struct {
 	mu         sync.Mutex
 	machine    *machineLease
 	lockSHA256 string
 }
 
+// HoldNetworkGuard borrows a shared lock on byte [0,1) of the permanent
+// guard. It never creates the guard or repairs a missing switch record.
 func HoldNetworkGuard(ctx context.Context, lockSHA256 string) (*NetworkGuard, error) {
 	return machineFiles().holdNetwork(ctx, lockSHA256)
 }
@@ -35,6 +41,8 @@ func (r routeFiles) holdNetwork(ctx context.Context, digest string) (*NetworkGua
 	return g, nil
 }
 
+// Release closes the sole descriptor for this OFD lock. It is idempotent and
+// cannot unlock another holder, even in the same process.
 func (g *NetworkGuard) Release() error {
 	if g == nil {
 		return nil

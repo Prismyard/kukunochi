@@ -1,3 +1,4 @@
+// Package boughpublic defines the local public Bough record and custody format.
 package boughpublic
 
 import (
@@ -23,6 +24,8 @@ const (
 	MaxLive        = 256
 )
 
+// ErrPublicBoughsUnavailable means the platform cannot establish the store's
+// required filesystem custody. Setup can retain a separate main-line result.
 var ErrPublicBoughsUnavailable = errors.New("public Bough storage is unavailable on this platform")
 
 type Wall struct {
@@ -146,6 +149,7 @@ type Live struct {
 	Event     Event
 }
 
+// The validated index and live rows correspond by position. No field aliases caller-owned data.
 type Snapshot struct {
 	valid        bool
 	anchorSHA256 string
@@ -173,10 +177,16 @@ type Fault struct{ Code, Reason string }
 
 func (f *Fault) Error() string { return f.Code + ": " + f.Reason }
 
+// DutyVerifier checks the exact local checkpoint against independent duty
+// custody, including completed removals. At publication it must be able to
+// verify the proposed next index. All calls are bounded and offline.
 type DutyVerifier interface {
 	VerifyCheckpoint(Checkpoint) error
 }
 
+// Checkpoint is the in-process candidate passed to the independent duty owner.
+// The package binds the same canonical bytes and typed rows used for capture
+// or publication. A prospective decision does not commit either store.
 type Checkpoint struct {
 	valid               bool
 	roots               Roots
@@ -239,8 +249,13 @@ func bindCheckpointIndex(index Index, raw []byte) error {
 	return nil
 }
 
+// Held belongs to the caller's already-acquired repository serialization.
+// The caller keeps that guard for the entire publication.
 type Held interface{ Recheck() error }
 
+// CreateCancellation is an in-process binding for the native chronology and
+// independent duty owners. Only their separate positive decisions allow the
+// original never-initiated create reservation to become terminal.
 type CreateCancellation struct {
 	Roots                                                                   Roots
 	Intent                                                                  Intent
@@ -288,6 +303,8 @@ func encode(v any) ([]byte, error) {
 	return append(raw, '\n'), nil
 }
 
+// Exact round-trip rejects unknown, aliased, duplicate and missing keys. Typed
+// validators separately reject null for required slices.
 func decode(raw []byte, limit int, dst any) error {
 	if len(raw) == 0 || len(raw) > limit || !utf8.Valid(raw) {
 		return errors.New("invalid record length or UTF-8")
@@ -353,6 +370,8 @@ func validScope(scope []string) bool {
 	return true
 }
 
+// EncodeWall emits the same canonical document accepted at the immutable
+// input boundary. It does not normalize or silently change caller policy.
 func EncodeWall(v Wall) ([]byte, error) {
 	raw, err := encode(v)
 	if err != nil {
@@ -380,6 +399,7 @@ func DecodeWall(raw []byte) (Wall, error) {
 	return v, nil
 }
 
+// EncodeFormation returns the exact public bytes and their local generation.
 func EncodeFormation(v Formation) ([]byte, Generation, error) {
 	raw, err := encode(v)
 	if err != nil {

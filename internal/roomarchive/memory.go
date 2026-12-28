@@ -34,6 +34,11 @@ type memoryPruneKey struct {
 	prunedFileSHA256 string
 }
 
+// MemoryStore is an in-memory reference implementation of Store, EpochStore, and
+// RemoteEpochVerifier for unit and integration tests.
+//
+// Durable always returns false so an in-memory Ack can NEVER license pruning a
+// real filesystem artifact.
 type MemoryStore struct {
 	mu             sync.RWMutex
 	closed         bool
@@ -51,6 +56,7 @@ type MemoryStore struct {
 	receipts       map[string]RemoteReceipt
 }
 
+// Compile-time interface assertions.
 var (
 	_ Store               = (*MemoryStore)(nil)
 	_ DurablePruneStore   = (*MemoryStore)(nil)
@@ -58,10 +64,13 @@ var (
 	_ RemoteEpochVerifier = (*MemoryStore)(nil)
 )
 
+// NewMemoryStore constructs an empty in-memory Store using wall-clock UTC time.
 func NewMemoryStore() *MemoryStore {
 	return NewMemoryStoreWithClock(nil)
 }
 
+// NewMemoryStoreWithClock constructs an empty in-memory Store with an optional
+// deterministic clock (defaults to time.Now when nil).
 func NewMemoryStoreWithClock(now func() time.Time) *MemoryStore {
 	if now == nil {
 		now = time.Now
@@ -77,10 +86,15 @@ func NewMemoryStoreWithClock(now func() time.Time) *MemoryStore {
 	}
 }
 
+// Durable always returns false on MemoryStore so in-memory receipts can never
+// authorize real filesystem pruning or remote custody epoch compaction.
 func (m *MemoryStore) Durable() bool { return false }
 
+// Backend returns BackendMemory.
 func (m *MemoryStore) Backend() string { return BackendMemory }
 
+// SetRemoteEndpoint configures an optional expected sanitized remote endpoint
+// label asserted during VerifyEpochRemote (or clears it when endpoint is empty).
 func (m *MemoryStore) SetRemoteEndpoint(endpoint string) error {
 	var clean string
 	if endpoint != "" {
@@ -96,12 +110,15 @@ func (m *MemoryStore) SetRemoteEndpoint(endpoint string) error {
 	return nil
 }
 
+// RemoteEndpoint returns the optional configured expected remote endpoint label
+// (empty when unset; never substitutes for a sink's own RemoteCustodyEndpoint).
 func (m *MemoryStore) RemoteEndpoint() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.remoteEndpoint
 }
 
+// NowUTC returns the current UTC timestamp from the store's clock.
 func (m *MemoryStore) NowUTC() time.Time {
 	return m.now().UTC()
 }
@@ -116,6 +133,8 @@ func cloneRecord(rec Record) Record {
 	return cp
 }
 
+// Ingest writes rec idempotently keyed by rec.Key. Conflicting payloads fail
+// closed with *ConflictError without overwriting the committed record.
 func (m *MemoryStore) Ingest(ctx context.Context, rec Record) (Ack, error) {
 	if err := ctx.Err(); err != nil {
 		return Ack{}, err
@@ -181,6 +200,7 @@ func (m *MemoryStore) Ingest(ctx context.Context, rec Record) (Ack, error) {
 	}, nil
 }
 
+// Lookup reads one record by exact Key and recomputes state.Digest(Payload).
 func (m *MemoryStore) Lookup(ctx context.Context, key Key) (Record, Ack, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return Record{}, Ack{}, false, err
@@ -213,6 +233,8 @@ func (m *MemoryStore) Lookup(ctx context.Context, key Key) (Record, Ack, bool, e
 	return cloneRecord(stored.rec), ack, true, nil
 }
 
+// Verify re-reads the committed entry for ack.Key and proves exact sequence,
+// key, content digest, and recomputed payload byte digest equality.
 func (m *MemoryStore) Verify(ctx context.Context, ack Ack) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -239,6 +261,8 @@ func (m *MemoryStore) Verify(ctx context.Context, ack Ack) error {
 	return nil
 }
 
+// Backlog returns bounded accounting of unresolved conflicts, acknowledged-unpruned
+// records, pruned audit entries, total archived rows, and sealed unreceipted epochs.
 func (m *MemoryStore) Backlog(ctx context.Context, limit int) (BacklogStatus, error) {
 	if err := ctx.Err(); err != nil {
 		return BacklogStatus{}, err
@@ -319,6 +343,7 @@ func (m *MemoryStore) Backlog(ctx context.Context, limit int) (BacklogStatus, er
 	return status, nil
 }
 
+// RecordPrune idempotently logs a verified prune proof.
 func (m *MemoryStore) RecordPrune(ctx context.Context, proof PruneProof) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -345,6 +370,7 @@ func (m *MemoryStore) RecordPrune(ctx context.Context, proof PruneProof) error {
 	return nil
 }
 
+// SealEpoch deterministically seals committed rows in (lastSealedSeq, upToSeq].
 func (m *MemoryStore) SealEpoch(ctx context.Context, upToSeq int64) (Epoch, error) {
 	if err := ctx.Err(); err != nil {
 		return Epoch{}, err
@@ -404,6 +430,9 @@ func (m *MemoryStore) SealEpoch(ctx context.Context, upToSeq int64) (Epoch, erro
 	return epoch, nil
 }
 
+// ReadSealedEpoch returns the sealed Epoch metadata and every committed local
+// row in [epoch.SeqFrom, epoch.SeqTo] after verifying local payload digests and
+// the sealed epoch root digest.
 func (m *MemoryStore) ReadSealedEpoch(ctx context.Context, epochID string) (Epoch, []EpochRow, error) {
 	if err := ctx.Err(); err != nil {
 		return Epoch{}, nil, err
@@ -456,6 +485,9 @@ func (m *MemoryStore) ReadSealedEpoch(ctx context.Context, epochID string) (Epoc
 	return epoch, rows, nil
 }
 
+// RecordRemoteReceipt idempotently stores the RemoteReceipt carried by a live
+// source-minted VerifiedRemoteProof bound to a sealed Epoch. Zero/forged proofs
+// fail closed with ErrRemoteReceiptRequired.
 func (m *MemoryStore) RecordRemoteReceipt(ctx context.Context, proof VerifiedRemoteProof) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -491,6 +523,10 @@ func (m *MemoryStore) RecordRemoteReceipt(ctx context.Context, proof VerifiedRem
 	return nil
 }
 
+// VerifyRemoteReceipt re-reads the epoch and its persisted RemoteReceipt and
+// proves exact agreement on bounds, root digest, and receipt self-digest.
+// Persisted metadata alone never authorizes compaction; CompactSealedEpoch also
+// requires a live VerifiedRemoteProof.
 func (m *MemoryStore) VerifyRemoteReceipt(ctx context.Context, epochID string) (Epoch, RemoteReceipt, error) {
 	if err := ctx.Err(); err != nil {
 		return Epoch{}, RemoteReceipt{}, err
@@ -525,6 +561,10 @@ func (m *MemoryStore) VerifyRemoteReceipt(ctx context.Context, epochID string) (
 	return epoch, receipt, nil
 }
 
+// CompactSealedEpoch deletes local rows in [epoch.SeqFrom, epoch.SeqTo] ONLY
+// when strictLocalCap is true, proof is a live source-minted VerifiedRemoteProof
+// bound to epochID, AND a persisted RemoteReceipt matches both the epoch and
+// proof. Otherwise it fails closed with ErrRemoteReceiptRequired and deletes ZERO rows.
 func (m *MemoryStore) CompactSealedEpoch(ctx context.Context, epochID string, proof VerifiedRemoteProof, strictLocalCap bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -569,6 +609,9 @@ func (m *MemoryStore) CompactSealedEpoch(ctx context.Context, epochID string, pr
 	return nil
 }
 
+// VerifyEpochRemote confirms durable remote custody for epoch against a
+// distinct DurableRemoteCustodySink and mints a package-sealed
+// VerifiedRemoteProof on success.
 func (m *MemoryStore) VerifyEpochRemote(ctx context.Context, epoch Epoch, remote Store) (VerifiedRemoteProof, error) {
 	proof, err := VerifyEpochRemote(ctx, m, remote, epoch.EpochID)
 	if err != nil {
@@ -580,6 +623,7 @@ func (m *MemoryStore) VerifyEpochRemote(ctx context.Context, epoch Epoch, remote
 	return proof, nil
 }
 
+// Close marks the in-memory store unavailable for subsequent operations.
 func (m *MemoryStore) Close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

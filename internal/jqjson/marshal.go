@@ -19,6 +19,9 @@ const (
 
 var ErrMarshal = errors.New("jqjson: value cannot be encoded")
 
+// Marshal returns jq's JSON value bytes without the command-line encoder's
+// trailing newline. This is the exact form hashed by the guard after zsh
+// command substitution strips jq -cS's newline.
 func Marshal(value jqval.Value, style Style) ([]byte, error) {
 	if style > CompactSorted {
 		return nil, ErrMarshal

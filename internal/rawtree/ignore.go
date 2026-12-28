@@ -37,7 +37,7 @@ func relativeIgnoreSource(source, workspace string) string {
 	return source
 }
 
-func (reader gitReader) assertExtrasWithStore(ctx context.Context, store *gitobject.Store, entries map[string]treeEntry, extras []string) error {
+func (o *observation) assertExtrasWithStore(ctx context.Context, store *gitobject.Store, entries map[string]treeEntry, extras []string) error {
 	allowed := make(map[string]bool)
 	ignorePaths := make([]string, 0)
 	for path, entry := range entries {
@@ -54,30 +54,39 @@ func (reader gitReader) assertExtrasWithStore(ctx context.Context, store *gitobj
 	pending := append([]string(nil), extras...)
 	for len(pending) != 0 {
 		sort.Strings(pending)
-		matches, err := reader.matchIgnoreRules(ctx, rules, pending)
+		matches, err := o.matchIgnoreRules(ctx, rules, pending)
 		if err != nil {
 			return err
 		}
 		var descendants []string
 		for _, path := range pending {
 			if match, present := matches[path]; present {
-				if allowed[relativeIgnoreSource(match.source, reader.options.Workspace)] && !strings.HasPrefix(match.pattern, "!") {
+				if allowed[relativeIgnoreSource(match.source, o.workspace)] && !strings.HasPrefix(match.pattern, "!") {
 					continue
 				}
 				return refuse("extra workspace entry is not admitted by an expected-tree .gitignore: %s", bytesRepr(path))
 			}
-			full := filepath.Join(reader.options.Workspace, path)
-			before, err := os.Lstat(full)
+			full := filepath.Join(o.workspace, path)
+			before, err := o.inspect(path, true, "could not inspect extra workspace entry: %s")
 			if err != nil {
-				return refuse("could not inspect extra workspace entry: %s", bytesRepr(path))
+				return err
 			}
 			if !before.IsDir() || before.Mode()&os.ModeSymlink != 0 {
 				return refuse("extra workspace entry: %s", bytesRepr(path))
 			}
-			names, scanErr := readNames(full)
-			after, statErr := os.Lstat(full)
-			if scanErr != nil || statErr != nil {
-				return refuse("could not enumerate extra workspace directory: %s", bytesRepr(path))
+			listing, scanErr := listDirectory(full, o.listed != nil)
+			names := listing.names
+			if scanErr != nil {
+				failure := refuse("could not enumerate extra workspace directory: %s", bytesRepr(path))
+
+				if scanErr == syscall.ENOENT {
+					o.vanished, o.path = failure, path
+				}
+				return failure
+			}
+			after, err := o.inspect(path, true, "could not enumerate extra workspace directory: %s")
+			if err != nil {
+				return err
 			}
 			if !sameDirectory(before, after) {
 				return refuse("extra workspace directory changed while reading: %s", bytesRepr(path))
@@ -85,11 +94,70 @@ func (reader gitReader) assertExtrasWithStore(ctx context.Context, store *gitobj
 			if len(names) == 0 {
 				return refuse("extra workspace entry: %s", bytesRepr(path))
 			}
+			if o.listed != nil {
+				o.listed[path] = listing
+			}
 			for _, name := range names {
 				descendants = append(descendants, path+"/"+name)
 			}
 		}
 		pending = descendants
+	}
+	return o.verifyPublication(ctx, rules)
+}
+
+// A rename can publish into a directory visited before the source. Check
+// all listings. Strict mode requires the name to be absent and every
+// other name unchanged. With tracked ignores, only unconditional positive
+// matches may rotate. No index, local exclude file or filename heuristic.
+func (o *observation) verifyPublication(ctx context.Context, rules []ignoreRule) error {
+	if len(o.missing) == 0 {
+		return nil
+	}
+
+	rotates := func(path string) bool {
+		_, tracked := o.tracked[path]
+		return !tracked && !o.directories[path] && ignoredRegardlessOfKind(rules, path)
+	}
+	order := make([]string, 0, len(o.listed))
+	for parent := range o.listed {
+		order = append(order, parent)
+	}
+	sort.Strings(order)
+	for _, parent := range order {
+		if ctx.Err() != nil {
+			return refuse("raw Git object reader failed")
+		}
+		before := o.listed[parent]
+		after, err := listDirectory(filepath.Join(o.workspace, parent), true)
+		if err != nil || !os.SameFile(before.info, after.info) || before.info.Mode() != after.info.Mode() {
+			return refuse("could not confirm workspace directory: %s", bytesRepr(parent))
+		}
+		if parent != "" && !o.directories[parent] && len(after.names) == 0 {
+			return refuse("extra workspace entry: %s", bytesRepr(parent))
+		}
+		known := make(map[string]bool, len(before.names))
+		for _, name := range before.names {
+			rel := filepath.Join(parent, name)
+			if !o.missing[rel] {
+				known[rel] = true
+			}
+		}
+		for _, name := range after.names {
+			rel := filepath.Join(parent, name)
+			if known[rel] {
+				delete(known, rel)
+				continue
+			}
+			if !rotates(rel) {
+				return refuse("extra workspace entry during publication: %s", bytesRepr(rel))
+			}
+		}
+		for rel := range known {
+			if !rotates(rel) {
+				return refuse("workspace directory changed during publication: %s", bytesRepr(parent))
+			}
+		}
 	}
 	return nil
 }
@@ -181,10 +249,11 @@ func (reader gitReader) ignoreMatches(ctx context.Context, paths []string) (resu
 	if err != nil {
 		return nil, err
 	}
-	return reader.matchIgnoreRules(ctx, rules, paths)
+	o := observation{workspace: reader.options.Workspace, lstat: os.Lstat}
+	return o.matchIgnoreRules(ctx, rules, paths)
 }
 
-func (reader gitReader) matchIgnoreRules(ctx context.Context, rules []ignoreRule, paths []string) (map[string]ignoreMatch, error) {
+func (o *observation) matchIgnoreRules(ctx context.Context, rules []ignoreRule, paths []string) (map[string]ignoreMatch, error) {
 	matches := make(map[string]ignoreMatch)
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
@@ -195,28 +264,17 @@ func (reader gitReader) matchIgnoreRules(ctx context.Context, rules []ignoreRule
 			candidate := strings.Join(parts[:depth], "/")
 			isDirectory := depth < len(parts)
 			if !isDirectory {
-				info, err := os.Lstat(filepath.Join(reader.options.Workspace, candidate))
+				info, err := o.inspect(candidate, true, "could not inspect extra workspace entry: %s")
 				if err != nil {
-					return nil, refuse("could not inspect extra workspace entry: %s", bytesRepr(candidate))
-				}
-				isDirectory = info.IsDir() && info.Mode()&os.ModeSymlink == 0
-			}
-			var selected *ignoreRule
-			for i := range rules {
-				r := &rules[i]
-				if !strings.HasPrefix(candidate, r.directory) || r.directoryOnly && !isDirectory {
-					continue
-				}
-				relative := strings.TrimPrefix(candidate, r.directory)
-				if !r.anchored {
-					if at := strings.LastIndexByte(relative, '/'); at >= 0 {
-						relative = relative[at+1:]
+					if o.listed == nil || err != o.vanished || !ignoredRegardlessOfKind(rules, candidate) {
+						return nil, err
 					}
-				}
-				if ignoreGlob(r.pattern, relative) {
-					selected = r
+					o.missing[candidate] = true
+				} else {
+					isDirectory = info.IsDir() && info.Mode()&os.ModeSymlink == 0
 				}
 			}
+			selected := selectIgnoreRule(rules, candidate, isDirectory)
 			if selected != nil {
 				if !selected.negative || depth == len(parts) {
 					matches[path] = ignoreMatch{selected.source, selected.original}
@@ -230,6 +288,35 @@ func (reader gitReader) matchIgnoreRules(ctx context.Context, rules []ignoreRule
 	return matches, nil
 }
 
+// Called only with the immutable rules loaded from the expected tree.
+// A directory-only rule or a later negative rule can change the answer.
+func ignoredRegardlessOfKind(rules []ignoreRule, candidate string) bool {
+	file := selectIgnoreRule(rules, candidate, false)
+	dir := selectIgnoreRule(rules, candidate, true)
+	return file != nil && !file.negative && dir != nil && !dir.negative
+}
+
+func selectIgnoreRule(rules []ignoreRule, candidate string, isDirectory bool) *ignoreRule {
+	var selected *ignoreRule
+	for i := range rules {
+		r := &rules[i]
+		if !strings.HasPrefix(candidate, r.directory) || r.directoryOnly && !isDirectory {
+			continue
+		}
+		relative := strings.TrimPrefix(candidate, r.directory)
+		if !r.anchored {
+			if at := strings.LastIndexByte(relative, '/'); at >= 0 {
+				relative = relative[at+1:]
+			}
+		}
+		if ignoreGlob(r.pattern, relative) {
+			selected = r
+		}
+	}
+	return selected
+}
+
+// Match raw pathname bytes, including Git's component-boundary double stars.
 func ignoreGlob(pattern, name string) bool {
 	if !strings.ContainsAny(pattern, "*?[\\") {
 		return pattern == name

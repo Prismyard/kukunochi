@@ -1,3 +1,5 @@
+// Package zshcompat isolates compatibility operations whose retained oracle
+// semantics are defined by zsh rather than filepath's lexical rules.
 package zshcompat
 
 import (
@@ -11,6 +13,9 @@ const physicalScript = `print -r -- ${1:P}`
 
 var ErrPhysicalPath = errors.New("zsh physical-path expansion failed")
 
+// Physical resolves one path with the same ${value:P} primitive used by G.
+// In particular it preserves zsh's behavior for an empty value, symlink/..
+// pairs, and nonexistent dotted suffixes; filepath.Clean is not substituted.
 func Physical(ctx context.Context, cwd, value string, env []string) (string, error) {
 	result := helpers.RunProcess(ctx, helpers.ProcessSpec{
 		Path: "/usr/bin/zsh",

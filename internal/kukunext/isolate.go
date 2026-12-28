@@ -11,10 +11,14 @@ import (
 
 const (
 	TrialsSchema = "kuku.next.trials.v1"
-
+	// A fully failing disjoint split tree already costs 4*n-2 samples.
+	// At five items this exceeds the default 16, even without overlap.
+	// Choose by input size so changing a budget never rewrites the plan.
 	splitLimit = 4
 )
 
+// Observations are consumed in request order. A result is a report from
+// an external trial in a disposable copy, never a check or landing receipt.
 type TrialLog struct {
 	Schema  string        `json:"schema"`
 	Results []TrialResult `json:"results"`
@@ -40,6 +44,9 @@ type Finding struct {
 	Members []string `json:"members"`
 }
 
+// IsolationReport describes observed outcome patterns. The log carries no
+// failure signature, so ANY_FAIL counts every reported FAIL and a common
+// cause remains unverified. Only OBSERVED_PATTERNS publishes findings.
 type IsolationReport struct {
 	Window              *QueueWindow `json:"window,omitempty"`
 	RootTreeBinding     string       `json:"root_tree_binding"`
@@ -75,6 +82,9 @@ func DecodeTrials(raw []byte) (TrialLog, error) {
 	return log, nil
 }
 
+// Isolate deterministically replays a bounded transcript. It never starts a
+// job, creates a room or infers success from an omitted result. The caller
+// receives at most one next trial and must apply the remaining time budget.
 func Isolate(s Snapshot, log TrialLog, maxTrials int, budgetMS int64) (IsolationReport, error) {
 	if err := s.Validate(); err != nil {
 		return IsolationReport{}, err
@@ -137,6 +147,9 @@ func Isolate(s Snapshot, log TrialLog, maxTrials int, budgetMS int64) (Isolation
 	return p.report, nil
 }
 
+// A split can pass on one branch even though a strict subset failed on
+// another. That is not a contradictory observation of the same members,
+// but the larger group cannot claim that its tested subsets all passed.
 func (p *trialPlanner) publish() {
 	for _, f := range p.pending {
 		if p.failedSubset(f.Members) {
@@ -210,7 +223,8 @@ func (p *trialPlanner) request(ids []string, parent, purpose string) (Trial, boo
 	}
 	p.seen[v.Evidence] = true
 	q.Result = &v
-
+	// Only the original single train has a known composition tree. A new
+	// subset of a larger queue can have a different tree from any one item.
 	var inconsistent string
 	if n == 0 && len(p.s.Items) == 1 && v.Tree != p.s.Items[0].Tree {
 		inconsistent = "COMPOSITION_CHANGED"
@@ -249,6 +263,8 @@ func (p *trialPlanner) request(ids []string, parent, purpose string) (Trial, boo
 	return q, false
 }
 
+// A valid trial preserves the original order and all direct and transitive
+// prerequisites. Shared prerequisites may occur in both halves.
 func (p *trialPlanner) closure(ids []string) []string {
 	keep := map[string]bool{}
 	for _, id := range ids {
@@ -274,6 +290,10 @@ func (p *trialPlanner) closure(ids []string) []string {
 	return ordered
 }
 
+// The first half is already closed because the queue is topological. When
+// closing the second half restores the entire group and the first half passed,
+// move the cut right until two proper closed sets cover the group. At most
+// two more trials are needed here, regardless of the number of candidate cuts.
 func (p *trialPlanner) remainingSubsets(ids []string, firstPassed bool) [][]string {
 	mid := len(ids) / 2
 	for cut := mid; cut < len(ids); cut++ {
@@ -296,6 +316,17 @@ func (p *trialPlanner) remainingSubsets(ids []string, firstPassed bool) [][]stri
 	return nil
 }
 
+// narrowPrefix brackets one observed failing transition. Every prefix is
+// closed because snapshotOrder was checked. Zero is a sentinel, never a
+// synthetic PASS. An observed PASS raises low; a repeated FAIL lowers high.
+// This preserves an actual failing endpoint even for nonmonotone outcomes.
+// We make no inference about the intervals discarded on either side.
+//
+// For at most 64 items the bracket contracts in at most six probes. With
+// the initial repeat and at most one repeat per probe, that's 14 trials.
+// A nonsingleton final high requires at least one PASS, saving one repeat.
+// Its remaining closure probes therefore still fit the default 16 trials.
+// A lower user cap or the time budget can always stop the search earlier.
 func (p *trialPlanner) narrowPrefix(high Trial) {
 	if _, ok := p.request(high.Members, high.ID, "REPEAT"); !ok {
 		return

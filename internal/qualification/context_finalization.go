@@ -16,6 +16,8 @@ import (
 	"unicode/utf8"
 )
 
+// The nine records are immutable bounded bytes. They are not executable
+// authority: host observation and native live-root checks are also required.
 type SupervisorTranscriptRecord struct {
 	SHA256 string `json:"sha256"`
 	Raw    []byte `json:"raw"`
@@ -179,6 +181,8 @@ type SupervisorCustodyCreation struct {
 	InitiallyEmpty bool                      `json:"initially_empty"`
 }
 
+// contextIntentProjection deliberately omits facts first observable after the
+// world mount is installed. It retains all other authorization facts.
 func contextIntentProjection(c SupervisorContext) (map[string]any, error) {
 	encoded, err := json.Marshal(c)
 	if err != nil {
@@ -412,6 +416,8 @@ func pythonCanonicalValue(v any) (string, error) {
 	}
 }
 
+// closedJSONShape rejects missing nested fields as well as unknown fields.
+// encoding/json alone would silently turn a missing numeric identity into zero.
 func closedJSONShape(value any, typ reflect.Type) bool {
 	if typ == reflect.TypeOf(json.RawMessage{}) {
 		return true
@@ -532,79 +538,215 @@ func pythonRecordDigest(v any) (string, error) {
 	return runnerDigest([]byte(value + "\n")), nil
 }
 
-func (c SupervisorCapability) validateContextTranscript() (*SupervisorContextFinalization, error) {
-	if !c.dynamic() || c.Context == nil || c.ContextTranscript == nil {
-		return nil, ErrTransport
+type decodedContextTranscript struct {
+	creation   SupervisorCustodyCreation
+	intent     SupervisorContextIntent
+	invocation supervisorInvocation
+	transfer   supervisorTransfer
+	gate       supervisorGateProof
+	ready      supervisorEntryReady
+	ack        supervisorAck
+	commit     supervisorCommit
+	final      SupervisorContextFinalization
+}
+
+func decodeContextTranscript(t *SupervisorContextTranscript) (*decodedContextTranscript, error) {
+	d := &decodedContextTranscript{}
+	leaves := []struct {
+		record SupervisorTranscriptRecord
+		target any
+	}{
+		{t.Creation, &d.creation},
+		{t.Intent, &d.intent},
+		{t.Invocation, &d.invocation},
+		{t.Transfer, &d.transfer},
+		{t.GateProof, &d.gate},
+		{t.EntryReady, &d.ready},
+		{t.Ack, &d.ack},
+		{t.Commit, &d.commit},
+		{t.Finalization, &d.final},
 	}
-	t := c.ContextTranscript
-	records := []SupervisorTranscriptRecord{t.Creation, t.Intent, t.Invocation, t.Transfer, t.GateProof, t.EntryReady, t.Ack, t.Commit, t.Finalization}
 	total := 0
-	for _, r := range records {
-		total += len(r.Raw)
+	for _, leaf := range leaves {
+		total += len(leaf.record.Raw)
 	}
 	if total > supervisorTranscriptTotalLimit {
 		return nil, ErrTransport
 	}
-	var creation SupervisorCustodyCreation
-	var intent SupervisorContextIntent
-	var invocation supervisorInvocation
-	var transfer supervisorTransfer
-	var gate supervisorGateProof
-	var ready supervisorEntryReady
-	var ack supervisorAck
-	var commit supervisorCommit
-	var final SupervisorContextFinalization
-	targets := []any{&creation, &intent, &invocation, &transfer, &gate, &ready, &ack, &commit, &final}
-	for n := range records {
-		if decodeTranscriptRecord(records[n], targets[n]) != nil {
+	for _, leaf := range leaves {
+		if decodeTranscriptRecord(leaf.record, leaf.target) != nil {
 			return nil, ErrTransport
 		}
 	}
-	if intent.validate(*c.Context, c.AuthorizationMode) != nil || intent.CustodyCreationSHA256 != t.Creation.SHA256 || final.CustodyCreationSHA256 != t.Creation.SHA256 || t.Invocation.SHA256 != c.PublicInvocationSHA256 || t.Transfer.SHA256 != c.PublicTransferSHA256 || t.Ack.SHA256 != c.PublicMountAckSHA256 || t.Commit.SHA256 != c.PublicCommitSHA256 || t.Finalization.SHA256 != c.ContextFinalizationSHA256 {
-		return nil, ErrTransport
-	}
+	return d, nil
+}
+
+func validateTranscriptCustody(creation SupervisorCustodyCreation, ctx *SupervisorContext) error {
 	p, child := creation.Parent, creation.Child
-	if creation.Schema != "bifrost.guard-fresh-custody-creation.v1" || creation.Authority || !creation.InitiallyEmpty || !nonzeroTransportSHA(creation.Nonce) || !transportPath(p.Path) || child.Path != filepath.Join(p.Path, "context-"+creation.Nonce) || p.Dev == 0 || p.Ino == 0 || p.MountID == 0 || p.Mode != 0700 || p.UID != c.Context.UID || p.GID != c.Context.GID || child.Dev != p.Dev || child.Ino == 0 || child.Ino == p.Ino || child.UID != p.UID || child.GID != p.GID || child.Mode != 0700 || child.MountID != p.MountID {
-		return nil, ErrTransport
+	if creation.Schema != "bifrost.guard-fresh-custody-creation.v1" || creation.Authority || !creation.InitiallyEmpty || !nonzeroTransportSHA(creation.Nonce) {
+		return ErrTransport
 	}
-	custodyDigest, e := HostCustodyDigest(TransportRoot{Path: child.Path, Device: child.Dev, Inode: child.Ino, UID: child.UID, GID: child.GID})
-	if e != nil || custodyDigest != c.Context.HostCustodySHA256 {
-		return nil, ErrTransport
+	if !transportPath(p.Path) || child.Path != filepath.Join(p.Path, "context-"+creation.Nonce) {
+		return ErrTransport
 	}
-	b := transfer.Binding
-	ctx := c.Context
-	if invocation.Schema != "bifrost.guard-public-invocation.v1" || invocation.Authority || invocation.IntentSHA256 != t.Intent.SHA256 || invocation.WorldSHA256 != ctx.WorldSHA256 || invocation.ProfileSHA256 != ctx.ExecutionProfileSHA256 || invocation.HostInventorySHA256 != ctx.HostInventorySHA256 || invocation.OuterInventorySHA256 != ctx.OuterInventorySHA256 || invocation.LogicalTarget != ctx.ReadbackRoot.Path ||
-		b.InvocationSHA256 != t.Invocation.SHA256 || b.IntentSHA256 != t.Intent.SHA256 || b.WorldSHA256 != invocation.WorldSHA256 || b.ProfileSHA256 != invocation.ProfileSHA256 || b.HostInventorySHA256 != invocation.HostInventorySHA256 || b.OuterInventorySHA256 != invocation.OuterInventorySHA256 || b.PublicIdentitySHA256 != invocation.PublicIdentitySHA256 || b.ListenerIdentitySHA256 != invocation.ListenerIdentitySHA256 || b.LogicalTarget != invocation.LogicalTarget ||
-		transfer.Schema != "bifrost.guard-public-directory-transfer.v1" || transfer.Kind != "QUALIFICATION_PUBLIC_DIRFD" || transfer.Sequence == 0 || !nonzeroTransportSHA(transfer.Nonce) || transfer.Nonce == creation.Nonce || !nonzeroTransportSHA(transfer.CoveredMountChainSHA256) {
-		return nil, ErrTransport
+	if p.Dev == 0 || p.Ino == 0 || p.MountID == 0 || p.Mode != 0700 || p.UID != ctx.UID || p.GID != ctx.GID {
+		return ErrTransport
 	}
-	identityHash, e := pythonRecordDigest(transfer.Identity)
-	if e != nil || identityHash != b.PublicIdentitySHA256 {
-		return nil, ErrTransport
+	if child.Dev != p.Dev || child.Ino == 0 || child.Ino == p.Ino || child.UID != p.UID || child.GID != p.GID || child.Mode != 0700 || child.MountID != p.MountID {
+		return ErrTransport
 	}
-	listenerHash, e := pythonRecordDigest(transfer.ListenerIdentity)
-	if e != nil || listenerHash != b.ListenerIdentitySHA256 {
-		return nil, ErrTransport
+	custodyDigest, err := HostCustodyDigest(TransportRoot{Path: child.Path, Device: child.Dev, Inode: child.Ino, UID: child.UID, GID: child.GID})
+	if err != nil || custodyDigest != ctx.HostCustodySHA256 {
+		return ErrTransport
 	}
-	a, z := transfer.Identity, transfer.SourceIdentity
-	source := intent.PublicSource
-	if a.Dev == 0 || a.Ino == 0 || a.MountID == 0 || z.MountID == 0 || a.Mode != 0700 || a.Dev != z.Dev || a.Ino != z.Ino || a.UID != z.UID || a.GID != z.GID || a.Mode != z.Mode || source.Device != z.Dev || source.Inode != z.Ino || source.UID != z.UID || source.GID != z.GID || transfer.ListenerIdentity.Dev != c.SocketDevice || transfer.ListenerIdentity.Ino != c.SocketInode || transfer.ListenerIdentity.Mode != 0600 || transfer.ListenerIdentity.UID != ctx.UID || transfer.ListenerIdentity.GID != ctx.GID {
-		return nil, ErrTransport
+	return nil
+}
+
+// A join compares a recorded digest to its source in this transcript.
+// Compute digests only after the preceding record checks have passed.
+type transcriptDigestJoin struct {
+	got, want string
+}
+
+func matchingTranscriptDigests(joins []transcriptDigestJoin) bool {
+	for _, join := range joins {
+		if join.got != join.want {
+			return false
+		}
 	}
-	challenge, peerProof := gate.ChallengeRequest, gate.PeerProof
-	if gate.Schema != "bifrost.guard-authenticated-entry-gate.v1" || gate.Authority || gate.Ancillary != "SCM_CREDENTIALS_ONLY" ||
-		gate.CreationSHA256 != t.Creation.SHA256 || gate.IntentSHA256 != t.Intent.SHA256 || gate.InvocationSHA256 != t.Invocation.SHA256 || gate.TransferSHA256 != t.Transfer.SHA256 || !nonzeroTransportSHA(gate.HandoffSHA256) ||
-		gate.ParentIdentity.Dev == 0 || gate.ParentIdentity.Ino == 0 || gate.ChildIdentity.Dev == 0 || gate.ChildIdentity.Ino == 0 || gate.ParentIdentity == gate.ChildIdentity ||
+	return true
+}
+
+func (c SupervisorCapability) validateTranscriptTransfer(d *decodedContextTranscript) error {
+	t, ctx := c.ContextTranscript, c.Context
+	invocation, transfer, b := d.invocation, d.transfer, d.transfer.Binding
+	if invocation.Schema != "bifrost.guard-public-invocation.v1" || invocation.Authority {
+		return ErrTransport
+	}
+	if !matchingTranscriptDigests([]transcriptDigestJoin{
+		{invocation.IntentSHA256, t.Intent.SHA256},
+		{invocation.WorldSHA256, ctx.WorldSHA256},
+		{invocation.ProfileSHA256, ctx.ExecutionProfileSHA256},
+		{invocation.HostInventorySHA256, ctx.HostInventorySHA256},
+		{invocation.OuterInventorySHA256, ctx.OuterInventorySHA256},
+	}) {
+		return ErrTransport
+	}
+	if invocation.LogicalTarget != ctx.ReadbackRoot.Path {
+		return ErrTransport
+	}
+	if !matchingTranscriptDigests([]transcriptDigestJoin{
+		{b.InvocationSHA256, t.Invocation.SHA256},
+		{b.IntentSHA256, t.Intent.SHA256},
+		{b.WorldSHA256, invocation.WorldSHA256},
+		{b.ProfileSHA256, invocation.ProfileSHA256},
+		{b.HostInventorySHA256, invocation.HostInventorySHA256},
+		{b.OuterInventorySHA256, invocation.OuterInventorySHA256},
+		{b.PublicIdentitySHA256, invocation.PublicIdentitySHA256},
+		{b.ListenerIdentitySHA256, invocation.ListenerIdentitySHA256},
+	}) {
+		return ErrTransport
+	}
+	if b.LogicalTarget != invocation.LogicalTarget {
+		return ErrTransport
+	}
+	if transfer.Schema != "bifrost.guard-public-directory-transfer.v1" || transfer.Kind != "QUALIFICATION_PUBLIC_DIRFD" ||
+		transfer.Sequence == 0 || !nonzeroTransportSHA(transfer.Nonce) || transfer.Nonce == d.creation.Nonce ||
+		!nonzeroTransportSHA(transfer.CoveredMountChainSHA256) {
+		return ErrTransport
+	}
+	return c.validateTranscriptIdentities(d)
+}
+
+func (c SupervisorCapability) validateTranscriptIdentities(d *decodedContextTranscript) error {
+	transfer, b, ctx := d.transfer, d.transfer.Binding, c.Context
+	identityHash, err := pythonRecordDigest(transfer.Identity)
+	if err != nil || identityHash != b.PublicIdentitySHA256 {
+		return ErrTransport
+	}
+	listenerHash, err := pythonRecordDigest(transfer.ListenerIdentity)
+	if err != nil || listenerHash != b.ListenerIdentitySHA256 {
+		return ErrTransport
+	}
+	a, z, source := transfer.Identity, transfer.SourceIdentity, d.intent.PublicSource
+	if a.Dev == 0 || a.Ino == 0 || a.MountID == 0 || z.MountID == 0 || a.Mode != 0700 ||
+		a.Dev != z.Dev || a.Ino != z.Ino || a.UID != z.UID || a.GID != z.GID || a.Mode != z.Mode ||
+		source.Device != z.Dev || source.Inode != z.Ino || source.UID != z.UID || source.GID != z.GID {
+		return ErrTransport
+	}
+	if transfer.ListenerIdentity.Dev != c.SocketDevice || transfer.ListenerIdentity.Ino != c.SocketInode ||
+		transfer.ListenerIdentity.Mode != 0600 || transfer.ListenerIdentity.UID != ctx.UID || transfer.ListenerIdentity.GID != ctx.GID {
+		return ErrTransport
+	}
+	return nil
+}
+
+func validateTranscriptGate(d *decodedContextTranscript, t *SupervisorContextTranscript, ctx *SupervisorContext) error {
+	gate := d.gate
+	if gate.Schema != "bifrost.guard-authenticated-entry-gate.v1" || gate.Authority || gate.Ancillary != "SCM_CREDENTIALS_ONLY" {
+		return ErrTransport
+	}
+	if !matchingTranscriptDigests([]transcriptDigestJoin{
+		{gate.CreationSHA256, t.Creation.SHA256},
+		{gate.IntentSHA256, t.Intent.SHA256},
+		{gate.InvocationSHA256, t.Invocation.SHA256},
+		{gate.TransferSHA256, t.Transfer.SHA256},
+	}) {
+		return ErrTransport
+	}
+	if !nonzeroTransportSHA(gate.HandoffSHA256) {
+		return ErrTransport
+	}
+	if gate.ParentIdentity.Dev == 0 || gate.ParentIdentity.Ino == 0 || gate.ChildIdentity.Dev == 0 || gate.ChildIdentity.Ino == 0 ||
+		gate.ParentIdentity == gate.ChildIdentity ||
 		gate.ParentIdentity.Mode&syscall.S_IFMT != syscall.S_IFSOCK || gate.ChildIdentity.Mode&syscall.S_IFMT != syscall.S_IFSOCK ||
-		gate.ParentIdentity.UID != ctx.UID || gate.ParentIdentity.GID != ctx.GID || gate.ChildIdentity.UID != ctx.UID || gate.ChildIdentity.GID != ctx.GID ||
-		gate.WorldGate.PID <= 0 || gate.WorldGate.StartTicks == 0 || gate.WorldGate.CgroupSHA256 != ctx.WorldCgroupSHA256 || gate.Credentials != (supervisorGateCredentials{PID: gate.WorldGate.PID, UID: ctx.UID, GID: ctx.GID}) ||
-		gate.ScopePhase.Phase == "" || gate.ScopePhase.ScopeIdentity[0] == 0 || gate.ScopePhase.ScopeIdentity[1] == 0 || !nonzeroTransportSHA(gate.ScopePhase.MembersSHA256) || len(gate.ScopePhase.Members) == 0 || len(gate.ScopePhase.Members) > 8192 ||
-		challenge.Schema != "bifrost.guard-entry-gate-challenge.v1" || challenge.Kind != "ENTRY_GATE_CHALLENGE" || challenge.Sequence != transfer.Sequence || !nonzeroTransportSHA(challenge.Nonce) || !nonzeroTransportSHA(challenge.Challenge) ||
-		challenge.Nonce == transfer.Nonce || challenge.Nonce == creation.Nonce || challenge.Challenge == challenge.Nonce || challenge.Challenge == transfer.Nonce || challenge.Challenge == creation.Nonce ||
-		challenge.CreationSHA256 != t.Creation.SHA256 || challenge.IntentSHA256 != t.Intent.SHA256 || challenge.InvocationSHA256 != t.Invocation.SHA256 || challenge.TransferSHA256 != t.Transfer.SHA256 ||
-		peerProof.Schema != "bifrost.guard-entry-gate-proof.v1" || peerProof.Kind != "ENTRY_GATE_PROOF" || peerProof.Sequence != challenge.Sequence || peerProof.Nonce != challenge.Nonce || peerProof.Challenge != challenge.Challenge ||
-		peerProof.CreationSHA256 != challenge.CreationSHA256 || peerProof.IntentSHA256 != challenge.IntentSHA256 || peerProof.InvocationSHA256 != challenge.InvocationSHA256 || peerProof.TransferSHA256 != challenge.TransferSHA256 || peerProof.PID != gate.WorldGate.PID || peerProof.StartTicks != gate.WorldGate.StartTicks {
-		return nil, ErrTransport
+		gate.ParentIdentity.UID != ctx.UID || gate.ParentIdentity.GID != ctx.GID ||
+		gate.ChildIdentity.UID != ctx.UID || gate.ChildIdentity.GID != ctx.GID {
+		return ErrTransport
+	}
+	if gate.WorldGate.PID <= 0 || gate.WorldGate.StartTicks == 0 || gate.WorldGate.CgroupSHA256 != ctx.WorldCgroupSHA256 ||
+		gate.Credentials != (supervisorGateCredentials{PID: gate.WorldGate.PID, UID: ctx.UID, GID: ctx.GID}) ||
+		gate.ScopePhase.Phase == "" || gate.ScopePhase.ScopeIdentity[0] == 0 || gate.ScopePhase.ScopeIdentity[1] == 0 ||
+		!nonzeroTransportSHA(gate.ScopePhase.MembersSHA256) || len(gate.ScopePhase.Members) == 0 || len(gate.ScopePhase.Members) > 8192 {
+		return ErrTransport
+	}
+	if err := validateTranscriptChallenge(d, t); err != nil {
+		return err
+	}
+	return validateTranscriptGateScope(&d.gate)
+}
+
+func validateTranscriptChallenge(d *decodedContextTranscript, t *SupervisorContextTranscript) error {
+	gate := d.gate
+	challenge, peerProof := gate.ChallengeRequest, gate.PeerProof
+	if challenge.Schema != "bifrost.guard-entry-gate-challenge.v1" || challenge.Kind != "ENTRY_GATE_CHALLENGE" ||
+		challenge.Sequence != d.transfer.Sequence || !nonzeroTransportSHA(challenge.Nonce) || !nonzeroTransportSHA(challenge.Challenge) ||
+		challenge.Nonce == d.transfer.Nonce || challenge.Nonce == d.creation.Nonce ||
+		challenge.Challenge == challenge.Nonce || challenge.Challenge == d.transfer.Nonce || challenge.Challenge == d.creation.Nonce {
+		return ErrTransport
+	}
+	if !matchingTranscriptDigests([]transcriptDigestJoin{
+		{challenge.CreationSHA256, t.Creation.SHA256},
+		{challenge.IntentSHA256, t.Intent.SHA256},
+		{challenge.InvocationSHA256, t.Invocation.SHA256},
+		{challenge.TransferSHA256, t.Transfer.SHA256},
+	}) {
+		return ErrTransport
+	}
+	if peerProof.Schema != "bifrost.guard-entry-gate-proof.v1" || peerProof.Kind != "ENTRY_GATE_PROOF" ||
+		peerProof.Sequence != challenge.Sequence || peerProof.Nonce != challenge.Nonce || peerProof.Challenge != challenge.Challenge {
+		return ErrTransport
+	}
+	if !matchingTranscriptDigests([]transcriptDigestJoin{
+		{peerProof.CreationSHA256, challenge.CreationSHA256},
+		{peerProof.IntentSHA256, challenge.IntentSHA256},
+		{peerProof.InvocationSHA256, challenge.InvocationSHA256},
+		{peerProof.TransferSHA256, challenge.TransferSHA256},
+	}) {
+		return ErrTransport
+	}
+	if peerProof.PID != gate.WorldGate.PID || peerProof.StartTicks != gate.WorldGate.StartTicks {
+		return ErrTransport
 	}
 	handoffDigest, err := pythonRecordDigest(map[string]any{
 		"schema": "bifrost.guard-entry-gate-parent-fd.v1", "kind": "ENTRY_GATE_PARENT_FD",
@@ -613,15 +755,19 @@ func (c SupervisorCapability) validateContextTranscript() (*SupervisorContextFin
 		"transfer_sha256": gate.TransferSHA256, "parent_identity": gate.ParentIdentity, "child_identity": gate.ChildIdentity,
 	})
 	if err != nil || handoffDigest != gate.HandoffSHA256 {
-		return nil, ErrTransport
+		return ErrTransport
 	}
+	return nil
+}
+
+func validateTranscriptGateScope(gate *supervisorGateProof) error {
 	gateRole, gateMember := 0, 0
 	roleSeen := map[string]bool{}
 	memberSeen := map[int]bool{}
 	previousPID := 0
 	for _, role := range gate.ScopePhase.Roles {
 		if role == "" || roleSeen[role] {
-			return nil, ErrTransport
+			return ErrTransport
 		}
 		roleSeen[role] = true
 		if role == "public-entry-gate" {
@@ -630,7 +776,7 @@ func (c SupervisorCapability) validateContextTranscript() (*SupervisorContextFin
 	}
 	for _, member := range gate.ScopePhase.Members {
 		if member.PID <= previousPID || member.StartTicks == 0 || memberSeen[member.PID] {
-			return nil, ErrTransport
+			return ErrTransport
 		}
 		memberSeen[member.PID] = true
 		previousPID = member.PID
@@ -639,61 +785,203 @@ func (c SupervisorCapability) validateContextTranscript() (*SupervisorContextFin
 		}
 	}
 	if gateRole != 1 || gateMember != 1 {
-		return nil, ErrTransport
+		return ErrTransport
 	}
-	if ready.Schema != "bifrost.guard-public-entry-ready.v1" || ready.GateProofSHA256 != t.GateProof.SHA256 || ready.Nonce != challenge.Nonce || ready.PID != gate.WorldGate.PID || ready.StartTicks != gate.WorldGate.StartTicks || ready.UserNamespace != gate.WorldGate.UserNamespace || ready.MountNamespace != gate.WorldGate.MountNamespace || ready.CgroupSHA256 != gate.WorldGate.CgroupSHA256 ||
-		ready.Binding.InvocationSHA256 != t.Invocation.SHA256 || ready.Binding.TransferSHA256 != t.Transfer.SHA256 || ready.Binding.WorldSHA256 != ctx.WorldSHA256 || ready.Binding.ProfileSHA256 != ctx.ExecutionProfileSHA256 || ready.Binding.OuterInventorySHA256 != ctx.OuterInventorySHA256 ||
-		ready.Public.Path != ctx.ReadbackRoot.Path || !ready.Public.ReadOnly || ready.Public.MountID == 0 || ready.Public.Identity.Dev != a.Dev || ready.Public.Identity.Ino != a.Ino || ready.Public.Identity.UID != a.UID || ready.Public.Identity.GID != a.GID || ready.Public.Identity.Mode&syscall.S_IFMT != syscall.S_IFDIR || ready.Public.Identity.Mode&0777 != a.Mode ||
-		ready.Temporary.Path != ctx.TemporaryRoot.Path || ready.Temporary.MountID == 0 || ready.Temporary.Identity.Dev == 0 || ready.Temporary.Identity.Ino == 0 || (ready.Temporary.Identity.Dev == ctx.TemporaryRoot.Device && ready.Temporary.Identity.Ino == ctx.TemporaryRoot.Inode) || ready.Temporary.Identity.UID != ctx.UID || ready.Temporary.Identity.GID != ctx.GID || ready.Temporary.Identity.Mode&syscall.S_IFMT != syscall.S_IFDIR || ready.Temporary.Identity.Mode&0777 != 0700 ||
-		!ready.DescriptorClosure.NamespaceDescriptorsClosed || !ready.DescriptorClosure.SourceDescriptorAbsent || !ready.DescriptorClosure.OnlyInterpreterAndGateRemain {
-		return nil, ErrTransport
+	return nil
+}
+
+func validateTranscriptReady(d *decodedContextTranscript, t *SupervisorContextTranscript, ctx *SupervisorContext) error {
+	ready, gate := d.ready, d.gate
+	if ready.Schema != "bifrost.guard-public-entry-ready.v1" || ready.GateProofSHA256 != t.GateProof.SHA256 ||
+		ready.Nonce != gate.ChallengeRequest.Nonce || ready.PID != gate.WorldGate.PID || ready.StartTicks != gate.WorldGate.StartTicks ||
+		ready.UserNamespace != gate.WorldGate.UserNamespace || ready.MountNamespace != gate.WorldGate.MountNamespace {
+		return ErrTransport
 	}
-	if ack.Schema != "bifrost.guard-public-directory-ack.v1" || ack.Kind != "PUBLIC_DIRFD_CLOSED" || !ack.DescriptorClosed || ack.Sequence != transfer.Sequence || ack.Nonce != transfer.Nonce || ack.InvocationSHA256 != t.Invocation.SHA256 || ack.TransferSHA256 != t.Transfer.SHA256 || ack.WorldPID <= 0 || ack.WorldStartTicks == 0 || ack.ObservedMountID == 0 ||
-		ack.GateProofSHA256 != t.GateProof.SHA256 || ack.EntryReadySHA256 != t.EntryReady.SHA256 || ack.WorldPID != ready.PID || ack.WorldStartTicks != ready.StartTicks || ack.ObservedMountID != ready.Public.MountID ||
-		commit.Schema != "bifrost.guard-public-directory-commit.v1" || commit.Kind != "PUBLIC_DIRFD_COMMITTED" || commit.Sequence != transfer.Sequence || commit.InvocationSHA256 != t.Invocation.SHA256 || commit.TransferSHA256 != t.Transfer.SHA256 || commit.AckSHA256 != t.Ack.SHA256 || commit.GateProofSHA256 != t.GateProof.SHA256 || commit.EntryReadySHA256 != t.EntryReady.SHA256 {
-		return nil, ErrTransport
+	if !matchingTranscriptDigests([]transcriptDigestJoin{
+		{ready.CgroupSHA256, gate.WorldGate.CgroupSHA256},
+		{ready.Binding.InvocationSHA256, t.Invocation.SHA256},
+		{ready.Binding.TransferSHA256, t.Transfer.SHA256},
+		{ready.Binding.WorldSHA256, ctx.WorldSHA256},
+		{ready.Binding.ProfileSHA256, ctx.ExecutionProfileSHA256},
+		{ready.Binding.OuterInventorySHA256, ctx.OuterInventorySHA256},
+	}) {
+		return ErrTransport
 	}
-	raw, e := runnerCanonical(ctx)
-	if e != nil {
-		return nil, ErrTransport
+	if !validTranscriptPublicMount(ready.Public, d.transfer.Identity, ctx.ReadbackRoot.Path) {
+		return ErrTransport
 	}
-	if final.Schema != "bifrost.guard-context-finalization.v1" || final.Authority || final.IntentSHA256 != t.Intent.SHA256 || final.InvocationSHA256 != t.Invocation.SHA256 || final.TransferSHA256 != t.Transfer.SHA256 || final.GateProofSHA256 != t.GateProof.SHA256 || final.EntryReadySHA256 != t.EntryReady.SHA256 || final.AckSHA256 != t.Ack.SHA256 || final.CommitSHA256 != t.Commit.SHA256 || final.ContextSHA256 != runnerDigest(raw) || !nonzeroTransportSHA(final.MountinfoSHA256) || final.WorldGate != gate.WorldGate || final.WorldGate.PID != ack.WorldPID || final.WorldGate.StartTicks != ack.WorldStartTicks || final.WorldGate.CgroupSHA256 != ctx.WorldCgroupSHA256 || final.WorldGate.UserNamespace[0] == 0 || final.WorldGate.UserNamespace[1] == 0 || final.WorldGate.MountNamespace[0] == 0 || final.WorldGate.MountNamespace[1] == 0 {
-		return nil, ErrTransport
+	if !validTranscriptTemporaryMount(ready.Temporary, ctx) {
+		return ErrTransport
 	}
+	if !ready.DescriptorClosure.NamespaceDescriptorsClosed || !ready.DescriptorClosure.SourceDescriptorAbsent ||
+		!ready.DescriptorClosure.OnlyInterpreterAndGateRemain {
+		return ErrTransport
+	}
+	return nil
+}
+
+func validTranscriptPublicMount(public supervisorReadyMount, source supervisorFDIdentity, path string) bool {
+	return public.Path == path && public.ReadOnly && public.MountID != 0 &&
+		public.Identity.Dev == source.Dev && public.Identity.Ino == source.Ino && public.Identity.UID == source.UID && public.Identity.GID == source.GID &&
+		public.Identity.Mode&syscall.S_IFMT == syscall.S_IFDIR && public.Identity.Mode&0777 == source.Mode
+}
+
+func validTranscriptTemporaryMount(temporary supervisorReadyMount, ctx *SupervisorContext) bool {
+	return temporary.Path == ctx.TemporaryRoot.Path && temporary.MountID != 0 &&
+		temporary.Identity.Dev != 0 && temporary.Identity.Ino != 0 &&
+		(temporary.Identity.Dev != ctx.TemporaryRoot.Device || temporary.Identity.Ino != ctx.TemporaryRoot.Inode) &&
+		temporary.Identity.UID == ctx.UID && temporary.Identity.GID == ctx.GID &&
+		temporary.Identity.Mode&syscall.S_IFMT == syscall.S_IFDIR && temporary.Identity.Mode&0777 == 0700
+}
+
+func validateTranscriptCommit(d *decodedContextTranscript, t *SupervisorContextTranscript) error {
+	ready, ack, commit, transfer := d.ready, d.ack, d.commit, d.transfer
+	if ack.Schema != "bifrost.guard-public-directory-ack.v1" || ack.Kind != "PUBLIC_DIRFD_CLOSED" || !ack.DescriptorClosed ||
+		ack.Sequence != transfer.Sequence || ack.Nonce != transfer.Nonce ||
+		ack.WorldPID <= 0 || ack.WorldStartTicks == 0 || ack.ObservedMountID == 0 ||
+		ack.WorldPID != ready.PID || ack.WorldStartTicks != ready.StartTicks || ack.ObservedMountID != ready.Public.MountID {
+		return ErrTransport
+	}
+	if commit.Schema != "bifrost.guard-public-directory-commit.v1" || commit.Kind != "PUBLIC_DIRFD_COMMITTED" ||
+		commit.Sequence != transfer.Sequence {
+		return ErrTransport
+	}
+	if !matchingTranscriptDigests([]transcriptDigestJoin{
+		{ack.InvocationSHA256, t.Invocation.SHA256},
+		{ack.TransferSHA256, t.Transfer.SHA256},
+		{ack.GateProofSHA256, t.GateProof.SHA256},
+		{ack.EntryReadySHA256, t.EntryReady.SHA256},
+		{commit.InvocationSHA256, t.Invocation.SHA256},
+		{commit.TransferSHA256, t.Transfer.SHA256},
+		{commit.AckSHA256, t.Ack.SHA256},
+		{commit.GateProofSHA256, t.GateProof.SHA256},
+		{commit.EntryReadySHA256, t.EntryReady.SHA256},
+	}) {
+		return ErrTransport
+	}
+	return nil
+}
+
+func validateTranscriptFinalization(d *decodedContextTranscript, t *SupervisorContextTranscript, ctx *SupervisorContext) error {
+	final, gate, ack := d.final, d.gate, d.ack
+	raw, err := runnerCanonical(ctx)
+	if err != nil {
+		return ErrTransport
+	}
+	if final.Schema != "bifrost.guard-context-finalization.v1" || final.Authority {
+		return ErrTransport
+	}
+	if !matchingTranscriptDigests([]transcriptDigestJoin{
+		{final.IntentSHA256, t.Intent.SHA256},
+		{final.InvocationSHA256, t.Invocation.SHA256},
+		{final.TransferSHA256, t.Transfer.SHA256},
+		{final.GateProofSHA256, t.GateProof.SHA256},
+		{final.EntryReadySHA256, t.EntryReady.SHA256},
+		{final.AckSHA256, t.Ack.SHA256},
+		{final.CommitSHA256, t.Commit.SHA256},
+	}) {
+		return ErrTransport
+	}
+	if final.ContextSHA256 != runnerDigest(raw) ||
+		!nonzeroTransportSHA(final.MountinfoSHA256) || final.WorldGate != gate.WorldGate ||
+		final.WorldGate.PID != ack.WorldPID || final.WorldGate.StartTicks != ack.WorldStartTicks ||
+		final.WorldGate.CgroupSHA256 != ctx.WorldCgroupSHA256 ||
+		final.WorldGate.UserNamespace[0] == 0 || final.WorldGate.UserNamespace[1] == 0 ||
+		final.WorldGate.MountNamespace[0] == 0 || final.WorldGate.MountNamespace[1] == 0 {
+		return ErrTransport
+	}
+	return validateTranscriptRoots(d, ctx)
+}
+
+func validateTranscriptRoots(d *decodedContextTranscript, ctx *SupervisorContext) error {
+	ready, ack, final, transfer := d.ready, d.ack, d.final, d.transfer
 	peers := map[string]SupervisorRootBinding{}
 	for _, binding := range ctx.RootBindings {
 		if binding.Stage == "PEER_PRESENT" {
 			peers[binding.Role] = binding
 		}
 	}
-	if peers["readback"].SourceMountID != transfer.SourceIdentity.MountID {
-		return nil, ErrTransport
-	}
-	if len(peers) != len(final.Roots) {
-		return nil, ErrTransport
+	if peers["readback"].SourceMountID != transfer.SourceIdentity.MountID || len(peers) != len(final.Roots) {
+		return ErrTransport
 	}
 	previous := ""
 	for _, row := range final.Roots {
 		binding, ok := peers[row.Role]
-		if !ok || row.Role <= previous || row.Root != binding.Logical || row.Type != binding.Type || row.Mode != binding.Mode || binding.PeerReadOnly == nil || row.ReadOnly != *binding.PeerReadOnly || binding.PeerMountID == nil || row.MountID != *binding.PeerMountID {
-			return nil, ErrTransport
+		if !ok || row.Role <= previous || row.Root != binding.Logical || row.Type != binding.Type || row.Mode != binding.Mode ||
+			binding.PeerReadOnly == nil || row.ReadOnly != *binding.PeerReadOnly || binding.PeerMountID == nil || row.MountID != *binding.PeerMountID {
+			return ErrTransport
 		}
 		if row.Role == "readback" && (row.MountID != ack.ObservedMountID || row.MountID != ready.Public.MountID ||
 			row.Root.Path != ready.Public.Path || row.Root.Device != ready.Public.Identity.Dev || row.Root.Inode != ready.Public.Identity.Ino ||
 			row.Root.UID != ready.Public.Identity.UID || row.Root.GID != ready.Public.Identity.GID ||
 			row.Mode != ready.Public.Identity.Mode&0777 || row.ReadOnly != ready.Public.ReadOnly) {
-			return nil, ErrTransport
+			return ErrTransport
 		}
 		previous = row.Role
 	}
-	return &final, nil
+	return nil
 }
 
+// validateContextTranscript is purely the immutable transcript and semantic
+// join. It does not authenticate any process or authorize launch.
+func (c SupervisorCapability) validateContextTranscript() (*SupervisorContextFinalization, error) {
+	if !c.dynamic() || c.Context == nil || c.ContextTranscript == nil {
+		return nil, ErrTransport
+	}
+	t := c.ContextTranscript
+	d, err := decodeContextTranscript(t)
+	if err != nil {
+		return nil, ErrTransport
+	}
+	if !c.matchingTranscriptBindings(d) {
+		return nil, ErrTransport
+	}
+	if err := validateTranscriptCustody(d.creation, c.Context); err != nil {
+		return nil, err
+	}
+	if err := c.validateTranscriptTransfer(d); err != nil {
+		return nil, err
+	}
+	if err := validateTranscriptGate(d, t, c.Context); err != nil {
+		return nil, err
+	}
+	if err := validateTranscriptReady(d, t, c.Context); err != nil {
+		return nil, err
+	}
+	if err := validateTranscriptCommit(d, t); err != nil {
+		return nil, err
+	}
+	if err := validateTranscriptFinalization(d, t, c.Context); err != nil {
+		return nil, err
+	}
+	return &d.final, nil
+}
+
+func (c SupervisorCapability) matchingTranscriptBindings(d *decodedContextTranscript) bool {
+	if d.intent.validate(*c.Context, c.AuthorizationMode) != nil {
+		return false
+	}
+	t := c.ContextTranscript
+	return matchingTranscriptDigests([]transcriptDigestJoin{
+		{d.intent.CustodyCreationSHA256, t.Creation.SHA256},
+		{d.final.CustodyCreationSHA256, t.Creation.SHA256},
+		{t.Invocation.SHA256, c.PublicInvocationSHA256},
+		{t.Transfer.SHA256, c.PublicTransferSHA256},
+		{t.Ack.SHA256, c.PublicMountAckSHA256},
+		{t.Commit.SHA256, c.PublicCommitSHA256},
+		{t.Finalization.SHA256, c.ContextFinalizationSHA256},
+	})
+}
+
+// ValidateContextTranscript verifies immutable records and joins only. It is
+// not a substitute for host process observation or native live-root checks.
 func (c SupervisorCapability) ValidateContextTranscript() error {
 	_, err := c.validateContextTranscript()
 	return err
 }
 
+// VerifyLiveContext must run in the final native runner, before request bytes
+// are sent. It independently reopens each peer role in its own namespaces.
 func (c SupervisorCapability) VerifyLiveContext(peer TransportPeer) error {
 	final, err := c.validateContextTranscript()
 	if err != nil || !validTransportPeer(peer) || peer.PID != os.Getpid() || peer.UID != os.Geteuid() || peer.GID != os.Getegid() || peer.CgroupSHA256 != final.WorldGate.CgroupSHA256 {

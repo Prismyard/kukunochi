@@ -1,21 +1,26 @@
+// Package kukulocal runs portable, profile-bound local protected-line commands.
 package kukulocal
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"github.com/prismyard/kukunochi/internal/boughpublic"
 	"github.com/prismyard/kukunochi/internal/bundle"
+	"github.com/prismyard/kukunochi/internal/checkuser"
 	"github.com/prismyard/kukunochi/internal/jj"
 	"github.com/prismyard/kukunochi/internal/kukucheck"
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
@@ -52,14 +57,19 @@ func (e storageHint) Unwrap() error { return e.error }
 type comparisonKey struct{}
 type reviewApprovalKey struct{}
 
+// WithCheckComparison carries a display-only input to the local result.
+// The transaction, admission and green-reuse keys never depend on it.
 func WithCheckComparison(ctx context.Context, identity string) context.Context {
 	return context.WithValue(ctx, comparisonKey{}, identity)
 }
 
+// WithReviewApproval carries an explicit human-review approval reference
+// supplied by the caller for review.required_for policy enforcement.
 func WithReviewApproval(ctx context.Context, approval string) context.Context {
 	return context.WithValue(ctx, reviewApprovalKey{}, approval)
 }
 
+// ReviewApprovalFrom returns the caller-supplied review approval reference, if any.
 func ReviewApprovalFrom(ctx context.Context) string {
 	if ctx == nil {
 		return ""
@@ -68,10 +78,13 @@ func ReviewApprovalFrom(ctx context.Context) string {
 	return v
 }
 
+// ValidReviewApproval reports whether approval is a bounded printable token.
 func ValidReviewApproval(approval string) bool {
 	return strings.TrimSpace(approval) != "" && len(approval) <= 256 && utf8.ValidString(approval) && !strings.ContainsAny(approval, "\x00\r\n\t")
 }
 
+// CheckCommittedReview enforces any review.required_for rule present in the
+// base commit or candidate tree's committed .kuku/policy.json.
 func CheckCommittedReview(ctx context.Context, gitDir, baseCommit string, candidate *bundle.PortableTree, actor string, classes []string, approval string) error {
 	var baseTree *bundle.PortableTree
 	if gitDir != "" && state.Hex(baseCommit, 40) {
@@ -125,6 +138,8 @@ func localReviewClasses(d settings.DTO, paths []string) []string {
 	return classes
 }
 
+// ToolRemedy also applies during symbolic revision resolution, which admits
+// the tools before the command can know the exact candidate.
 func ToolRemedy(err error) string {
 	var tool untrustedToolError
 	if !errors.As(err, &tool) {
@@ -137,6 +152,8 @@ func ToolRemedy(err error) string {
 	return "restore the intended concrete tool and interpreter bytes on this machine. For an intentional upgrade run kuku init again and use the new profile reference"
 }
 
+// LegacyPrimary observes setup custody for main-line commands. It grants no
+// authority to create a store. Other entries in a legacy Bough pool are allowed.
 func LegacyPrimary(cfg settings.Configuration) (legacy bool, err error) {
 	d := cfg.View()
 	const journal = "public-bough-setup-attempt.v1.json"
@@ -266,6 +283,9 @@ func (s *publicPrimaryScopeState) check(ctx context.Context, cfg settings.Config
 	}
 }
 
+// CheckPrimaryScope verifies primary-line Bough scope admission under an
+// already-held generation lease before a caller records durable promotion
+// intent.
 func CheckPrimaryScope(ctx context.Context, cfg settings.Configuration, ref state.Reference, held *receipt.GenerationLease, expected, candidate string) error {
 	if held == nil {
 		return receipt.ErrLockMissing
@@ -318,6 +338,8 @@ type legacyRootOrderFailure interface {
 	LegacyRootTransactions() []string
 }
 
+// LegacyRootRecoveryRemedy keeps command and diagnostic advice tied to the
+// proof failure, without proposing an ordering that the evidence cannot show.
 func LegacyRootRecoveryRemedy(err error) string {
 	var legacy legacyRootOrderFailure
 	if !errors.As(err, &legacy) {
@@ -358,10 +380,14 @@ func localRecoveryError(d settings.DTO, reference string, err error) error {
 
 var buildLocalPortable = bundle.BuildPortable
 
+// Land advances only the configured protected line. Neither
+// the invoking workspace nor the default projection is snapshotted or moved.
 func Land(ctx context.Context, reference, candidate, expected, actor string, extras []string, asJSON bool, streams guardruntime.Streams) int {
 	return configuredLocal(ctx, reference, candidate, expected, "", actor, extras, asJSON, streams, openConfiguration, false)
 }
 
+// Rollback restores an ancestor's complete tree as a new child
+// of the expected tip, then checks and lands that forward revision normally.
 func Rollback(ctx context.Context, reference, expected, good, actor string, extras []string, asJSON bool, streams guardruntime.Streams) int {
 	return configuredLocal(ctx, reference, "", expected, good, actor, extras, asJSON, streams, openConfiguration, false)
 }
@@ -374,11 +400,27 @@ func RollbackWithAdmission(ctx context.Context, reference, expected, good, actor
 	return configuredLocal(ctx, reference, "", expected, good, actor, extras, asJSON, streams, admit, false)
 }
 
+// Qualify checks the already moved protected tip without moving any reference.
 func Qualify(ctx context.Context, reference, expected, actor string, extras []string, asJSON bool, streams guardruntime.Streams) int {
 	return configuredLocal(ctx, reference, expected, expected, "", actor, extras, asJSON, streams, openConfiguration, true)
 }
 
+// LandTrainStep uses the ordinary local transaction. Capture its result
+// directly, including a lost reply after the move. No text is evidence.
+func LandTrainStep(ctx context.Context, reference, candidate, expected, actor, planSHA string, fence land.TrainFence, streams guardruntime.Streams) (land.LocalResult, int) {
+	if fence == nil {
+		return land.LocalResult{}, 1
+	}
+	var result land.LocalResult
+	rc := configuredStep(ctx, reference, candidate, expected, "", actor, nil, false, streams, openConfiguration, false, fence, planSHA, &result)
+	return result, rc
+}
+
 func configuredLocal(ctx context.Context, reference, candidate, expected, good, actor string, extras []string, asJSON bool, streams guardruntime.Streams, admit AdmissionFactory, qualify bool) int {
+	return configuredStep(ctx, reference, candidate, expected, good, actor, extras, asJSON, streams, admit, qualify, nil, "", nil)
+}
+
+func configuredStep(ctx context.Context, reference, candidate, expected, good, actor string, extras []string, asJSON bool, streams guardruntime.Streams, admit AdmissionFactory, qualify bool, train land.TrainFence, planSHA string, capture *land.LocalResult) int {
 	ref, err := state.ParseReference(reference)
 	if err != nil {
 		return WriteResult(land.LocalResult{}, errors.Join(ErrProfile, err), asJSON, streams)
@@ -395,11 +437,9 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 		return WriteResult(land.LocalResult{}, errors.New("local landing requires a wild profile with landing_mode=local"), asJSON, streams)
 	}
 	if d.Qualification.Qualification != nil && d.Qualification.Qualification.CheckUser != nil {
-		return WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate}, &kukupolicy.Error{
-			Code:    "CHECK_USER_UNAVAILABLE",
-			Message: "check_user is not available in this release",
-			Fix:     "remove check_user from the selected profile (or remove [check_user] from kuku.toml and re-run kuku init); dedicated check-user execution is not available in this release",
-		}, asJSON, streams)
+		if _, cuErr := checkuser.ReconcileCheckUser(nil, d.Qualification.Qualification.CheckUser); cuErr != nil {
+			return WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate}, cuErr, asJSON, streams)
+		}
 	}
 	if d.RepositoryIdentity == nil {
 		return WriteResult(land.LocalResult{}, errors.New("REPOSITORY_IDENTITY_REQUIRED: freeze a local profile bound to this repository"), asJSON, streams)
@@ -565,7 +605,7 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 				omittedChecks = append(omittedChecks, land.LocalCheckOmitted{ID: id, Reason: "not selected"})
 			}
 		}
-	} else if err := kukucheck.RefuseCommittedCheckUser(baseTree, checkTree); err != nil {
+	} else if _, err := kukucheck.ReconcileCommittedCheckUser(d.Qualification.Qualification.CheckUser, baseTree, checkTree); err != nil {
 		return WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate, Before: tip}, err, asJSON, streams)
 	}
 	if !qualify {
@@ -682,7 +722,7 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 		originChecked = true
 		return observed, nil
 	}
-	transaction := land.LocalTransaction{Repository: d.Roots.Repository, ReceiptRoot: d.Roots.Receipts, PrimaryReference: d.Lines().Primary, SettingsSHA256: configuration.Digest(), HistoricalMain: d.HistoricalMain,
+	transaction := land.LocalTransaction{Train: train, TrainPlan: planSHA, Repository: d.Roots.Repository, ReceiptRoot: d.Roots.Receipts, PrimaryReference: d.Lines().Primary, SettingsSHA256: configuration.Digest(), HistoricalMain: d.HistoricalMain,
 		Observe: observe, Recheck: recheck, VerifyHistory: observer.VerifyHistory,
 		Predecessor: func(ctx context.Context, request land.LocalRequest, observed land.LocalObservation, snapshot receipt.RootSnapshot) (string, error) {
 			if err := checkScopes(ctx); err != nil {
@@ -714,8 +754,11 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 			return previous, nil
 		},
 		Check: func(ctx context.Context, request land.LocalRequest, observed land.LocalObservation) ([]land.LocalCheckResult, error) {
-			if err := checkScopes(ctx); err != nil {
-				return nil, err
+
+			if train == nil {
+				if err := checkScopes(ctx); err != nil {
+					return nil, err
+				}
 			}
 			portable := checkTree
 			var err error
@@ -798,6 +841,9 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 		}
 	}
 	result, err := transaction.Run(ctx, request)
+	if capture != nil {
+		*capture = result
+	}
 	err = errors.Join(err, foldProof.close(), admitted.Close())
 	if err != nil && good != "" && state.Hex(result.Candidate, 40) && result.State == "REFUSED_BEFORE_MUTATION" {
 		note := "the restoring commit " + result.Candidate + " prepared for this attempt was never landed and remains as an extra head; remove it with: jj abandon " + result.Candidate
@@ -815,6 +861,11 @@ func configuredLocal(ctx context.Context, reference, candidate, expected, good, 
 	return rc
 }
 
+// externalTipCheckUserAdvisory returns a non-blocking stderr advisory when a
+// published LANDED external rollback replaces an unaccepted moved tip whose
+// exact, bounded, regular committed .kuku/policy.json strictly decodes with a
+// non-null check_user setting. Missing, unreadable, malformed, or null
+// check_user inputs never trigger an advisory and never become a gate.
 func externalTipCheckUserAdvisory(ctx context.Context, gitDir, movedTip, policyBase, goodCommit string, restoredTree *bundle.PortableTree, restoringCommit string, tipTree *bundle.PortableTree, checks []land.LocalCheckResult) string {
 	if !state.Hex(movedTip, 40) || !state.Hex(policyBase, 40) || !state.Hex(goodCommit, 40) || !state.Hex(restoringCommit, 40) || restoredTree == nil {
 		return ""
@@ -880,7 +931,11 @@ func requireLocalChecks(d settings.DTO, base, candidate *bundle.PortableTree, ch
 		}
 		configured = append(configured, kukucheck.Command{Argv: argv, Env: env, Isolation: d.Qualification.Qualification.Isolation.Effective()})
 	}
-	return kukucheck.ResolveCommittedList(base, candidate, d.Lines().Primary, path, defaults, configured)
+	var localCU *kukupolicy.CheckUserPolicy
+	if d.Qualification.Qualification != nil {
+		localCU = d.Qualification.Qualification.CheckUser
+	}
+	return kukucheck.ResolveCommittedListWithCheckUser(base, candidate, d.Lines().Primary, path, defaults, configured, localCU)
 }
 
 func concreteCheck(argv []string) error {
@@ -936,6 +991,10 @@ func CallerDirectory(cwd, repository string) (string, string, error) {
 	}
 }
 
+// PortableTree already rejects empty tracked directories, gitlinks and
+// unsupported modes. Its leaves therefore determine every directory present.
+// Include directory creation/removal and directory-to-leaf replacements even
+// when the reserved descendant does not exist in either tree.
 func primaryStructuralDelta(base, candidate *bundle.PortableTree) ([]boughpublic.Change, error) {
 	type node struct{ kind, digest string }
 	nodes := func(t *bundle.PortableTree) (map[string]node, error) {
@@ -1055,7 +1114,8 @@ func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams g
 				code, fix = "LOCAL_CALLER_PROJECT_REFUSED", "invoke from a workspace registered in the selected profile's repository, or from outside any project"
 			}
 		}
-
+		// A guard diagnostic can precede a failed read in the same chain. Show
+		// the child's own words as well instead of the fixed read sentence alone.
 		var query *jj.QueryFailure
 		if errors.As(err, &query) && !jjAuthored(admission) {
 			message += ": " + string(query.Diagnostic())
@@ -1179,6 +1239,9 @@ func writeLocalResult(result land.LocalResult, err error, asJSON bool, streams g
 	return 0
 }
 
+// displayReceiptRef prints FILE@SHA256 unquoted when every byte is an ordinary
+// shell-safe path character, and falls back to zshcompat.PasteWord otherwise so
+// paths containing spaces or metacharacters remain safely pasteable.
 func displayReceiptRef(ref string) string {
 	if ref == "" {
 		return ""
@@ -1194,6 +1257,9 @@ func displayReceiptRef(ref string) string {
 	return ref
 }
 
+// Human wording is separate from the stable machine report. A Failure already
+// contains its diagnostic refusal and remedy; repeating that diagnostic in the
+// surrounding refusal would print the same message and fix twice.
 func humanLocalRefusal(result land.LocalResult, err error, message, fix string) (string, string) {
 	var refusal *land.Failure
 	if errors.As(err, &refusal) {
@@ -1206,7 +1272,6 @@ func humanLocalRefusal(result land.LocalResult, err error, message, fix string) 
 			message = message[:at]
 		}
 		message = strings.TrimPrefix(message, "TRUNK_GATE_REFUSED: ")
-		message = strings.ReplaceAll(message, "BIFROST_", "")
 		var query *jj.QueryFailure
 		if errors.As(err, &query) {
 			message += ": " + string(query.Diagnostic())
@@ -1219,12 +1284,13 @@ func humanLocalRefusal(result land.LocalResult, err error, message, fix string) 
 	if strings.Contains(fix, "CHECK lines above") {
 		fix += "; after fixing and editing the commit, its commit ID changes: land the new one, shown by jj log --no-graph -r @- -T commit_id"
 	}
-	message = strings.ReplaceAll(message, "BIFROST_", "")
 	message = strings.ReplaceAll(message, "House policy", "project policy")
 	fix = strings.ReplaceAll(fix, "House policy", "project policy")
 	return message, fix
 }
 
+// jjAuthored reports whether a diagnostic carrier holds text a jj child wrote
+// rather than a guard-authored refusal line.
 func jjAuthored(carrier interface{ Diagnostic() []byte }) bool {
 	switch carrier.(type) {
 	case *jj.QueryFailure, *jj.ReadDiagnostics:
@@ -1233,6 +1299,8 @@ func jjAuthored(carrier interface{ Diagnostic() []byte }) bool {
 	return false
 }
 
+// fixNote adds one sentence to the remedy of the refusal it wraps without
+// changing that refusal's text, class or code.
 type fixNote struct {
 	error
 	note string
@@ -1245,30 +1313,230 @@ func runLocalCommittedChecks(ctx context.Context, d settings.DTO, candidate *bun
 	if err != nil {
 		return nil, err
 	}
-	runCtx := ctx
-	if d.Qualification.Qualification != nil && d.Qualification.Qualification.Isolation != nil {
-		runCtx = qualification.WithCheckIsolation(ctx, *d.Qualification.Qualification.Isolation)
+	if len(specs) == 0 {
+		return []land.LocalCheckResult{}, nil
 	}
+	policy := d.Qualification.Qualification
+	if policy == nil || policy.CheckConcurrency < 0 || policy.CheckConcurrency > 4 {
+		return nil, ErrProfile
+	}
+	runCtx := ctx
+	if policy.Isolation != nil {
+		runCtx = qualification.WithCheckIsolation(ctx, *policy.Isolation)
+	}
+	run := func(spec land.LocalCheckSpec, out guardruntime.Streams) (land.LocalCheckResult, error) {
+		if policy.CheckUser != nil {
+			return runCommittedCheckViaCheckUser(runCtx, d, policy.CheckUser, candidate, spec, executionPath, int64(policy.OutputCapBytes), out)
+		}
+		return RunCommittedCheck(runCtx, candidate, spec, executionPath, int64(policy.OutputCapBytes), out)
+	}
+	return scheduleCommittedChecks(ctx, d, specs, streams, run)
+}
+
+// Only the bound profile can admit overlap. Selection and receipt specs
+// carry no such permission. An exclusive selected alias of the same
+// invocation also fences the marked alias, as on the qualification runner.
+func committedParallelChecks(profile plan.Profile, specs []land.LocalCheckSpec) []bool {
+	safe := make([]bool, len(specs))
+	if !profile.Qualification.Local || profile.Qualification.CheckConcurrency <= 1 {
+		return safe
+	}
+	for i, spec := range specs {
+		if strings.HasPrefix(spec.ID, "kuku-extra-") {
+			continue
+		}
+		for _, set := range profile.CheckSets {
+			for _, check := range set.Checks {
+
+				if check.ID == spec.ID && check.ParallelSafe && check.SHA256 == spec.SHA256 && slices.Equal(check.Argv, spec.Argv) {
+					safe[i] = true
+				}
+			}
+		}
+	}
+	for i, spec := range specs {
+		for j, other := range specs {
+			if !safe[j] && other.SHA256 == spec.SHA256 && slices.Equal(other.Argv, spec.Argv) {
+				safe[i] = false
+				break
+			}
+		}
+	}
+	return safe
+}
+
+// Keep wave boundaries deterministic. Each check still gets its own tree
+// and execution context. Only the coordinator writes caller diagnostics.
+func scheduleCommittedChecks(ctx context.Context, d settings.DTO, specs []land.LocalCheckSpec, streams guardruntime.Streams, run func(land.LocalCheckSpec, guardruntime.Streams) (land.LocalCheckResult, error)) ([]land.LocalCheckResult, error) {
+	type outcome struct {
+		result      land.LocalCheckResult
+		err         error
+		diagnostics bytes.Buffer
+		panicValue  any
+	}
+	safe := committedParallelChecks(d.Qualification, specs)
+	width := d.Qualification.Qualification.CheckConcurrency
 	results := make([]land.LocalCheckResult, 0, len(specs))
 	var problem error
-	for _, spec := range specs {
-		if err := verifyCheckInterpreters(ctx, d, []land.LocalCheckSpec{spec}, nil); err != nil {
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	for first := 0; first < len(specs); {
+		end := first + 1
+		for safe[first] && end < len(specs) && end-first < width && safe[end] {
+			end++
+		}
+		batch := make([]outcome, end-first)
+		for i, spec := range specs[first:end] {
+			slot := &batch[i]
+			slot.err = ctx.Err()
+			if slot.err == nil {
+				slot.err = verifyCheckInterpreters(ctx, d, []land.LocalCheckSpec{spec}, nil)
+			}
+			if slot.err != nil {
+				batch = batch[:i+1]
+				break
+			}
+			if len(batch) == 1 {
+				slot.result, slot.err = run(spec, streams)
+				continue
+			}
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				defer func() { slot.panicValue = recover() }()
+				var out guardruntime.Streams
+				if streams.Stderr != nil {
+					out.Stderr = &slot.diagnostics
+				}
+				slot.result, slot.err = run(spec, out)
+			}()
+		}
+		workers.Wait()
+		// Keep diagnostics (including cleanup warnings) from every started
+		// check, even when only a prefix can enter the result.
+		var failure error
+		for i := range batch {
+			slot := &batch[i]
+			if slot.panicValue != nil {
+				panic(slot.panicValue)
+			}
+			if slot.diagnostics.Len() > 0 {
+				if _, err := slot.diagnostics.WriteTo(streams.Stderr); err != nil {
+					return results, errors.Join(failure, err)
+				}
+			}
+			if failure != nil {
+				continue
+			}
+			var hint storageHint
+			if errors.As(slot.err, &hint) {
+				problem = hint
+			} else if slot.err != nil {
+				failure = slot.err
+				continue
+			}
+			failure = verifyCheckInterpreters(ctx, d, []land.LocalCheckSpec{specs[first+i]}, []land.LocalCheckResult{slot.result})
+			if failure == nil {
+				results = append(results, slot.result)
+			}
+		}
+		if failure != nil {
+			return results, failure
+		}
+		if err := ctx.Err(); err != nil {
 			return results, err
 		}
-		result, err := RunCommittedCheck(runCtx, candidate, spec, executionPath, int64(d.Qualification.Qualification.OutputCapBytes), streams)
-		var hint storageHint
-		if errors.As(err, &hint) {
-			problem, err = hint, nil
-		}
-		if err != nil {
-			return results, err
-		}
-		if err := verifyCheckInterpreters(ctx, d, []land.LocalCheckSpec{spec}, []land.LocalCheckResult{result}); err != nil {
-			return results, err
-		}
-		results = append(results, result)
+		first = end
 	}
 	return results, problem
+}
+
+func runCommittedCheckViaCheckUser(ctx context.Context, d settings.DTO, checkUser *kukupolicy.CheckUserPolicy, candidate *bundle.PortableTree, spec land.LocalCheckSpec, executionPath string, outputCap int64, streams guardruntime.Streams) (result land.LocalCheckResult, err error) {
+	argv, _, err := CheckCommand(spec.Argv, localCheckEnvironment(executionPath, reuseHome, reuseTmp))
+	if err != nil {
+		return result, err
+	}
+	if err = concreteCheck(argv); err != nil {
+		return result, untrustedToolError{err}
+	}
+	var archiveBuf bytes.Buffer
+	if err := candidate.WriteArchive(ctx, &archiveBuf); err != nil {
+		return result, err
+	}
+	manifest := candidate.CanonicalManifest()
+	var isoCopy *kukupolicy.CheckIsolationPolicy
+	if d.Qualification.Qualification != nil && d.Qualification.Qualification.Isolation != nil && d.Qualification.Qualification.Isolation.Mode != "" && d.Qualification.Qualification.Isolation.Mode != kukupolicy.IsolationOff {
+		isoCopy = d.Qualification.Qualification.Isolation.Clone()
+	}
+	expectedProfile := checkuser.PinnedCheckProfile{
+		ID:             spec.ID,
+		Mode:           "local",
+		Argv:           append([]string(nil), spec.Argv...),
+		PathValue:      executionPath,
+		Dir:            ".",
+		ToolSHA256:     spec.SHA256,
+		OutputBytes:    outputCap,
+		TimeoutSeconds: kukupolicy.LocalLandTimeoutSeconds,
+		Isolation:      isoCopy,
+		Setuid:         checkUser.AllowsSetuidCheck(spec.ID),
+	}
+	expectedProfileSHA, err := expectedProfile.BindingDigest()
+	if err != nil {
+		return result, err
+	}
+	pubReq := checkuser.PublicCheckRequest{
+		Schema:                checkuser.PublicRequestSchema,
+		Mode:                  "local",
+		CheckID:               spec.ID,
+		ManifestSHA256:        state.Digest(manifest),
+		ExpectedProfileSHA256: expectedProfileSHA,
+	}
+	check, err := checkuser.RunPublicCheck(ctx, checkUser, pubReq, manifest, archiveBuf.Bytes())
+	if err != nil {
+		return result, err
+	}
+	if check.ExecutedProfileSHA256 != expectedProfileSHA {
+		return result, fmt.Errorf("CHECK_USER_PROFILE_MISMATCH: worker executed profile %s != expected %s", check.ExecutedProfileSHA256, expectedProfileSHA)
+	}
+	if check.SHA256 != spec.SHA256 {
+		return result, fmt.Errorf("TOOL_PIN_MISMATCH: worker executed tool digest %s != pinned %s", check.SHA256, spec.SHA256)
+	}
+	result = land.LocalCheckResult{
+		LocalCheckSpec:    spec,
+		ExecutedArgv:      check.ExecutedArgv,
+		Env:               check.Env,
+		Dir:               check.Dir,
+		InterpreterPath:   check.InterpreterPath,
+		InterpreterSHA256: check.InterpreterSHA256,
+		OutputSHA256:      check.OutputSHA256,
+		Code:              check.Code,
+		RC:                check.RC,
+	}
+	if check.Code == "GREEN" && check.TreeChanged {
+		result.Code = "TREE_CHANGED_DURING_CHECK"
+	}
+	resource := result.Code == "CHECK_FAILED" && kukucheck.StorageHint(result.RC, string(check.Output))
+	if result.Code != "GREEN" && streams.Stderr != nil {
+		_, _ = fmt.Fprintf(streams.Stderr, "CHECK[%s] %s rc=%d (dedicated check_user %s)\n", spec.ID, result.Code, result.RC, checkUser.User)
+		if len(check.Output) > 0 {
+			_, _ = streams.Stderr.Write(check.Output)
+			if check.Output[len(check.Output)-1] != '\n' {
+				_, _ = streams.Stderr.Write([]byte("\n"))
+			}
+		}
+		if check.Truncated {
+			_, _ = fmt.Fprintf(streams.Stderr, "CHECK[%s] output truncated at %d bytes\n", spec.ID, outputCap)
+		}
+		if !resource {
+			if remedy := checkRemedy(result.Code, outputCap); remedy != "" {
+				_, _ = fmt.Fprintf(streams.Stderr, "fix: %s\n", remedy)
+			}
+		}
+	}
+	if resource {
+		return result, storageHint{fmt.Errorf("check %s failed (%s; possible machine storage failure)", spec.ID, result.Code)}
+	}
+	return result, nil
 }
 
 func RunCommittedCheck(ctx context.Context, candidate *bundle.PortableTree, spec land.LocalCheckSpec, executionPath string, outputCap int64, streams guardruntime.Streams) (result land.LocalCheckResult, err error) {
@@ -1360,8 +1628,13 @@ func RunCommittedCheck(ctx context.Context, candidate *bundle.PortableTree, spec
 	return result, nil
 }
 
+// Narrow filesystem failure seam; production always removes through
+// qualification.RemoveScratch.
 var removeScratch = qualification.RemoveScratch
 
+// checkRemedy names the next step for one landing check code. Landing checks
+// come from the frozen profile, so the remedies name the profile and the
+// committed tree, never an advisory policy field.
 func checkRemedy(code string, outputCap int64) string {
 	switch code {
 	case "CHECK_FAILED":
@@ -1392,6 +1665,8 @@ func localCheckEnvironment(executionPath, home, tmp string) []string {
 	return kukupolicy.ExecutionEnvironment(kukupolicy.LocalLandEnvDefaults(), executionPath, home, tmp)
 }
 
+// Profile argv may use the existing closed env-assignment prefix. Execute the
+// absolute pinned tool directly, without PATH lookup or an unpinned env helper.
 func CheckCommand(input, environment []string) ([]string, []string, error) {
 	return kukupolicy.CheckCommand(input, environment)
 }

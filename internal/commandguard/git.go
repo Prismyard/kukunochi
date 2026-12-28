@@ -10,6 +10,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/linepolicy"
 )
 
+// Git discovery uses the same globals and environment as the forwarded command.
+// It never fetches, imports refs or changes the index.
 func CheckGit(ctx context.Context, q Request, executable string) (Result, error) {
 	g := q.Settings.JJGuards
 	result := status(g)
@@ -295,6 +297,8 @@ func gitRefCommand(cmd string) bool {
 	return contains(strings.Fields("status log show diff diff-files diff-index diff-tree grep ls-files ls-tree ls-remote cat-file rev-list rev-parse for-each-ref show-ref help version describe merge-base name-rev check-ref-format check-attr check-ignore count-objects verify-commit verify-tag verify-pack branch checkout switch push commit reset add rm mv restore apply read-tree update-index blame shortlog show-branch remote stash config reflog worktree"), cmd)
 }
 
+// These variants read state; mutating siblings and unknown options do not gain
+// the exemption merely because their command name is familiar.
 func gitReadOnly(cmd string, args []string) bool {
 	flags, values := "", ""
 	switch cmd {

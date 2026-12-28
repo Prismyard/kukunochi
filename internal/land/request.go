@@ -1,3 +1,5 @@
+// Package land separates read-only qualification from the explicit native
+// transaction boundary. Observer itself never locks, publishes, or mutates.
 package land
 
 import (
@@ -31,6 +33,7 @@ type Request struct {
 	Preflight       bool
 }
 
+// GuidanceReason identifies a refusal site without interpreting rendered prose.
 type GuidanceReason string
 
 const (
@@ -44,6 +47,7 @@ const (
 	GuidanceCallerPosture           GuidanceReason = "caller-posture"
 )
 
+// Fix is structured refusal context, independent of terminal rendering.
 type Fix struct {
 	Kind       string
 	Reason     GuidanceReason `json:"-"`
@@ -56,6 +60,8 @@ type Fix struct {
 	Operation  string
 }
 
+// Failure keeps the oracle's first refusal line and the one lawful remedy.
+// Diagnostic is child stderr which legacy callers may expose before Stderr.
 type Failure struct {
 	Usage                 bool
 	Message               string
@@ -114,6 +120,8 @@ func refusedFix(message string, fix Fix) error {
 
 func Parse(args []string) (Request, error) { return ParseWithLength(args, nil) }
 
+// ParseWithLength preserves the zsh option grammar, including its empty-value
+// duplicate behavior. Admission-dependent exact commit checks happen in Observe.
 func ParseWithLength(args []string, length func(string) (int, error)) (Request, error) {
 	if len(args) == 0 {
 		return Request{}, &Failure{Usage: true}

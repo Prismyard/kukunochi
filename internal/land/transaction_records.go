@@ -161,6 +161,7 @@ func (x *transactionRun) prepareRecords() error {
 		return errors.New("completed candidate hash-vector binding is invalid")
 	}
 	stamp := x.t.Now().UTC()
+	x.recordTime = stamp
 	x.qualified = stamp.Format(time.RFC3339)
 	x.r.TransactionID = "trunk-generation-" + stamp.Format("20060102T150405.000000000Z") + "-" + r.Candidate
 	if x.nonProjecting() {
@@ -231,17 +232,33 @@ func (x *transactionRun) expectedRecord() generationExpected {
 	return generationExpected{PrimaryReference: primary, LocalTrunk: r.ExpectedTrunk, GitTrunk: r.ExpectedGit, TrunkAliasConfig: x.t.Policy.PrimaryAliasConfig, DefaultParent: r.ExpectedDefault, DefaultTarget: o.DefaultTarget, CallerTarget: o.CallerTarget}
 }
 
+// The receipt reader requires qualification <= intent <= terminal. Keep
+// the latest observed UTC time within this run, starting at qualification.
+// UTC strips the monotonic reading so a wall clock step remains observable.
+// A forward step takes effect immediately, without adding any correction.
+func (x *transactionRun) recordCreatedAt() string {
+	wall := x.t.Now().UTC()
+	if wall.Before(x.recordTime) {
+		x.r.MaxReceiptTimeAdjustment = max(x.r.MaxReceiptTimeAdjustment, x.recordTime.Sub(wall))
+	} else {
+		x.recordTime = wall
+	}
+	return x.recordTime.Format(time.RFC3339)
+}
+
 func (x *transactionRun) intent() ([]byte, error) {
 	r, o := x.p.Request, x.p.Observation
-	intentSchema, terminalSchema := "bifrost.trunk-generation-intent.v4", "bifrost.trunk-generation-receipt.v4"
+	intentSchema, terminalSchema, err := x.t.nonProjectingSchemas()
+	if err != nil {
+		return nil, err
+	}
 	mutation := []string{"conditional_local_trunk_move_from_expected_tip_to_candidate", "rebase_exact_empty_default_target_onto_candidate"}
 	if x.nonProjecting() {
-		intentSchema, terminalSchema = receipt.NonProjectingIntentSchema, receipt.NonProjectingTerminalSchema
 		mutation = []string{"conditional_local_primary_move_preserve_all_workspaces"}
 	}
 	return generationJSON(generationIntent{
 		Schema: intentSchema, State: "QUALIFIED", TransactionID: x.r.TransactionID,
-		CreatedAt: x.t.Now().UTC().Format(time.RFC3339), QualifiedAt: x.qualified,
+		CreatedAt: x.recordCreatedAt(), QualifiedAt: x.qualified,
 		Actor: generationActor{Name: r.Actor, AttributionStatus: "self_declared"}, Node: x.t.Node,
 		Candidate: r.Candidate, CandidateParents: generationArray(o.CandidateParents), CandidateBookmarks: generationArray(x.bookmarks),
 		Merge: generationMergeArrays(x.merge), Expected: x.expectedRecord(), Before: generationBefore{Alias: x.r.Before.Alias, AliasConfig: x.r.Before.AliasConfig},
@@ -260,13 +277,10 @@ func (x *transactionRun) publishTerminalState(state, stage string) error {
 		return err
 	}
 	r, o, after := x.p.Request, x.p.Observation, x.r.After
-	schema := "bifrost.trunk-generation-receipt.v4"
-	if x.nonProjecting() {
-		schema = receipt.NonProjectingTerminalSchema
-	}
+	_, schema, _ := x.t.nonProjectingSchemas()
 	raw, err := generationJSON(generationTerminal{
 		Schema: schema, State: state, Stage: stage,
-		TransactionID: x.r.TransactionID, CreatedAt: x.t.Now().UTC().Format(time.RFC3339), QualifiedAt: x.qualified,
+		TransactionID: x.r.TransactionID, CreatedAt: x.recordCreatedAt(), QualifiedAt: x.qualified,
 		Actor: generationActor{Name: r.Actor, AttributionStatus: "self_declared"}, Node: x.t.Node,
 		Candidate: r.Candidate, CandidateParents: generationArray(o.CandidateParents), CandidateBookmarks: generationArray(x.bookmarks), Merge: generationMergeArrays(x.merge),
 		Expected: x.expectedRecord(),
@@ -288,12 +302,13 @@ func (x *transactionRun) publishTerminalState(state, stage string) error {
 			return err
 		}
 	}
+	terminalSHA256 := transactionHash(raw)
 	publishDone := timing.Start(x.ctx, "land.terminal_publish")
 	err = x.t.Store.Publish(filepath.Base(x.r.TerminalPath), raw)
 	publishDone()
 	var publication *receipt.PublicationError
 	if err == nil || errors.As(err, &publication) && publication.Published {
-		x.r.TerminalPublished = true
+		x.r.TerminalPublished, x.r.TerminalSHA256 = true, terminalSHA256
 		_ = reportTransactionProgress(x.ctx, x.t.Backend, "terminal", x.r.TransactionID)
 		if observer, ok := x.t.Backend.(transactionTerminalObserver); ok {
 			observed := x.r

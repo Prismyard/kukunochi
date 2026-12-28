@@ -33,6 +33,8 @@ func sameEntry(a, b os.FileInfo) bool {
 	return xok && yok && x.Uid == y.Uid && x.Gid == y.Gid && x.Nlink == y.Nlink && sysport.Ctim(x) == sysport.Ctim(y) && sysport.Mtim(x) == sysport.Mtim(y)
 }
 
+// A killed removal may leave any subset of the original tracked files. The
+// remaining set must still match those exact blobs; extras never join the plan.
 func remainingPayload(before observation) (files, directories []removalEntry, err error) {
 	root, info, err := state.OpenReadRoot(before.Root)
 	if err != nil {

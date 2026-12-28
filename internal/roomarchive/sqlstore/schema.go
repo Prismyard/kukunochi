@@ -1,3 +1,6 @@
+// Package sqlstore implements roomarchive.Store, roomarchive.EpochStore, and
+// backup/restore over plain database/sql using portable SQLite 3.x / libsql
+// DDL restricted strictly to INTEGER, TEXT, and BLOB column types.
 package sqlstore
 
 import (
@@ -11,6 +14,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Migration defines one immutable, versioned DDL step.
 type Migration struct {
 	Version     int64
 	Description string
@@ -126,6 +130,7 @@ var migrationV1Statements = []string{
 )`,
 }
 
+// SchemaMigrations returns the ordered list of compiled archive schema migrations.
 func SchemaMigrations() []Migration {
 	stmts := append([]string(nil), migrationV1Statements...)
 	return []Migration{
@@ -138,6 +143,9 @@ func SchemaMigrations() []Migration {
 	}
 }
 
+// Migrate idempotently applies all compiled schema migrations to db.
+// It fails closed if the database contains an unknown newer migration version
+// or if an applied migration's recorded ddl_sha256 differs from this binary's DDL.
 func Migrate(ctx context.Context, db *sql.DB, now func() time.Time) error {
 	if db == nil {
 		return errors.New("sqlstore: nil database handle")

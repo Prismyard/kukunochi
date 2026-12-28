@@ -20,6 +20,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/kukulocal"
 	"github.com/prismyard/kukunochi/internal/nativehelperport"
 	"github.com/prismyard/kukunochi/internal/qualification"
+	"github.com/prismyard/kukunochi/internal/receipt"
 	"github.com/prismyard/kukunochi/internal/settings"
 	"github.com/prismyard/kukunochi/internal/state"
 	"github.com/prismyard/kukunochi/internal/sysport"
@@ -169,35 +170,32 @@ func collectDiagnostics(ctx context.Context, command string, configuration setti
 	reader := jj.Reader{Executable: d.JJ.Binary, Env: environment, Dir: d.Roots.Repository}
 	observer := kukulocal.ReadOnlyObserver(configuration, reader)
 	tip, err := observer.ObserveTip(ctx)
+	primary := d.Lines().Primary
 	if err == nil && tip.Primary != tip.Git {
-		err = errors.New("main is at " + tip.Primary + " but main@git is at " + tip.Git)
+		err = errors.New(primary + " is at " + tip.Primary + " but " + primary + "@git is at " + tip.Git)
 	}
-	healthy := "main and main@git agree at " + tip.Primary
+	healthy := primary + " and " + primary + "@git agree at " + tip.Primary
 	if observer.PhysicalGit != nil {
-		healthy = "main, main@git and physical Git agree at " + tip.Primary
+		healthy = primary + ", " + primary + "@git and physical Git agree at " + tip.Primary
 	}
 	recoveryFix := diagnosticRecoveryFix(d.JJ.Provenance, reference)
-	if !add("main", err, healthy, "inspect jj -R "+shellWord(d.Roots.Repository)+" bookmark list main --all-remotes and the physical Git ref; reconcile the intended tip, then "+recoveryFix) {
+	if !add(primary, err, healthy, "inspect jj -R "+shellWord(d.Roots.Repository)+" bookmark list "+shellWord(primary)+" --all-remotes and the physical Git ref; reconcile the intended tip, then "+recoveryFix) {
 		return
 	}
 	report.Main = tip.Primary
+	originLabel := primary + " origin"
 	origin, originErr := kukulocal.DiagnosticTipOriginObserved(ctx, configuration, tip, reader)
 	originOK := originErr == nil && origin != kukulocal.TipExternal
 	if originErr != nil {
-		fix := "inspect the retained guard history; " + recoveryFix
-		var legacy interface{ LegacyRootTransactions() []string }
-		if errors.As(originErr, &legacy) {
-			fix = kukulocal.LegacyRootRecoveryRemedy(originErr)
-		}
-		add("main origin", originErr, "", fix)
+		add(originLabel, originErr, "", diagnosticOriginFix(originErr, d.Roots.Receipts, recoveryFix))
 	} else if origin == kukulocal.TipExternal {
-		report.Lines = append(report.Lines, diagnosticLine{"main origin", "NOTICE", kukulocal.ExternalTipNotice(d.Lines().Primary, tip.Primary), recoveryFix})
+		report.Lines = append(report.Lines, diagnosticLine{originLabel, "NOTICE", kukulocal.ExternalTipNotice(primary, tip.Primary), recoveryFix})
 	} else if origin == kukulocal.TipAtInit {
-		add("main origin", nil, "this tip was recorded at init", "")
+		add(originLabel, nil, "this tip was recorded at init", "")
 	} else if origin == kukulocal.TipLegacy {
-		report.Lines = append(report.Lines, diagnosticLine{"main origin", "NOTICE", "legacy profile: JJ reference agreement is available, but the complete physical Git and original-operation history proof is not established", init})
+		report.Lines = append(report.Lines, diagnosticLine{originLabel, "NOTICE", "legacy profile: JJ reference agreement is available, but the complete physical Git and original-operation history proof is not established", init})
 	} else {
-		add("main origin", nil, "a validated Kuku receipt and protected-line operation history name this tip", "")
+		add(originLabel, nil, "a validated Kuku receipt and protected-line operation history name this tip", "")
 	}
 	collectBoughDiagnostics(ctx, configuration, reference, report)
 	if command == "status" {
@@ -246,6 +244,8 @@ func collectDiagnostics(ctx context.Context, command string, configuration setti
 	add("trunk()", err, "your everyday jj sees trunk() = "+alias, "jj -R "+shellWord(d.Roots.Repository)+" config set --repo "+shellWord(`revset-aliases."trunk()"`)+" "+shellWord(alias))
 }
 
+// Doctor stays observational. An access check, a filesystem snapshot and
+// this process's inherited limit cannot prove that a future build will fit.
 func checkStorage(root string) diagnosticLine {
 	problem := func(err error) diagnosticLine {
 		return diagnosticLine{"temporary storage", "PROBLEM", "TMPDIR " + root + ": " + err.Error(), kukucheck.StorageFix}
@@ -452,6 +452,26 @@ func diagnosticRecoveryFix(provenance, reference string) string {
 	return "run kuku qualify --profile " + shellWord(reference) + " or " + rollback
 }
 
+func diagnosticOriginFix(originErr error, receiptsRoot, recoveryFix string) string {
+	var legacy interface{ LegacyRootTransactions() []string }
+	if errors.As(originErr, &legacy) {
+		return kukulocal.LegacyRootRecoveryRemedy(originErr)
+	}
+	if errors.Is(originErr, receipt.ErrReceiptValidation) ||
+		errors.Is(originErr, receipt.ErrReceiptRecordUnsafe) ||
+		errors.Is(originErr, receipt.ErrReceiptRootUnreadable) ||
+		errors.Is(originErr, receipt.ErrReceiptInventory) {
+		if strings.Contains(originErr.Error(), "unknown effects") {
+			return "the retained local receipt history is held after an uncertain mutation attempt in " + shellWord(receiptsRoot) + "; inspect and preserve the retained intent and terminal receipts (see kuku help receipt); kuku qualify and kuku rollback refuse held history, so do not replay, delete receipts, or force refs"
+		}
+		return "the retained local receipt history is held in " + shellWord(receiptsRoot) + "; inspect and preserve the retained intent and terminal receipts (see kuku help receipt); kuku qualify and kuku rollback refuse held history, so do not delete receipts or force refs"
+	}
+	if errors.Is(originErr, jj.ErrProtectedHistory) {
+		return "inspect the retained guard history; " + recoveryFix
+	}
+	return "inspect the retained guard history and reported origin error before retrying (see kuku help receipt)"
+}
+
 func diagnosticError(err error) string {
 	var diagnostic interface{ Diagnostic() []byte }
 	if errors.As(err, &diagnostic) {
@@ -462,7 +482,7 @@ func diagnosticError(err error) string {
 
 func writeDiagnosticText(out io.Writer, report diagnosticReport) error {
 	for _, line := range report.Lines {
-		message := strings.ReplaceAll(line.Message, "BIFROST_", "")
+		message := line.Message
 		if _, err := fmt.Fprintf(out, "%s %s: %s", line.Status, line.Name, strconv.QuoteToGraphic(message)); err != nil {
 			return err
 		}

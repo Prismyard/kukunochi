@@ -18,6 +18,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// QueueEntry is immutable source-dark scheduling evidence. Its qualification
+// is consumed only through RebindQueued, never as permission to mutate refs.
 type QueueEntry struct {
 	Schema              string   `json:"schema"`
 	Authority           bool     `json:"authority"`
@@ -34,6 +36,15 @@ type QueueEntry struct {
 	Reason              string   `json:"reason"`
 }
 
+// ComposeReservation records a speculative compose/prepare slot in the sibling
+// directory state/queue-compose/ ("compose-<id>-<rev>.json"), keeping
+// state/queue/ strictly v1-clean (only .queue.lock and train-* files) so v1
+// queue readers, ObserveBusy, ReadQueueHistory, bundleretention, and rollbacks
+// never see compose files. Note: plans carrying pending_predecessor are only
+// emitted when QualificationConcurrency > 1 and are rejected by older guards'
+// strict plan.Decode, so rolling back below this version after enabling
+// QualificationConcurrency > 1 requires draining all in-flight
+// QUALIFYING/QUALIFIED stacked trains to terminal states first.
 type ComposeReservation struct {
 	Schema             string   `json:"schema"`
 	ID                 string   `json:"id"`
@@ -78,6 +89,8 @@ func OpenQueue(root string, forbidden []string) (*Queue, error) {
 	return &Queue{store: store, forbidden: append([]string(nil), forbidden...), lock: lock, info: info}, nil
 }
 
+// OpenExistingQueue participates in a previously allocated queue. Unlike
+// OpenQueue it cannot create the queue directory or initialize its lock.
 func OpenExistingQueue(root string, forbidden []string) (*Queue, error) {
 	store, err := state.OpenExistingWriter(root, forbidden)
 	if err != nil {
@@ -98,6 +111,8 @@ func OpenExistingQueue(root string, forbidden []string) (*Queue, error) {
 	return q, nil
 }
 
+// openQueueFiles holds only an existing physical directory and read-only
+// lock descriptor. Only OpenExistingQueue adds a state writer.
 func openQueueFiles(root string) (*Queue, error) {
 	dir, rootInfo, err := state.OpenReadRoot(root)
 	if err != nil {
@@ -242,6 +257,13 @@ func (q *Queue) Entries() ([]QueueEntry, error) {
 	}, nil)
 }
 
+// Optional source-bound scheduling adapter. Without both hooks, suffix
+// decisions use only the original v1 states and every HOLD blocks.
+var (
+	queueSchedulingView func(*Queue) ([]QueueEntry, error)
+	immutableQueueRow   func(string, QueueEntry) bool
+)
+
 func reduceQueueEntries(names []string, read func(string) ([]byte, error), extra func(QueueEntry, []byte) error) ([]QueueEntry, error) {
 	latest := map[string]QueueEntry{}
 	for _, name := range names {
@@ -334,6 +356,8 @@ func validateComposeReservation(r ComposeReservation) error {
 	return nil
 }
 
+// AppendCompose publishes an immutable speculative compose reservation revision
+// into the sibling queue-compose/ store under the held queue lock.
 func (q *Queue) AppendCompose(r ComposeReservation) error {
 	if err := q.recheck(); err != nil {
 		return err
@@ -391,6 +415,10 @@ func reduceComposeReservations(names []string, read func(string) ([]byte, error)
 	return rows, nil
 }
 
+// ComposeReservations returns the latest validated revision for each compose-*
+// reservation ID from the sibling queue-compose/ store under the held queue lock.
+// If queue-compose/ has not been created yet, it returns (nil, nil) without
+// creating the directory.
 func (q *Queue) ComposeReservations() ([]ComposeReservation, error) {
 	if err := q.recheck(); err != nil {
 		return nil, err
@@ -418,6 +446,9 @@ func (q *Queue) ComposeReservations() ([]ComposeReservation, error) {
 	})
 }
 
+// History returns the exact retained bytes of every revision of one queue ID,
+// in revision order, after validating the complete queue under the held lock.
+// It repairs nothing and grants no transition; callers compare bytes.
 func (q *Queue) History(id string) ([][]byte, error) {
 	if !recordHex(id, 32) {
 		return nil, ErrRecord
@@ -446,6 +477,9 @@ func (q *Queue) Append(e QueueEntry) error {
 	if err := q.recheck(); err != nil {
 		return err
 	}
+	if immutableQueueRow != nil && immutableQueueRow(q.store.Path(), e) {
+		return errors.New("HOLD: retained train cannot receive further queue revisions")
+	}
 	e.Schema = "bifrost.guard-train-queue.v1"
 	raw, err := json.Marshal(e)
 	if err != nil {
@@ -454,13 +488,23 @@ func (q *Queue) Append(e QueueEntry) error {
 	return q.store.Publish(queueName(e), append(raw, '\n'))
 }
 
+// RequeueSuffix preserves every failed qualification and invalidates exactly
+// the refused train and its successors. Earlier trains and receipts are intact.
 func (q *Queue) RequeueSuffix(sequence int, reason string) error {
-	rows, err := q.Entries()
+	read := (*Queue).Entries
+	if queueSchedulingView != nil && immutableQueueRow != nil {
+		read = queueSchedulingView
+	}
+	rows, err := read(q)
 	if err != nil {
 		return err
 	}
+	return q.requeueSuffix(rows, sequence, reason)
+}
+
+func (q *Queue) requeueSuffix(rows []QueueEntry, sequence int, reason string) error {
 	for _, e := range rows {
-		if e.State == "HOLD" {
+		if e.State == "HOLD" || e.Sequence >= sequence && immutableQueueRow != nil && immutableQueueRow(q.store.Path(), e) {
 			return errors.New("HOLD: a train has uncertain landing effects; no suffix may be skipped or replayed")
 		}
 	}
@@ -481,6 +525,9 @@ func (q *Queue) RequeueSuffix(sequence int, reason string) error {
 	return nil
 }
 
+// ReadQueueHistory samples the direct immutable revisions without opening a
+// writer, creating a lock or settling a queue. It is for advisory reports only.
+// A generation/queue lease remains mandatory for every scheduling decision.
 func ReadQueueHistory(ctx context.Context, path string) (map[string][]QueueEntry, error) {
 	root, _, err := state.OpenReadRoot(path)
 	if err != nil {

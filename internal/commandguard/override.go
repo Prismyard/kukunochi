@@ -23,6 +23,8 @@ func optionalRefusal(rail, code, message, fix string) error {
 	return &railRefusal{rail, refusal(code, message, fix)}
 }
 
+// Target is an observation of the command's actual target, not an authority
+// claim. A Git worktree without this profile's JJ store has no JJ operation.
 type Target struct {
 	Repository         string `json:"repository"`
 	GitDirectory       string `json:"git_directory"`
@@ -37,6 +39,9 @@ type OverrideAssessment struct {
 	Target   Target
 }
 
+// CheckOverride first proves a closed command form and mandatory protected-line
+// safety independently of every optional setting. Only a single typed optional
+// refusal may then be waived. A second refusal is not hidden by the first one.
 func CheckOverride(ctx context.Context, q Request, kind, executable string) (OverrideAssessment, error) {
 	a := OverrideAssessment{Result: status(q.Settings.JJGuards), Bypassed: []string{}}
 	if kind != "jj" && kind != "git" {
@@ -283,6 +288,8 @@ func (q Request) classifyGitOverride(cmd string, args []string) error {
 	return nil
 }
 
+// Only parser-consumed option tokens establish facts, never message values or
+// operands after --. Callers still apply their command-specific closed grammar.
 func optionFlags(args []string, values string) map[string]bool {
 	facts := map[string]bool{}
 	for i := 0; i < len(args); i++ {
@@ -415,6 +422,9 @@ func gitOverrideEnvironmentSafe(env []string) error {
 	return nil
 }
 
+// Probe-only trace suppression prevents a configured trace sink from turning a
+// read into a write before it can be refused. Target/config inputs stay intact;
+// the forwarded child still receives its original, unmodified environment.
 func observationEnvironment(env []string) []string {
 	result := []string{}
 	for _, value := range env {
@@ -495,6 +505,8 @@ func gitOverrideExecutionSafe(ctx context.Context, q Request, executable string,
 	return nil
 }
 
+// DeclaredActor is attribution text only. No configuration or identity string
+// proves an authenticated being, permission or authorization to publish.
 func DeclaredActor(ctx context.Context, q Request, kind, executable string, target Target) (string, string) {
 	if kind == "git" {
 		globals, _, _, err := parseGitInvocation(q.Args)

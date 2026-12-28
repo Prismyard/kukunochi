@@ -7,6 +7,9 @@ import (
 	"strings"
 )
 
+// ClosedSchema is the deterministic structural half of a contract. Cross-file
+// digest joins and outcome invariants are enforced by the named typed readers,
+// not inferred by a UI or by timestamps. Schema artifacts are frozen in tests.
 func ClosedSchema(id string, value any) ([]byte, error) {
 	var shape func(reflect.Type) map[string]any
 	shape = func(t reflect.Type) map[string]any {

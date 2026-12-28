@@ -1,3 +1,10 @@
+// Package jqval models the jq value semantics used by the trunk guard.
+//
+// Values are immutable after construction. Objects deliberately retain the
+// position of a key's first occurrence and the value of its last occurrence,
+// which is jq's observable duplicate-key behaviour. Callers that require the
+// guard's Python duplicate-free precondition must enforce it while decoding;
+// the value model itself does not erase jq's more permissive input semantics.
 package jqval
 
 import (
@@ -6,6 +13,9 @@ import (
 	"unicode/utf8"
 )
 
+// Kind is jq's seven-way type partition plus Invalid for a missing/zero Go
+// value. Invalid is never a JSON value; it lets Field and Path keep missing
+// distinct from JSON null without inventing a sentinel object.
 type Kind uint8
 
 const (
@@ -24,6 +34,8 @@ var (
 	ErrInvalidMember = errors.New("jqval: object member has an invalid value")
 )
 
+// Member is one decoded object member. NewObject collapses duplicate keys
+// with jq's first-position/last-value rule.
 type Member struct {
 	Key   string
 	Value Value
@@ -34,6 +46,7 @@ type objectValue struct {
 	index   map[string]int
 }
 
+// Value is an immutable jq value. Its zero value is KindInvalid.
 type Value struct {
 	kind    Kind
 	boolean bool
@@ -54,6 +67,7 @@ func NewNumber(value Number) Value {
 	return Value{kind: KindNumber, number: value}
 }
 
+// NewArray copies its input and refuses an invalid element.
 func NewArray(values []Value) (Value, error) {
 	copyValues := append([]Value(nil), values...)
 	for _, value := range copyValues {
@@ -64,6 +78,8 @@ func NewArray(values []Value) (Value, error) {
 	return Value{kind: KindArray, array: copyValues}, nil
 }
 
+// NewObject copies its input and applies jq's duplicate-key rule: the first
+// occurrence fixes iteration position and the last occurrence fixes value.
 func NewObject(members []Member) (Value, error) {
 	object := &objectValue{index: make(map[string]int, len(members))}
 	for _, member := range members {
@@ -82,6 +98,7 @@ func NewObject(members []Member) (Value, error) {
 
 func (v Value) Kind() Kind { return v.kind }
 
+// TypeName is jq's type builtin. Invalid has no jq type.
 func (v Value) TypeName() string {
 	switch v.kind {
 	case KindNull:
@@ -113,6 +130,7 @@ func (v Value) NumberValue() (Number, bool) {
 	return v.number, v.kind == KindNumber
 }
 
+// ArrayValues returns a copy so a validator cannot mutate retained input.
 func (v Value) ArrayValues() ([]Value, bool) {
 	if v.kind != KindArray {
 		return nil, false
@@ -120,6 +138,8 @@ func (v Value) ArrayValues() ([]Value, bool) {
 	return append([]Value(nil), v.array...), true
 }
 
+// ObjectMembers returns unique members in jq iteration order: the order of a
+// key's first occurrence, paired with its last decoded value.
 func (v Value) ObjectMembers() ([]Member, bool) {
 	if v.kind != KindObject || v.object == nil {
 		return nil, false
@@ -127,6 +147,8 @@ func (v Value) ObjectMembers() ([]Member, bool) {
 	return append([]Member(nil), v.object.members...), true
 }
 
+// ObjectKeys returns unique keys in jq iteration order. SortedObjectKeys
+// models jq's keys builtin and -S encoder ordering separately.
 func (v Value) ObjectKeys() ([]string, bool) {
 	if v.kind != KindObject || v.object == nil {
 		return nil, false
@@ -147,6 +169,7 @@ func (v Value) SortedObjectKeys() ([]string, bool) {
 	return keys, true
 }
 
+// Field distinguishes an absent member (ok=false) from a present null value.
 func (v Value) Field(key string) (value Value, ok bool) {
 	if v.kind != KindObject || v.object == nil {
 		return Value{}, false
@@ -163,6 +186,8 @@ func (v Value) Has(key string) bool {
 	return ok
 }
 
+// Path traverses object members. It returns ok=false at the first absent key
+// or non-object, without conflating either condition with null.
 func (v Value) Path(keys ...string) (Value, bool) {
 	current := v
 	for _, key := range keys {
@@ -175,6 +200,7 @@ func (v Value) Path(keys ...string) (Value, bool) {
 	return current, true
 }
 
+// Index models jq's non-negative array index used by the receipt validators.
 func (v Value) Index(index int) (Value, bool) {
 	if v.kind != KindArray || index < 0 || index >= len(v.array) {
 		return Value{}, false
@@ -182,11 +208,15 @@ func (v Value) Index(index int) (Value, bool) {
 	return v.array[index], true
 }
 
+// Truthy is jq's conditional truth: only false and null are falsey.
 func (v Value) Truthy() bool {
 	return v.kind != KindInvalid && v.kind != KindNull &&
 		!(v.kind == KindBoolean && !v.boolean)
 }
 
+// Length implements jq length for the value families used by the guard.
+// String length is Unicode code points, not UTF-8 bytes. Number length is its
+// absolute value. Booleans and Invalid have no length.
 func (v Value) Length() (Number, error) {
 	switch v.kind {
 	case KindNull:
@@ -204,6 +234,8 @@ func (v Value) Length() (Number, error) {
 	}
 }
 
+// Equal implements jq deep equality. Object insertion order is not semantic;
+// duplicate handling has already selected one value for each key.
 func (v Value) Equal(other Value) bool {
 	if v.kind != other.kind {
 		return false

@@ -1,3 +1,6 @@
+// Package releasescan implements Kukunochi's 0.2.0 release-publishing secret
+// and leak scanning gate using opt-in adapters to external scanners and a
+// default-on, toggleable human-review checkpoint.
 package releasescan
 
 import (
@@ -17,18 +20,21 @@ import (
 )
 
 const (
+	// PolicySchema identifies the release-scan policy configuration file.
 	PolicySchema = "kuku.release-scan-policy.v1"
-
+	// ReportSchema identifies the canonical redacted scan report written before signing.
 	ReportSchema = "kuku.release-scan-report.v1"
-
+	// ReportFile is the default filename written inside a release directory.
 	ReportFile = "SCAN_REPORT.json"
 
+	// PresetRecommended enables license-clean external adapters, keeps human review ON
+	// and API verification OFF, and runs every installed enabled scanner.
 	PresetRecommended = "recommended"
-
+	// PresetStrict requires every enabled scanner to be installed and passes fail-closed.
 	PresetStrict = "strict"
-
+	// PresetOffline forces strictly offline scanning and refuses api_verify=true.
 	PresetOffline = "offline"
-
+	// PresetCustom uses caller-specified scanner choices directly.
 	PresetCustom = "custom"
 
 	ScannerKingfisher  = "kingfisher"
@@ -43,6 +49,8 @@ const (
 	StatusBlockedFindings = "BLOCKED_FINDINGS"
 	StatusUnavailable     = "UNAVAILABLE"
 
+	// FingerprintAlgorithmHMAC identifies the per-report ephemeral-key HMAC-SHA256
+	// dedup fingerprint algorithm used so low-entropy secrets cannot be brute-forced.
 	FingerprintAlgorithmHMAC = "hmac-sha256-per-report-ephemeral"
 
 	DefaultTimeoutSeconds = 120
@@ -52,17 +60,19 @@ const (
 )
 
 var (
+	// ErrPolicyInvalid reports a malformed or contradictory scan policy.
 	ErrPolicyInvalid = errors.New("RELEASE_SCAN_POLICY_INVALID")
-
+	// ErrScannerUnavailable reports missing, unpinned, or failing required scanners.
 	ErrScannerUnavailable = errors.New("RELEASE_SCANNER_UNAVAILABLE")
-
+	// ErrFindingsBlocked reports one or more un-allowlisted secret/leak findings.
 	ErrFindingsBlocked = errors.New("RELEASE_SCAN_FINDINGS")
-
+	// ErrReviewRequired reports a clean scan awaiting explicit human review confirmation.
 	ErrReviewRequired = errors.New("RELEASE_SCAN_REVIEW_REQUIRED")
-
+	// ErrScanRequired reports an attempt to sign a release without a verified scan or explicit opt-out.
 	ErrScanRequired = errors.New("RELEASE_SCAN_REQUIRED")
 )
 
+// ScannerConfig selects and optionally pins one external (or opt-in built-in) scanner.
 type ScannerConfig struct {
 	Name         string   `json:"name"`
 	Enabled      bool     `json:"enabled"`
@@ -73,18 +83,24 @@ type ScannerConfig struct {
 	ExtraArgs    []string `json:"extra_args,omitempty"`
 }
 
+// AllowlistEntry suppresses one reviewed false positive by file/rule location
+// without storing any secret bytes or brute-forceable digests.
 type AllowlistEntry struct {
 	File   string `json:"file"`
 	RuleID string `json:"rule_id"`
 	Line   int    `json:"line,omitempty"`
 }
 
+// AllowlistPolicy suppresses reviewed false positives without storing raw secrets
+// or unsalted secret hashes.
 type AllowlistPolicy struct {
 	Paths   []string         `json:"paths,omitempty"`
 	RuleIDs []string         `json:"rule_ids,omitempty"`
 	Entries []AllowlistEntry `json:"entries,omitempty"`
 }
 
+// Policy configures which scanners run, whether live API verification is opted in,
+// and whether the default-on human review gate is active before release signing.
 type Policy struct {
 	Schema            string          `json:"schema"`
 	Preset            string          `json:"preset"`
@@ -96,6 +112,7 @@ type Policy struct {
 	Allowlist         AllowlistPolicy `json:"allowlist,omitempty"`
 }
 
+// DetectedScanner reports local availability and acknowledgment metadata for an external tool.
 type DetectedScanner struct {
 	Name        string `json:"name"`
 	License     string `json:"license"`
@@ -106,6 +123,7 @@ type DetectedScanner struct {
 
 func boolPtr(v bool) *bool { return &v }
 
+// EffectiveHumanReview returns true unless explicitly disabled (human review is ON by default).
 func (p Policy) EffectiveHumanReview() bool {
 	if p.HumanReview == nil {
 		return true
@@ -113,6 +131,7 @@ func (p Policy) EffectiveHumanReview() bool {
 	return *p.HumanReview
 }
 
+// EffectiveTimeoutSeconds returns the bounded per-scanner timeout.
 func (p Policy) EffectiveTimeoutSeconds() int {
 	if p.TimeoutSeconds <= 0 {
 		return DefaultTimeoutSeconds
@@ -120,6 +139,8 @@ func (p Policy) EffectiveTimeoutSeconds() int {
 	return p.TimeoutSeconds
 }
 
+// PolicyForPreset returns a ready-to-use, non-expert release-scan policy.
+// Built-in scanning and live API verification default OFF; human review defaults ON.
 func PolicyForPreset(preset string) (Policy, error) {
 	if preset == "" {
 		preset = PresetRecommended
@@ -193,6 +214,7 @@ func validatePreset(preset string, apiVerify bool) error {
 	return nil
 }
 
+// Validate enforces closed schema, valid scanner names, hash shapes, and offline invariants.
 func (p Policy) Validate() error {
 	if p.Schema != PolicySchema {
 		return fmt.Errorf("%w: unexpected schema %q", ErrPolicyInvalid, p.Schema)
@@ -277,6 +299,7 @@ func (p Policy) Validate() error {
 	return nil
 }
 
+// DecodePolicy strictly decodes a JSON policy file.
 func DecodePolicy(raw []byte) (Policy, error) {
 	if len(raw) == 0 || len(raw) > maxPolicyBytes {
 		return Policy{}, fmt.Errorf("%w: policy is empty or exceeds bound", ErrPolicyInvalid)
@@ -296,6 +319,7 @@ func DecodePolicy(raw []byte) (Policy, error) {
 	return p, nil
 }
 
+// LoadPolicyFile reads and strictly validates a regular JSON policy file.
 func LoadPolicyFile(filePath string) (Policy, error) {
 	raw, err := readRegularBounded(filePath, maxPolicyBytes)
 	if err != nil {
@@ -304,6 +328,7 @@ func LoadPolicyFile(filePath string) (Policy, error) {
 	return DecodePolicy(raw)
 }
 
+// EncodePolicy renders a canonical indented JSON policy suitable for starter configs.
 func EncodePolicy(p Policy) ([]byte, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
@@ -315,6 +340,8 @@ func EncodePolicy(p Policy) ([]byte, error) {
 	return append(raw, '\n'), nil
 }
 
+// DetectInstalled checks PATH for supported external secret-scanner dependencies
+// without downloading or executing any third-party code.
 func DetectInstalled() []DetectedScanner {
 	specs := []struct {
 		name, license, hint string
@@ -340,6 +367,7 @@ func DetectInstalled() []DetectedScanner {
 	return out
 }
 
+// OverrideScanners narrows or enables specific named scanners on a Policy cleanly.
 func OverrideScanners(p Policy, names []string) (Policy, error) {
 	if len(names) == 0 {
 		return p, nil
@@ -413,8 +441,13 @@ func validLowerHex(s string, length int) bool {
 	return true
 }
 
+// readRegularBoundedBeforeOpen runs between the path check and the open. It is
+// nil outside tests, which use it to swap the file in exactly that gap.
 var readRegularBoundedBeforeOpen func(string)
 
+// readRegularBounded reads a regular file of at most max bytes. The open never
+// follows a symlink, and the opened file must be the very inode the path check
+// saw, so a file swapped between the check and the open is refused, not read.
 func readRegularBounded(filePath string, max int64) ([]byte, error) {
 	info, err := os.Lstat(filePath)
 	if err != nil {

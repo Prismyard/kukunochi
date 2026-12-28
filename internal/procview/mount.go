@@ -1,3 +1,4 @@
+// Package procview shares Linux process-domain topology decoding.
 package procview
 
 import (
@@ -45,6 +46,8 @@ func unescapeMountPath(value string) (string, error) {
 	return path, nil
 }
 
+// Mount describes a decoded Linux mountinfo record. Callers share this parser
+// so an escaped path or a same-device bind cannot disappear between observers.
 type Mount struct {
 	ID                                       uint64
 	Major, Minor                             uint64
@@ -102,6 +105,8 @@ func ParseMountInfo(raw []byte) ([]Mount, error) {
 	return mounts, nil
 }
 
+// UniqueFullRootMount refuses aliases of the selected device. It is a topology
+// observation, independent of filesystem type and never an authorization.
 func UniqueFullRootMount(raw []byte, dev uint64) (string, error) {
 	major, minor := LinuxDevicePair(dev)
 	match := ""

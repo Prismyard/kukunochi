@@ -9,6 +9,9 @@ import (
 	"unicode/utf8"
 )
 
+// VerifyReviewedDigests records a supplied candidate table, not a human approval.
+// Omission preserves the ordinary landing path. Both preflight and the locked
+// candidate verifier use this same comparison against candidate file hashes.
 func VerifyReviewedDigests(ctx context.Context, reader ReadOnly, repository, operation string, prepared Prepared) (string, error) {
 	path := prepared.Request.ReviewedDigests
 	if path == "" {

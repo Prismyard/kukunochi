@@ -23,6 +23,8 @@ type LocalWorkspace struct {
 	Target string `json:"target"`
 }
 
+// LocalObservation records workspace targets, not filesystem equality or a
+// default projection. A local landing never changes any workspace target.
 type LocalObservation struct {
 	Operation        string           `json:"operation"`
 	Primary          string           `json:"primary"`
@@ -54,12 +56,17 @@ type LocalCheckResult struct {
 	Reuse             *LocalCheckReuse `json:"reuse,omitempty"`
 }
 
+// LocalCheckReuse preserves the retained execution's identity. It does not
+// claim that the command ran again for this transaction.
 type LocalCheckReuse struct {
 	Schema       string `json:"schema"`
 	KeySHA256    string `json:"key_sha256"`
 	SourceSHA256 string `json:"source_sha256"`
 }
 
+// LocalCheckOmitted names a configured check that did not run freshly in this
+// transaction together with its reason (e.g. "reused green", "skipped by scope",
+// or "not selected").
 type LocalCheckOmitted struct {
 	ID     string `json:"id"`
 	Class  string `json:"class,omitempty"`
@@ -139,6 +146,8 @@ func ValidateLocalObservation(o LocalObservation) error {
 	return nil
 }
 
+// ValidateLocalChecks joins execution evidence to the complete selected list.
+// Reused evidence is explicit; the caller independently validates its source.
 func ValidateLocalChecks(specs []LocalCheckSpec, results []LocalCheckResult) error {
 	if len(specs) < 1 || len(specs) > 64 || len(specs) != len(results) {
 		return errors.New("local qualification requires every selected check")
@@ -183,6 +192,9 @@ func ValidateLocalChecks(specs []LocalCheckSpec, results []LocalCheckResult) err
 	return nil
 }
 
+// ValidateLocalOmissions checks recorded omitted-check metadata on a local
+// receipt or qualification record. Empty status represents a legacy receipt
+// written before omission recording and requires an empty list.
 func ValidateLocalOmissions(status string, omitted []LocalCheckOmitted, checks []LocalCheckResult, committedPolicySHA256 string) error {
 	switch status {
 	case "", PortableOmissionsNotRecorded:
@@ -228,6 +240,9 @@ func ValidateLocalOmissions(status string, omitted []LocalCheckOmitted, checks [
 	return nil
 }
 
+// MergeLocalOmissions combines pre-execution configured omissions with any
+// checks satisfied by reused green evidence, returning a canonical sorted slice
+// (nil when empty so omitempty encoding stays canonical).
 func MergeLocalOmissions(status, committedPolicySHA256 string, configured []LocalCheckOmitted, checks []LocalCheckResult) ([]LocalCheckOmitted, error) {
 	switch status {
 	case "", PortableOmissionsNotRecorded:
@@ -309,7 +324,7 @@ func validLocalPolicyBase(i LocalIntent) bool {
 }
 
 func validateLocalPair(pair Pair, policy ValidationPolicy) (ValidatedPair, error) {
-	intent, terminal, err := DecodeLocalPair(pair.Intent.Raw, pair.Terminal.Raw, policy)
+	intent, terminal, err := resolvedLocalPair(pair, policy)
 	if err != nil {
 		return ValidatedPair{}, err
 	}
@@ -320,6 +335,9 @@ func validateLocalPair(pair Pair, policy ValidationPolicy) (ValidatedPair, error
 }
 
 func DecodeLocalPair(intentRaw, terminalRaw []byte, policy ValidationPolicy) (LocalIntent, LocalTerminal, error) {
+	return decodeLocalPair(intentRaw, terminalRaw, policy, false)
+}
+func decodeLocalPair(intentRaw, terminalRaw []byte, policy ValidationPolicy, held bool) (LocalIntent, LocalTerminal, error) {
 	var i LocalIntent
 	var t LocalTerminal
 	fail := func(message string) (LocalIntent, LocalTerminal, error) { return i, t, errors.New(message) }
@@ -363,6 +381,12 @@ func DecodeLocalPair(intentRaw, terminalRaw []byte, policy ValidationPolicy) (Lo
 	if t.Observed == nil || !validLocalObservation(*t.Observed) {
 		return fail("local terminal lacks a complete final observation")
 	}
+	if held {
+		if t.State != "UNKNOWN_AFTER_MUTATION_ATTEMPT" || !t.MutationTried || t.Reason == "" || i.QualifyOnly || i.RollbackOf != "" || !settlementObservation(i, *t.Observed) {
+			return fail("local effect has no settleable post-move observation")
+		}
+		return i, t, nil
+	}
 	switch t.State {
 	case "LANDED", "QUALIFIED":
 		if (t.State == "QUALIFIED") != i.QualifyOnly || t.MutationTried == i.QualifyOnly || t.Observed.Primary != i.Candidate || t.Observed.Git != i.Candidate || t.Observed.CandidateTree != i.Qualified.CandidateTree || t.Observed.ExpectedAncestor != i.Qualified.ExpectedAncestor || !reflect.DeepEqual(t.Observed.RangeMerges, i.Qualified.RangeMerges) || !reflect.DeepEqual(t.Observed.CandidateParents, i.Qualified.CandidateParents) || !reflect.DeepEqual(t.Observed.WorkspaceTargets, i.Qualified.WorkspaceTargets) {
@@ -387,6 +411,8 @@ func localFoldPredecessorID(id string) bool {
 	return strings.HasPrefix(id, prefix) && state.Hex(strings.TrimPrefix(id, prefix), 64)
 }
 
+// This is the retained-pair join, not native execution authority. The caller
+// must separately authenticate public completion and the live native history.
 func validateLocalFoldPredecessor(intent LocalIntent, pair Pair, policy ValidationPolicy) error {
 	if pair.Transaction != intent.PreviousTransaction || !localFoldPredecessorID(pair.Transaction) {
 		return errors.New("retained native predecessor missing")
@@ -409,6 +435,8 @@ func validateLocalFoldPredecessor(intent LocalIntent, pair Pair, policy Validati
 	return nil
 }
 
+// LocalCompletionChain joins a causal head to its oldest retained root. Only
+// roots without predecessor metadata need legacy operation-ancestry ordering.
 type LocalCompletionChain struct {
 	RootIntent   LocalIntent
 	RootTerminal LocalTerminal
@@ -416,6 +444,8 @@ type LocalCompletionChain struct {
 	HeadTerminal LocalTerminal
 }
 
+// LocalCompletionChains validates links against completed retained pairs, not
+// an unchecked checkpoint. Failed transactions never advance the causal head.
 func LocalCompletionChains(snapshot RootSnapshot, policy ValidationPolicy) ([]LocalCompletionChain, error) {
 	pairs, err := ClassifyPairs(snapshot)
 	if err != nil {
@@ -435,12 +465,12 @@ func LocalCompletionChains(snapshot RootSnapshot, policy ValidationPolicy) ([]Lo
 		if pair.Family != FamilyLocalRef {
 			continue
 		}
-		i, terminal, err := DecodeLocalPair(pair.Intent.Raw, pair.Terminal.Raw, policy)
+		i, terminal, err := resolvedLocalPair(pair, policy)
 		if err != nil {
 			return nil, err
 		}
 		intents = append(intents, i)
-		if terminal.State == "LANDED" || terminal.State == "QUALIFIED" {
+		if terminal.State == "LANDED" || terminal.State == "QUALIFIED" || terminal.State == LocalReobserved {
 			completed[i.Transaction] = completion{i, terminal}
 		}
 	}
@@ -499,6 +529,7 @@ func LocalCompletionChains(snapshot RootSnapshot, policy ValidationPolicy) ([]Lo
 	return chains, nil
 }
 
+// ValidateLocalPredecessor validates a proposed intent before publication.
 func ValidateLocalPredecessor(intent LocalIntent, snapshot RootSnapshot, policy ValidationPolicy) error {
 	if !validLocalPolicyBase(intent) {
 		return fmt.Errorf("%w: proposed local predecessor or policy base binding differs", ErrReceiptValidation)

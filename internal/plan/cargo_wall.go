@@ -5,11 +5,19 @@ import (
 	"strings"
 )
 
+// CargoWallCheck identifies the one direct Cargo command shape supported by
+// owned_wall_disk_v1. It is shared by profile validation and node execution,
+// so an unsupported Cargo-shaped command cannot silently lose target binding.
+// The returned false means that the argv is an ordinary non-Cargo check; it is
+// not a claim that arbitrary programs cannot themselves launch Cargo.
 func CargoWallCheck(argv []string) (bool, error) {
 	ok, _, err := cargoWallCheck(argv)
 	return ok, err
 }
 
+// CargoWallHome returns the declared account home for a valid direct Cargo
+// vector. A node must independently compare this value with its real account;
+// the profile value alone does not authorize access to another account.
 func CargoWallHome(argv []string) (string, error) {
 	ok, home, err := cargoWallCheck(argv)
 	if err != nil {

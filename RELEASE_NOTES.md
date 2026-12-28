@@ -1,3 +1,96 @@
+# Kukunochi 0.6.0
+
+These notes cover the 0.6.0 source. Check the
+[releases page](https://github.com/Prismyard/kukunochi/releases) for the
+`v0.6.0` tag and signed checksums before downloading binaries.
+
+## Local Git and single-file rescue
+
+- [Plain Git](README.md#plain-git-with-a-separate-local-bare-repository)
+  now has an explicit `kuku local-git` workflow. It checks one direct child
+  at a time and advances a separate local bare branch. The checkout stays
+  in place. Receipts are unsigned and require the local journal to verify.
+- [Single-file rescue](README.md#rescue-one-file-on-linux) lets Linux
+  users with a local JJ profile capture, verify and copy out one file.
+  Opening a leaf requires consent to JJ retention. Repair requires a
+  separate signed permission. A capture alone changes no checkout.
+
+## Local landing and recovery
+
+- `kuku init --line NAME` selects the protected primary bookmark for a
+  colocated JJ/Git project. The default remains `main`.
+- If an untracked entry disappears between listing and inspection during
+  a Bough workspace check, Kuku repeats the full comparison once against
+  the same commit. A tracked mismatch, a second disappearance or a
+  persistent extra entry still stops the check. Even an empty, unignored
+  directory counts as an extra entry. The check never replays a move
+  or clears an earlier hold.
+- [Local JJ trains](README.md#local-jj-trains-and-recovery) accept up to
+  two exact commits and process them in order. Keep the ticket to inspect
+  or recover an interrupted attempt.
+- `kuku land --wait` waits for the primary lock. `kuku settle` can link a
+  proven local outcome to the original receipts without replaying the move.
+
+## Portable receipts
+
+`kuku receipt export --out FILE` requires a fresh path. If another writer
+creates that path during export, Kuku leaves the entry intact. With `--sign`,
+reserve a second path for `FILE.sig.json`. If the receipt was written but
+the signature could not be saved, treat the receipt as unsigned. See
+[Portable receipts](README.md#portable-receipts) for verification steps.
+
+## Verifying 0.6.0
+
+1. For a binary install, [verify the signed checksum list](README.md#verify-the-release-before-you-run-it)
+   with a trusted verifier, publisher key and the exact `v0.6.0` tag.
+2. To compare builds, use the [offline CI recipe](ci/README.md) with
+   Go 1.27.4 on Linux amd64 and the trusted public commit. It builds for
+   Linux and macOS on amd64 and arm64. A cross-build checks compilation only.
+3. Try the CLI on your own system with the
+   [disposable project walkthrough](SETUP.md#explicit-setup-and-acceptance).
+
+## Upgrading from `0.5.0` to `0.6.0`
+
+- **Retraction of the `0.2.0` no-rename promise:** Earlier `0.2.0`–`0.5.0`
+  documentation promised not to rename pre-existing internal schema and
+  diagnostic identifiers. **That statement is retracted in `0.6.0`** for the
+  fold/leaf schemas, leaf ownership, and portable CLI `--json` diagnostic codes
+  mapped below (remaining internal compatibility identifiers stay pinned until
+  later transitions). Existing retained records still keep their original bytes
+  and hashes (never rewritten on read), while `0.6.0` ships **readers before
+  writers**. Upgrade every reader before choosing the newer stored formats.
+
+<!-- kuku:compat-mapping:begin -->
+### 0.6.0 Schema And Diagnostic Code Transition Mapping
+
+Kuku `0.6.0` reads matching legacy or `kuku.*` records and preserves their
+original bytes. Default writers still use legacy schema IDs and `"house"`
+ownership. The portable CLI already emits the neutral `JJ_*` and
+`CONFIG_SOURCE_DIFF_V1` codes in `--json` output.
+
+| Surface | Legacy (`0.5.x`) | Target (`kuku.*` / neutral) | Status in `0.6.0` |
+| --- | --- | --- | --- |
+| Fold generation intent (v5) | `bifrost.trunk-generation-intent.v5` | `kuku.fold-generation-intent.v1` | Dual-read exact pair; writers still default to legacy (caller override supported) |
+| Fold generation terminal (v5) | `bifrost.trunk-generation-receipt.v5` | `kuku.fold-generation-receipt.v1` | Dual-read exact pair; writers still default to legacy (caller override supported) |
+| Leaf workspace card | `bifrost.jj-workspace-card.v1` | `kuku.leaf-card.v1` | Dual-read (`AdmitCard` & card readers accept either ID); writers still default to legacy (caller override supported) |
+| Leaf workspace creation op | `bifrost.jj-workspace-creation-op.v1` | `kuku.leaf-creation.v1` | Dual-read (pool creation-op reader requires card/creation-op pair match; non-pool readers keep opaque bytes); writers still default to legacy (caller override supported) |
+| Leaf workspace hold | `bifrost.jj-workspace-hold.v1` | `kuku.leaf-hold.v1` | Presence-only on disk in `0.6.0` (any `.hold` file holds closed); writers enforce matched triple on caller override (or derive from card in pool/manual holds) and default to legacy |
+| Leaf owner / release authority | `"house"` | `"project"` | Reader admits both (creation & pool validation enforce `"house"`/`"house"` or `"project"`/`"project"`); writers default to `"house"` (caller override supported) |
+| JSON refusal: config source | `BIFROST_JJ_CONFIG_SOURCE_REFUSED` | `JJ_CONFIG_SOURCE_REFUSED` | Switched in `0.6.0` portable CLI (legacy prefix removed) |
+| JSON refusal: protection eval | `BIFROST_JJ_PROTECTION_EVAL_REFUSED` | `JJ_PROTECTION_EVAL_REFUSED` | Switched in `0.6.0` portable CLI (legacy prefix removed) |
+| JSON diff line: config source | `BIFROST_CONFIG_SOURCE_DIFF_V1` | `CONFIG_SOURCE_DIFF_V1` | Switched in `0.6.0` portable CLI (`bifrost.config-source-diff.v1` payload schema retained for `0.6.0`) |
+<!-- kuku:compat-mapping:end -->
+
+### `0.5 ↔ 0.6` Compatibility Matrix
+
+| Pair | Can Alternate? | Behavior |
+| --- | --- | --- |
+| `0.5.0` writer and `0.6.0` reader | Yes | The reader accepts matching legacy records and preserves their bytes. |
+| Default `0.6.0` fold and leaf writers and `0.5.0` readers | Yes for the stored legacy formats | These writers keep the legacy IDs and `"house"` ownership by default. |
+| `0.6.0` settlement and `0.5.0` reader | No | The older client sees the original uncertain terminal and keeps the repository held. Upgrade to `0.6.0` to read the settlement. |
+| Explicit `kuku.*` fold or leaf formats and `0.5.0` reader | No | Upgrade all readers before using the new identifiers or `"project"` ownership. |
+| JSON consumers on `0.6.0` portable CLI | Breaking for legacy prefix parsers | Match `JJ_CONFIG_SOURCE_REFUSED`, `JJ_PROTECTION_EVAL_REFUSED`, and `CONFIG_SOURCE_DIFF_V1` (the legacy prefix is removed in `0.6.0`). |
+
 # Kukunochi 0.5.0
 
 ## Changes since 0.4.0
@@ -53,7 +146,7 @@
   example `BRANCH_OPEN feat/ab (WORKSET_OPEN)`, and refusals read
   `BRANCH_REFUSED: (WORKSET_REFUSED) ...`. The `branch` spelling prints as
   before. See
-  [Workset result compatibility](README.md#workset-result-compatibility).
+  [Workset result compatibility](WORKSETS.md#workset-result-compatibility).
 - Changed: a successful `kuku workset drop` reports `BRANCH_DROPPED` (or
   `WORKSET_DROPPED`), also with plain `--json`. 0.4.0 reported the state that
   remained, `BRANCH_OPEN` or `BRANCH_COLLECTED`.
@@ -103,12 +196,21 @@
   When the moved tip's `.kuku/policy.json` sets a `check_user`, the rollback
   now prints one `ROLLBACK_UNACCEPTED_TIP_POLICY` line on stderr. It does not
   block the rollback. See
-  [Dedicated check user](README.md#dedicated-check-user-not-available-yet).
+  [Dedicated check user](SETUP.md#dedicated-check-user-not-available-yet).
 - Security: `kuku scan` opens its policy file, `SHA256SUMS`, scanner reports
   and the files the built-in scanner reads without following symlinks. It
   reads a file only if it is the same file it checked. The built-in scanner
   skips a file that changed in between and reports no finding for it, as it
   already did for unreadable files.
+- Changed: `kuku receipt export --out` and `kuku scan --out` no longer
+  replace an existing file, directory or symbolic link, including one that
+  appears while kuku writes. They exit 1 with `PORTABLE_RECEIPT_OUT_EXISTS`
+  or `RELEASE_SCAN_REPORT_EXISTS` and leave it unchanged, as
+  `kuku scan --init-config` already does with `RELEASE_SCAN_CONFIG_EXISTS`.
+  `kuku scan` checks the path before it starts any scanner. The output is
+  written in full under a temporary name and then linked into place, so the
+  `--out` directory must support hard links. Choose a fresh path for each
+  run. Before, `--out` replaced an existing file.
 - Fixed: kuku releases the receipt-store lock explicitly when no child
   process borrowed it. Before, a process started at the same moment could
   hold the lock briefly, so a following step could find it held. This was
@@ -251,7 +353,7 @@ are included.
   `kuku check-user audit --user NAME` (Linux only) and
   `kuku check-user render-units` help prepare an account; they change
   nothing. See
-  [Dedicated check user](README.md#dedicated-check-user-not-available-yet).
+  [Dedicated check user](SETUP.md#dedicated-check-user-not-available-yet).
 - `kuku init` lists `kuku check`, `kuku status --profile ...` and `kuku land`
   as next steps. `kuku help exits` covers the new commands.
 - The end-to-end run (`kuku init`, `check`, `land`) passes with the 0.4.0
@@ -466,13 +568,15 @@ repository; [How to Verify](#how-to-verify) says what they establish for you.
 rollback, local Boughs, worksets, portable receipts checked offline, explicit
 1:1 submission to a designated bare-Git host (Stones A), opt-in Linux check
 isolation, opt-in `PATH` shims, pre-publish secret/leak checks (`kuku scan`),
-and offline Ed25519 release verification (`kuku verify-release`).
+and offline Ed25519 release verification (`kuku verify-release`), which can
+also require a second signature made with Ed25519 and ML-DSA together.
 [Known Limits](#known-limits) names the edges.
 
 **Next.** Planned beyond this release: a dedicated check user, multi-machine
 Stones in the four slices named under [Changed](#changed), multi-machine
-Boughs, projected multi-line bookmark creation, post-quantum (ML-DSA) hybrid
-release signing, and an independent repeated-build provenance check.
+Boughs, projected multi-line bookmark creation, a release that carries the
+second (Ed25519 and ML-DSA) signature, and an independent repeated-build
+provenance check.
 
 **Built, not enabled.** The next Guard generation, adaptive room capacity and
 guarded room closing exist in the maintainers' source and are switched off in
@@ -556,9 +660,10 @@ the public release; [Changed](#changed) puts them in plain words.
 - **Relative toolchain selectors and format continuity:** Project-relative
   supported Cargo configuration works without private repository paths, while
   source-side adapters keep their existing selector. Prior local settings
-  remain readable with their original hashes, and internal hash-bound
-  `bifrost.*` receipt/contract identifiers stay stable rather than being
-  silently rewritten or normalized.
+  remain readable with their original hashes; historical pre-`0.6.0` internal
+  receipt/contract compatibility identifiers stayed unchanged in `0.2.0` rather
+  than being silently rewritten or normalized (**superseded in `0.6.0`** — see
+  the `0.6.0` Transition Mapping and Compatibility Matrix above).
 - **Scope boundaries for 0.2.0:** Local Boughs (`stones = off`) and explicit
   1:1 designated-host Stones A (`kuku stones submit`/`receive`) are included.
   Multi-machine Stones providers, multi-machine Boughs, projected multi-line bookmark creation, remote
@@ -727,10 +832,15 @@ optional packaging checks and release-time acceptance runs:
    Cross-compilation and byte comparison establish build reproducibility, not
    publisher identity or target hardware runtime acceptance.
    The `0.1.0` binaries were reproduced byte-identical on two of the publisher's
-   own hosts (cross-built for `arm64`). An independent repeated-build provenance
-   check has not yet been completed and remains planned.
+   own hosts (cross-built for `arm64`). Two builds by the same publisher show
+   that the build is reproducible. They are not an independent check: that
+   takes someone outside the publisher who rebuilds from the public source and
+   publishes the result. None has been published yet.
+   If two builds disagree before a release is published, the release waits
+   until the difference is explained. A mismatch found after publication is
+   handled as a security report: see [SECURITY.md](SECURITY.md).
 5. **Runtime acceptance walkthroughs (`amd64` and `arm64`):** The
-   [Explicit Setup And Acceptance](README.md#explicit-setup-and-acceptance)
+   [Explicit Setup And Acceptance](SETUP.md#explicit-setup-and-acceptance)
    procedure exercises `kuku init`, `kuku check`, `kuku land`, stale
    `--expected` refusal, and checked forward `kuku rollback` in a clean
    environment without mutating dirty working-copy files. Do not infer
@@ -738,8 +848,11 @@ optional packaging checks and release-time acceptance runs:
    confirm the current release's runtime walk records separately.
 6. **Publisher release signature and disclosure:** A plain SHA-256 checksum
    verifies byte consistency with the payload, not publisher identity
-   (`checksum != release signature`). Releases are **Ed25519-signed;
-   post-quantum (ML-DSA) hybrid planned**. The publisher signing key, the same
+   (`checksum != release signature`). Releases are **Ed25519-signed**.
+   `kuku verify-release --second-key` can also require a second signature
+   file, `SHA256SUMS.hybrid.sig.json`, made with Ed25519 and ML-DSA together.
+   No release has been published with that file, and no second key has been
+   announced. The publisher signing key, the same
    since 0.2.0, is `key_id` `fe0b369d651dd064` (`suite_id`
    `kuku.sig-suite.ed25519.v1`, `public_key_hex`
    `f5f464ce893ab1ea54fbb709104a97dce2eda770eeec41bb331eb13d6120da40`).

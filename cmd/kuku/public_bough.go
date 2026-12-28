@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -43,8 +44,10 @@ Retire requires that head. Add --cascade with the exact Formation SHA256
 from show to close eligible attached leaves. A held leaf blocks retirement.
 
 An error can follow a change. Save the record even on failure. Recover with
-the original --record FILE@SHA256 and the same profile. If reporting fails,
-the command may exit 4.
+the original --record FILE@SHA256 and the same profile. If the primary
+bookmark may have moved, stop new landings and inspect kuku bough show NAME.
+Do not repeat the fold. Recovery cannot rewrite a PARTIAL receipt.
+If reporting fails, the command may exit 4.
 `
 }
 
@@ -56,6 +59,7 @@ type publicBoughArgs struct {
 	json                                        bool
 }
 
+// Option values in primary commands, including --check shell text, are data.
 func publicBoughTarget(args []string) bool {
 	switch args[0] {
 	case "land", "check", "qualify", "rollback":
@@ -188,6 +192,10 @@ func parsePublicBough(args []string) (p publicBoughArgs, err error) {
 	return p, nil
 }
 
+// Trusted reads the exact retained binding. When kuku.toml is absent from the
+// workspace (for example after `kuku init --check` or before kuku.toml is
+// committed), it falls back to the repository's custody-verified execution-home
+// anchor. Creating or reconciling a project remains a separate user operation.
 func publicBoughReference(reference string) (string, error) {
 	if reference == "" {
 		workspace, err := projectDirectory()
@@ -200,11 +208,25 @@ func publicBoughReference(reference string) (string, error) {
 		}
 		_, raw, err := kukuproject.Read(filepath.Join(workspace, kukuproject.Name))
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				if anchored, anchorErr := kukuproject.AnchoredProfile(repo); anchorErr == nil {
+					return anchored, nil
+				}
+				return "", &publicBoughDiagnosticError{
+					code:  "PROJECT_CONFIG_REFUSED",
+					cause: errors.New("kuku.toml is absent from this workspace and no retained project profile was found"),
+					fix:   "pass --profile FILE@SHA256 from kuku init, or run kuku init here to write kuku.toml",
+				}
+			}
 			return "", err
 		}
 		reference, err = kukuproject.Trusted(repo, raw)
 		if err != nil {
-			return "", fmt.Errorf("existing project trust required: %w", err)
+			return "", &publicBoughDiagnosticError{
+				code:  "PROJECT_CONFIG_REFUSED",
+				cause: fmt.Errorf("existing project trust required: %w", err),
+				fix:   "pass --profile FILE@SHA256, or run kuku land or kuku init here to review and trust kuku.toml",
+			}
 		}
 	}
 	return reference, nil
@@ -380,12 +402,16 @@ func renderPublicBoughs(p publicBoughArgs, snapshot boughpublic.Snapshot, roots 
 
 var errPublicFoldHeld = errors.New("BOUGH_FOLD_HELD: public fold and fold recovery are held before initiation; native fold admission has not been accepted")
 
+// Keep an explicit pre-runtime refusal for unavailable composition and tests.
 func holdPublicFoldRuntime(context.Context, settings.Configuration, boughpublic.Roots) (kukufold.Engine, func() error, error) {
 	return kukufold.Engine{}, nil, errPublicFoldHeld
 }
 
 var publicFoldRuntime = kukufold.OpenRuntime
 
+// The observer binds both inputs, the native Bough head and the admitted
+// execution policy to one operation without snapshotting the caller. OFF
+// requires containment for the observer's own children as well as the checks.
 type publicCheckObservation struct {
 	Operation, Head, ExecutionSHA256 string
 	Base, Candidate                  *bundle.PortableTree
@@ -488,7 +514,19 @@ func writeFoldResult(p publicBoughArgs, result kukufold.FoldResult, out io.Write
 			_, err = fmt.Fprintf(out, "Receipt: %s\n", result.Receipt)
 		}
 	}
-	return errors.Join(outcome, err)
+	err = errors.Join(outcome, err)
+
+	held := errors.Is(outcome, kukufold.ErrPrimaryReceiptHeld)
+	if held || errors.Is(outcome, kukufold.ErrPrimaryMoveUncertain) {
+		fix := "Stop new landings. Do not rerun the fold or move bookmarks by hand. Keep the exact record, profile and receipts. Inspect kuku bough show " + p.name + " using the original profile. "
+		if held {
+			fix += "Repeating kuku bough recover cannot rewrite a PARTIAL receipt or supply a missing one. Ask a maintainer to review the record."
+		} else {
+			fix += "Once the original command exits, use kuku bough recover only with the original record and profile. It cannot rewrite a PARTIAL receipt."
+		}
+		return &publicBoughDiagnosticError{code: "BOUGH_INCOMPLETE", cause: err, fix: fix}
+	}
+	return err
 }
 
 func retainedPublicOperation(ctx context.Context, p publicBoughArgs, roots boughpublic.Roots, snapshot boughpublic.Snapshot) (boughpublic.Live, error) {
@@ -619,7 +657,11 @@ func runPublicBough(ctx context.Context, args []string, out, diag io.Writer) int
 		cfg, err = publicBoughProfile(p.profile)
 	}
 	if err != nil {
-		return boughFailure(diag, "PROJECT_CONFIG_REFUSED", err, "use a retained --profile FILE@SHA256 or complete kuku init")
+		var diagErr *publicBoughDiagnosticError
+		if errors.As(err, &diagErr) {
+			return boughFailure(diag, diagErr.code, diagErr.cause, diagErr.fix)
+		}
+		return boughFailure(diag, "PROJECT_CONFIG_REFUSED", err, "pass --profile FILE@SHA256 from kuku init, or run kuku init here")
 	}
 	d := cfg.View()
 

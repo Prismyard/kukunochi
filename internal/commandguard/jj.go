@@ -1,3 +1,5 @@
+// Package commandguard checks explicitly routed commands. Its observations are
+// cooperative, point-in-time guide rails; raw tools remain a visible bypass.
 package commandguard
 
 import (
@@ -25,7 +27,7 @@ type Request struct {
 	Args, Env []string
 	CWD       string
 	Reader    jj.Reader
-
+	// Private installation adapters may add evidence or publication policy.
 	Evidence       func(context.Context, settings.DTO) (map[string]bool, error)
 	ProtectedName  func(string) bool
 	PublishAllowed func([]string) bool
@@ -71,6 +73,8 @@ func contains(ss []string, s string) bool {
 	return false
 }
 
+// Globals are accepted only in measured unambiguous forms. Unfamiliar forms
+// are held when inspection is enabled, never silently rewritten or expanded.
 func parseJJ(args []string) (invocation, error) {
 	v := invocation{}
 	for i := 0; i < len(args); i++ {
@@ -608,8 +612,15 @@ func (q Request) commits(ctx context.Context, root, op, expression string) ([]jj
 	return rows, nil
 }
 
+// descendantBatch bounds how many exact commit IDs one descendant census names,
+// keeping the revision argument far below the kernel's single-argument limit.
 const descendantBatch = 512
 
+// descendantClosures reads the descendants of every target in one query and
+// returns, for each target, exactly the rows `descendants(commit_id(target))`
+// would report, in the same relative order. The union is closed under
+// descendants and every row carries its parents, so each closure is the part
+// of the union reachable from its target over those parent edges.
 func (q Request) descendantClosures(ctx context.Context, root, op string, targets []jj.RoomCommitFacts) ([][]jj.RoomCommitFacts, error) {
 	if len(targets) == 0 || len(targets) > descendantBatch {
 		return nil, errors.New("descendant census batch is out of bounds")

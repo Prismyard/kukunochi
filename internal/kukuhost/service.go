@@ -11,6 +11,9 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Service owns one host journal and a repository configured by the operator.
+// Its caller authenticates and authorizes the actor, repository and line for
+// every submit and query. Admission owns the checks and candidate import.
 type Service struct {
 	journal       journal
 	repo          Repository
@@ -18,6 +21,8 @@ type Service struct {
 	requirePolicy bool
 }
 
+// OpenService creates only the final component of an absolute physical private
+// journal path. Each operation opens and closes its own descriptors.
 func OpenService(path string, repo Repository, admit Admission) (*Service, error) {
 	if repo == nil || admit == nil {
 		return nil, errors.New("host requires an explicit repository and admission policy")
@@ -56,6 +61,12 @@ func observedTipDetail(reason, observed string) string {
 	return reason
 }
 
+// Submit is idempotent for equal inputs. A conflicting request receives a
+// refusal scoped to its own fingerprint while the original record stays intact.
+// Valid durable dispositions, including refusal and uncertainty, return nil
+// error. A line held by another UNCERTAIN request returns a *LineBlocked (which
+// satisfies errors.Is(err, ErrLineHeld)) with no Result and writes nothing.
+// Callers surface the disposition independently of transport failures.
 func (s *Service) Submit(ctx context.Context, input Submission, bundle []byte) (result Result, err error) {
 	if err := input.Validate(); err != nil {
 		return Result{}, err
@@ -205,8 +216,12 @@ func (tx *lockedJournal) refuse(previous Result, detail string) (Result, error) 
 	return result, nil
 }
 
+// reconcileLockWait bounds how long Reconcile waits for the journal lock. A ref mover that could not be confirmed
+// gone keeps that lock on purpose, so an operator command must say so and stop, not wait for it.
 var reconcileLockWait = 5 * time.Second
 
+// lockForOperator takes the journal lock for a local operator command, waiting at most reconcileLockWait. A lock that
+// stays held means a receiver, or a ref mover not confirmed gone, may still be acting: the command says so and stops.
 func (s *Service) lockForOperator(ctx context.Context) (*lockedJournal, error) {
 	lockCtx, cancel := context.WithTimeout(ctx, reconcileLockWait)
 	defer cancel()
@@ -220,6 +235,12 @@ func (s *Service) lockForOperator(ctx context.Context) (*lockedJournal, error) {
 	return tx, nil
 }
 
+// Reconcile resolves one UNCERTAIN request on a local operator's explicit command. It performs no compare-and-swap,
+// admission, import or reset, and the expected and candidate tips come from the request's retained record; the caller
+// supplies only the request ID, its own account name and whether to abandon. Holding the journal lock is the proof that
+// no fenced mover is alive. A nil error with State RECONCILED means the terminal record is durable (and a request
+// already RECONCILED is returned as it is). Anything that cannot be proven leaves the request UNCERTAIN, appends
+// nothing and returns a *ReconcileDeferred. RECONCILED is not a landing: it carries no receipt.
 func (s *Service) Reconcile(ctx context.Context, requestID, operator string, abandon bool) (Result, error) {
 	if !portableToken(requestID, 128) {
 		return Result{}, errors.New("invalid host request ID")
@@ -302,6 +323,9 @@ func (s *Service) reconcileLocked(ctx context.Context, tx *lockedJournal, reques
 	return reconciled, nil
 }
 
+// Unresolved lists, for the local host operator only, the IDs of the requests that hold the designated line (those
+// whose latest state is UNCERTAIN), in journal hash order. It reads the journal and nothing else. The remote BLOCKED
+// answer never carries these IDs.
 func (s *Service) Unresolved(ctx context.Context) (ids []string, err error) {
 	tx, err := s.lockForOperator(ctx)
 	if err != nil {
@@ -311,6 +335,7 @@ func (s *Service) Unresolved(ctx context.Context) (ids []string, err error) {
 	return tx.uncertainRequests("")
 }
 
+// deferral builds the reason a reconciliation stays UNCERTAIN: one bounded printable line.
 func deferral(reason string, cause error) *ReconcileDeferred {
 	if cause != nil {
 		reason += ": " + cause.Error()

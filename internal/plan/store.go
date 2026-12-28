@@ -17,12 +17,17 @@ var (
 	ErrCollision = errors.New("landing plan content-address collision")
 )
 
+// Store is an existing private external directory, not a receipt-root store.
+// Publication is durable and no-clobber, not same-account tamper resistance.
 type Store struct {
 	path     string
 	root     *os.Root
 	identity os.FileInfo
 }
 
+// OpenStore checks the plan root without opening, creating, listing or resolving
+// the receipt root. Repository and receipt roots must be canonical absolute
+// profile paths. The caller creates the external 0700 directory explicitly.
 func OpenStore(path, repositoryRoot, receiptRoot string) (*Store, error) {
 	if !absolute(path) || !absolute(repositoryRoot) || !absolute(receiptRoot) ||
 		overlap(path, repositoryRoot) || overlap(path, receiptRoot) {
@@ -110,6 +115,8 @@ func (s *Store) Load(sha256 string) (*Plan, error) {
 	return Decode(raw, sha256)
 }
 
+// Publish installs <digest>.json by a hard link, which cannot replace any
+// existing name. An existing exact plan is idempotent; other bytes refuse.
 func (s *Store) Publish(p *Plan) (string, error) {
 	if p == nil {
 		return "", invalid("missing plan")

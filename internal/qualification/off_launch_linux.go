@@ -25,10 +25,13 @@ import (
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
 )
 
+// This is a qualified source policy, not a PATH lookup or caller-selected pin.
+// Other builds of bubblewrap need a separately reviewed source qualification.
 const offLauncherPath = "/usr/bin/bwrap"
 const offLauncherSHA256 = "33516b9cd1fa6432307ad71f23765fa30604b0a8d769dac0d2ba054e85aeec83"
 const offBootstrapMarker = "kuku-internal-off-fd-bootstrap-v1"
 
+// Go also selects _linux.go files on Android.
 func offSupportedPlatform(goos, goarch string) bool {
 	return goos == "linux" && (goarch == "amd64" || goarch == "arm64")
 }
@@ -835,6 +838,10 @@ func offVerifySealedToolFD(fd uintptr) error {
 	return nil
 }
 
+// offSealedExecutable streams a direct executable once into a kernel-sealed
+// memfd (F_SEAL_SEAL|F_SEAL_SHRINK|F_SEAL_GROW|F_SEAL_WRITE), verifying its
+// SHA-256 in the same pass and returning a read-only descriptor. Shebang
+// scripts return (nil, nil) so callers retain per-call script/interpreter checks.
 func offSealedExecutable(path, wantSHA string) (*offSealedTool, error) {
 	if !offSupportedPlatform(runtime.GOOS, runtime.GOARCH) {
 		return nil, errors.New("unsupported OFF sealed-tool ABI")
@@ -962,6 +969,9 @@ func isoFilterForArch(goarch string, blockNetwork bool) ([]byte, error) {
 	return raw.Bytes(), nil
 }
 
+// isoSealFile streams any regular executable (ELF or #! script) once into a
+// kernel-sealed read-only memfd while computing its SHA-256 and capturing up
+// to 4096 prefix bytes for single-pass #! parsing.
 func isoSealFile(path, wantSHA string) (*offSealedTool, []byte, string, error) {
 	if !offSupportedPlatform(runtime.GOOS, runtime.GOARCH) {
 		return nil, nil, "", errors.Join(ErrCheckIsolationUnavailable, errors.New("unsupported Linux sealed-exec ABI"))
@@ -1129,6 +1139,11 @@ func isoConfigureUnshare(cmd *exec.Cmd, network string) error {
 	return nil
 }
 
+// isoWildBwrapFile verifies a standalone Linux bwrap executable for public/Wild
+// installations without requiring a single distro-specific SHA-256 hash: every
+// ancestor directory up to / and the binary itself must be root-owned regular
+// non-symlink paths with no group/world write bits, and its digest is observed
+// once so post-run drift is caught fail-closed.
 func isoWildBwrapFile(path string) (*os.File, string, error) {
 	if !advicePath(path) {
 		return nil, "", errors.New("invalid wild bwrap launcher path")

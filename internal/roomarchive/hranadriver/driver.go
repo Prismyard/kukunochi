@@ -16,6 +16,8 @@ import (
 	"time"
 )
 
+// Config configures a stdlib-only Hrana v2/v3 HTTPS database/sql connector.
+// AuthToken is held explicitly in memory and is never logged or included in errors.
 type Config struct {
 	Endpoint          string
 	AuthToken         string
@@ -27,6 +29,7 @@ type Config struct {
 	HTTPClient        *http.Client
 }
 
+// String returns the sanitized endpoint only and never exposes AuthToken.
 func (c Config) String() string {
 	_, sanitized, err := ValidateEndpoint(c.Endpoint, c.AllowLoopbackHTTP)
 	if err != nil {
@@ -45,6 +48,7 @@ type connector struct {
 	client            *http.Client
 }
 
+// OpenConnector validates cfg and returns a driver.Connector ready for sql.OpenDB.
 func OpenConnector(cfg Config) (driver.Connector, error) {
 	baseURL, sanitized, err := ValidateEndpoint(cfg.Endpoint, cfg.AllowLoopbackHTTP)
 	if err != nil {
@@ -81,6 +85,7 @@ func OpenConnector(cfg Config) (driver.Connector, error) {
 	}, nil
 }
 
+// OpenDB opens a *sql.DB backed by the stdlib-only Hrana HTTPS connector.
 func OpenDB(cfg Config) (*sql.DB, error) {
 	conn, err := OpenConnector(cfg)
 	if err != nil {
@@ -89,6 +94,7 @@ func OpenDB(cfg Config) (*sql.DB, error) {
 	return sql.OpenDB(conn), nil
 }
 
+// NewDriver returns a stateless driver.Driver accepting credential-free HTTPS/libsql DSNs.
 func NewDriver() driver.Driver { return hranaDriver{} }
 
 type hranaDriver struct{}

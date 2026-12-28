@@ -21,6 +21,8 @@ import (
 
 const NativeExecutionContract = "native-committed-tree-explicit-env-v1"
 
+// NativeExecution records measured executable identities separately from the
+// current repository scope. Reuse never manufactures a new runner lease.
 type NativeExecution struct {
 	Mode                      string               `json:"mode"`
 	Key                       checkreuse.Key       `json:"key"`
@@ -54,6 +56,8 @@ func (r *Record) Execution() *NativeExecution {
 	return &v.Execution
 }
 
+// NativeReuseKey hashes only committed content and explicit execution inputs.
+// Commit IDs, scope, bundle-manifest commit fields and scratch paths are absent.
 func NativeReuseKey(v RecordInput, execution NativeExecution) (checkreuse.Key, error) {
 	if RequiresFreshCargo(execution.Checks) {
 		return checkreuse.Key{}, recordError("selected Rust toolchain requires fresh execution")
@@ -137,6 +141,8 @@ func NewRecordV3(input RecordInputV3) (*Record, error) {
 	return &Record{canonical: string(raw), digest: recordDigest(raw)}, nil
 }
 
+// ReadNativeGreen performs one digest-addressed origin read, never a history
+// search. Only original fresh v3 execution is an origin; chains are refused.
 func ReadNativeGreen(directory, digest string, key checkreuse.Key) (*Record, error) {
 	if !recordHex(digest, 64) {
 		return nil, recordError("reuse origin digest")
@@ -159,6 +165,8 @@ func ReadNativeGreen(directory, digest string, key checkreuse.Key) (*Record, err
 	return source, nil
 }
 
+// VerifyNativeExecution validates retained execution, including the original
+// external lease and every output. It does not import the old repository scope.
 func VerifyNativeExecution(record *Record) error {
 	execution := record.Execution()
 	if execution == nil {
@@ -215,6 +223,10 @@ func directCheckCommand(argv []string) []string {
 	return argv
 }
 
+// VerifyLaneTools measures the direct tool named in each selected check.
+// The approved /usr/bin/env form contains only assignments followed by an
+// absolute command. Unknown indirection, including a second unpinned script
+// interpreter, takes the fresh path. This does not attest transitive tools.
 func VerifyLaneTools(execution NativeExecution, runnerArgv []string, node string) error {
 	if RequiresFreshCargo(execution.Checks) {
 		return recordError("selected Rust toolchain requires fresh execution")
@@ -258,6 +270,9 @@ func wrapperToken(s string) bool {
 	return true
 }
 
+// The generated local wrapper pins a sibling runner and one frozen settings
+// file. Re-read both dependencies without executing the wrapper. A change in
+// the switch's closed format conservatively disables the shortcut.
 func verifyHouseLaneWrapper(execution NativeExecution, prefix, node string) error {
 	path := execution.RunnerExecutable
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -292,6 +307,10 @@ exec `
 	return nil
 }
 
+// LaneOrigin is the detached measurement of a fresh v4 run. The v4
+// contract remains closed: the leases, responses, outputs and original
+// scope stay in that receipt. This small immutable record joins the exact
+// measured execution key to its digest, independently of the lookup index.
 type LaneOrigin struct {
 	Schema        string         `json:"schema"`
 	Key           checkreuse.Key `json:"key"`
@@ -304,6 +323,9 @@ func laneOriginBytes(digest string, key checkreuse.Key) ([]byte, error) {
 	return state.Encode(LaneOrigin{Schema: LaneOriginSchema, Key: key, ReceiptSHA256: digest})
 }
 
+// PublishLaneGreen follows publication of the original immutable receipt.
+// A failure leaves that receipt usable as fresh evidence. It can never make a
+// partially published measurement or an index entry alone sufficient for a hit.
 func PublishLaneGreen(directory string, record *Record, execution NativeExecution, profile plan.Profile, jjExecutable string) error {
 	if execution.Mode != "fresh" || execution.SourceQualificationSHA256 != "" {
 		return recordError("lane origin is not fresh")
@@ -334,6 +356,9 @@ func PublishLaneGreen(directory string, record *Record, execution NativeExecutio
 	return checkreuse.Publish(index, execution.Key, source.Digest())
 }
 
+// ReadLaneGreen is used before skipping dispatch and again at rebind. It
+// deliberately does not consult the index. The caller separately remeasures
+// the current node and executable identities.
 func ReadLaneGreen(directory, digest string, execution NativeExecution, profile plan.Profile) (*Record, error) {
 	if !recordHex(digest, 64) {
 		return nil, recordError("lane reuse origin digest")
@@ -466,6 +491,8 @@ func CurrentNativeControllerDigest() (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
+// Same-node reuse measures current files. A recorded remote identity or an
+// allowlist entry is never substituted for an unavailable current observation.
 func VerifyCurrentNativeIdentity(v RecordInput, execution NativeExecution, jjExecutable string) error {
 
 	if RequiresFreshCargo(execution.Checks) {
@@ -518,6 +545,8 @@ func VerifyCurrentNativeIdentity(v RecordInput, execution NativeExecution, jjExe
 	return nil
 }
 
+// Availability is part of a hit: equal bytes with lost execute permission must
+// not stand in for a command that would now fail to start.
 func NativeExecutableDigest(path string) (string, error) {
 	before, err := os.Lstat(path)
 	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0111 == 0 || before.Mode().Perm()&0022 != 0 {

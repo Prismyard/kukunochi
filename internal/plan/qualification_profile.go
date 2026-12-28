@@ -25,7 +25,10 @@ type QualificationJJ struct {
 	SHA256  string `json:"sha256"`
 }
 
+// QualificationPolicy is explicit execution metadata. No node, executable,
+// output limit or environment pin is inferred when this policy is absent.
 type QualificationPolicy struct {
+	// Local binds fresh same-machine commands without remote-runner claims.
 	Local               bool                     `json:"local,omitempty"`
 	Nodes               []QualificationNode      `json:"nodes"`
 	Toolchains          []QualificationToolchain `json:"toolchains"`
@@ -33,23 +36,33 @@ type QualificationPolicy struct {
 	RunnerArgv          []string                 `json:"runner_argv"`
 	OutputCapBytes      int                      `json:"output_cap_bytes"`
 	RequiresEnvironment bool                     `json:"requires_environment"`
-
+	// CheckConcurrency is opt-in; an absent value preserves serial execution.
 	CheckConcurrency int `json:"check_concurrency,omitempty"`
-
+	// NodeLanes opts into a shared, cross-process node budget. An absent field
+	// preserves the legacy single exclusive node lock and profile encoding.
 	NodeLanes *NodeLanePolicy `json:"node_lanes,omitempty"`
-
+	// LaneUnits sends each selected runner check of a train or Daily run separately.
 	LaneUnits bool `json:"lane_units,omitempty"`
-
+	// CargoTargetMode opts into an owned per-wall target on disk. An absent
+	// value preserves the exact legacy profile encoding and runner behavior.
 	CargoTargetMode string `json:"cargo_target_mode,omitempty"`
-
+	// GreenReuse opts deterministic, explicitly bound checks into exact-key reuse.
+	// An absent value preserves fresh execution and the previous profile bytes.
 	GreenReuse string `json:"green_reuse,omitempty"`
-
+	// TreeSeedMode opts runner-backed qualification into strict verified private
+	// tree-seed materialization. Absent ("") preserves cold archive extraction
+	// and legacy serialized profile bytes.
 	TreeSeedMode string `json:"tree_seed_mode,omitempty"`
-
+	// Isolation selects an explicit OS check isolation boundary. Absent (nil)
+	// preserves legacy serialized profile bytes and same-UID default advice.
 	Isolation *kukupolicy.CheckIsolationPolicy `json:"isolation,omitempty"`
-
+	// CheckUser selects an optional dedicated unprivileged OS check account.
+	// Absent (nil) preserves legacy serialized profile bytes and same-UID defaults.
 	CheckUser *kukupolicy.CheckUserPolicy `json:"check_user,omitempty"`
-
+	// ProtectRecordRoots lists guard record directories that check execution
+	// must mask inaccessible (0000 empty tmpfs in a private mount namespace)
+	// so candidate test code cannot read or write live guard records by path.
+	// Absent (empty) preserves legacy serialized profile bytes.
 	ProtectRecordRoots []string `json:"protect_record_roots,omitempty"`
 }
 
@@ -57,6 +70,8 @@ const CargoTargetOwnedWallDiskV1 = "owned_wall_disk_v1"
 const GreenReuseExactContentV1 = "exact-content-v1"
 const TreeSeedVerifiedReflinkV1 = "verified_reflink_v1"
 
+// NodeLanePolicy binds one common legacy lock and its bounded lane count.
+// Every profile sharing a physical host budget must use the same lock path.
 type NodeLanePolicy struct {
 	LockPath string `json:"lock_path"`
 	Count    int    `json:"count"`
@@ -64,8 +79,15 @@ type NodeLanePolicy struct {
 
 const MaxNodeLanes = 16
 
+// MaxLaneRetainedOutputBytes is the most check output one lane run may hold
+// in memory. A train or Daily run keeps every unit's output until its record
+// is written, so the worst case is the selected checks times the Profile's
+// per-check output cap. The budget is a fixed number and never a reading of
+// the machine: the same selection is admitted or refused on every node.
 const MaxLaneRetainedOutputBytes int64 = 256 << 20
 
+// LaneRetainedOutputBytes is the worst case for a selection: every check
+// keeps its whole output cap.
 func LaneRetainedOutputBytes(checks, outputCapBytes int) int64 {
 	if checks < 0 || outputCapBytes < 0 || outputCapBytes > 0 && int64(checks) > math.MaxInt64/int64(outputCapBytes) {
 		return math.MaxInt64
@@ -94,6 +116,7 @@ type CheckSelection struct {
 
 func CanonicalProfile(profile Profile) (Profile, error) { return canonicalProfile(profile) }
 
+// ProfileDigest has the same no-final-LF encoding already used inside Plan.
 func ProfileDigest(profile Profile) (string, error) {
 	canonical, err := canonicalProfile(profile)
 	if err != nil {
@@ -106,6 +129,10 @@ func ProfileDigest(profile Profile) (string, error) {
 	return digest(raw), nil
 }
 
+// RequiredChecks derives the complete union from plan paths, not the plan's
+// rendered check-set assertions. Output order is the declared Profile order.
+// The union is admitted whole by its worked-out worst-case sizes or refused;
+// no check count applies and nothing is ever trimmed.
 func RequiredChecks(p *Plan, profile Profile) (CheckSelection, error) {
 	selection, canonical, train, err := deriveChecks(p, profile)
 	if err != nil {
@@ -117,6 +144,9 @@ func RequiredChecks(p *Plan, profile Profile) (CheckSelection, error) {
 	return selection, nil
 }
 
+// deriveChecks is the unbounded derivation: the exact ordered union and its
+// digest, with no admission, plus the canonical Profile and whether the plan
+// is a train. Only RequiredChecks and its tests call it.
 func deriveChecks(p *Plan, profile Profile) (CheckSelection, Profile, bool, error) {
 	if p == nil {
 		return CheckSelection{}, Profile{}, false, invalid("qualification requires an immutable plan")

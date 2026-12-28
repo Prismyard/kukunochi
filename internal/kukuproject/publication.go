@@ -134,6 +134,8 @@ func reconcileAt(root, stage *os.Root) error {
 	return nil
 }
 
+// ReconcilePending recovers owned publication files without deleting arbitrary
+// workspace names. New temporaries live under .jj and cannot become commits.
 func ReconcilePending(repo string) (err error) {
 	root, _, err := state.OpenReadRoot(filepath.Clean(repo))
 	if err != nil {

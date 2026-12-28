@@ -17,6 +17,9 @@ import (
 	"github.com/prismyard/kukunochi/internal/timing"
 )
 
+// Query is an explicit process boundary for the Jujutsu authority. Implementors
+// must retain both streams, preserve nonzero status, enforce context and stream
+// ceilings, and must not invoke a shell. Nil uses the bounded native runner.
 type Query func(context.Context, []string, []string) (stdout, stderr []byte, status int, err error)
 type Dynamic struct {
 	JJ, Workspace, Operation string
@@ -25,6 +28,8 @@ type Dynamic struct {
 	Query                    Query
 }
 type limitedStream struct {
+	// Do not embed bytes.Buffer: its promoted ReadFrom lets os/exec's
+	// io.Copy bypass Write and allocate unbounded output before the check.
 	buffer bytes.Buffer
 	over   bool
 	limit  int
@@ -235,6 +240,8 @@ func (d Dynamic) alias(ctx context.Context, alias string) (object, error) {
 	return object{"alias": alias, "reported_text_sha256": digest([]byte(text)), "resolved_count": len(byName), "resolved_commits_sha256": digest([]byte(joined)), "status": "GREEN"}, nil
 }
 
+// Evaluate schedules aliases independently but selects errors in the oracle's
+// alias order, waiting for all scheduled queries before returning a refusal.
 func (d Dynamic) Evaluate(ctx context.Context) ([]byte, error) {
 	var err error
 	d, err = d.validate()
@@ -268,4 +275,5 @@ func (d Dynamic) Evaluate(ctx context.Context) ([]byte, error) {
 	return emit(v)
 }
 
+// The Python contract serializes this one constant as 15.0, not 15.
 type jsonFloat15 struct{}

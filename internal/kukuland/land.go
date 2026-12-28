@@ -1,3 +1,5 @@
+// Package kukuland composes checked local public Bough advances. It grants no
+// network adoption, signed authority, main movement or automatic recovery replay.
 package kukuland
 
 import (
@@ -77,6 +79,10 @@ func finish(result *Result, err error) {
 	}
 }
 
+// raced adds the one remedy to a refusal before the reservation that means
+// only that the project changed during the checks: another Bough's land, a
+// fold or any native operation. A lasting hold passes through unchanged, because
+// running the land again would not cure it.
 func raced(err error) error {
 	if errors.Is(err, kukulocal.ErrLandRaced) {
 		return fmt.Errorf("%w; nothing was reserved or landed, run the same land again", err)
@@ -365,6 +371,7 @@ func (e *Engine) complete(ctx context.Context, held boughpublic.Held, result Res
 	return result, held.Recheck()
 }
 
+// Recover never creates another intent or replays an initiated native move.
 func (e *Engine) Recover(ctx context.Context, name string, key boughpublic.Generation, record state.Reference, streams guardruntime.Streams) (result Result, err error) {
 	defer func() {
 		if err != nil && !errors.Is(err, ErrLandHeld) {

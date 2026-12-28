@@ -44,8 +44,12 @@ func runStones(ctx context.Context, args []string, out, diag io.Writer) int {
 	return runStonesWith(ctx, args, out, diag, stonesRuntime{stdin: os.Stdin, account: authenticatedStonesAccount})
 }
 
+// The runtime seam substitutes only local I/O and the OS account lookup in
+// disposable tests. No flag or wire field can supply receive's account/config.
 func runStonesWith(ctx context.Context, args []string, out, diag io.Writer, runtime stonesRuntime) int {
-
+	// Only the submit branch sets remoteDebt. Its closed-grammar lines are
+	// unverified remote diagnostics, written after this command's own report
+	// so they never mask it. A failed write stops them and changes nothing.
 	var remoteDebt *kukuhost.CleanupDebtReport
 	defer func() {
 		lines := remoteDebt.Lines()
@@ -250,7 +254,10 @@ func writeStonesReport(out, diag io.Writer, asJSON bool, report stonesReport) in
 }
 
 func receiveStones(ctx context.Context, runtime stonesRuntime, out, diag io.Writer) int {
-
+	// Only the submit branch sets debt. Its lines go last on every return
+	// path, after the response or the failure line, so they never mask either.
+	// Emission is best effort: a failed write stops it and changes neither the
+	// exit code nor out.
 	var debt *kukuhost.CleanupDebtReport
 	defer func() {
 		lines := debt.Lines()
@@ -266,7 +273,7 @@ func receiveStones(ctx context.Context, runtime stonesRuntime, out, diag io.Writ
 		}
 	}()
 	fail := func(err error) int {
-		if _, writeErr := fmt.Fprintf(diag, "kuku: STONES_RECEIVE_UNAVAILABLE: %s\n", strconv.QuoteToGraphic(err.Error())); writeErr != nil {
+		if _, writeErr := fmt.Fprintf(diag, "kuku: STONES_RECEIVE_UNAVAILABLE: %s; fix: check the Stones host configuration and account custody on the receiving host\n", strconv.QuoteToGraphic(err.Error())); writeErr != nil {
 			return reportWriteFailure(diag, writeErr)
 		}
 		return 4
@@ -335,6 +342,9 @@ func receiveStones(ctx context.Context, runtime stonesRuntime, out, diag io.Writ
 	return 0
 }
 
+// reconcileStones is the explicit local operator command that resolves one UNCERTAIN request. It runs as the host
+// account against the fixed host config in that account's home, over no network and no SSH: no flag or input
+// can name another config, repository or account. It performs no landing, admission, import or reset.
 func reconcileStones(ctx context.Context, args []string, runtime stonesRuntime, out, diag io.Writer) int {
 	fs := flag.NewFlagSet("stones reconcile", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)

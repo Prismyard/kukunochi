@@ -74,6 +74,8 @@ const (
 	exitSignal
 )
 
+// This snapshot contains no error, text, argv, paths or child output. It is
+// reporting metadata only and never changes an error's identity or chain.
 type failureDiagnostic struct {
 	origin diagnosticOrigin
 	stage  DiagnosticStage
@@ -103,6 +105,8 @@ func (d failureDiagnostic) render(stage DiagnosticStage) string {
 	})
 }
 
+// A shared visit budget bounds cycles and hostile multi-error trees. Reporting
+// never invokes Error, Is or As methods and recovers each Unwrap separately.
 const diagnosticVisitLimit = 64
 
 type diagnosticVisit struct {
@@ -132,6 +136,9 @@ func diagnosticSame(a, b error) bool {
 	return a != nil && b != nil && reflect.TypeOf(a).Comparable() && a == b
 }
 
+// diagnosticBranches returns actual terminal branches, keeping wrapper context
+// on each branch instead of attributing one joined sibling to another. A
+// nonterminating or panicking Unwrap is reported as truncated, not followed.
 func diagnosticBranches(err error, stage DiagnosticStage) ([][]error, []DiagnosticStage, bool, bool) {
 	if err == nil {
 		return nil, nil, false, false
@@ -319,6 +326,7 @@ func captureFailureDiagnostic(err error) failureDiagnostic {
 	return captureNodes(nodes)
 }
 
+// SafeFailureDiagnostic formats only closed tokens and never exposes error text.
 func SafeFailureDiagnostic(err error, stage DiagnosticStage) string {
 	if err == nil {
 		return ""
@@ -343,6 +351,8 @@ func SafeFailureDiagnostic(err error, stage DiagnosticStage) string {
 	return captureNodes(all).render(stage)
 }
 
+// SafeFailureSummary adds actual joined leaf branches to the established v1
+// diagnostic, within the caller's byte budget. Each field uses closed tokens.
 func SafeFailureSummary(err error, stage DiagnosticStage, budget int) string {
 	if err == nil || budget <= 0 {
 		return ""
@@ -416,6 +426,8 @@ type diagnosticStageError struct {
 func (e *diagnosticStageError) Error() string { return e.err.Error() }
 func (e *diagnosticStageError) Unwrap() error { return e.err }
 
+// AtDiagnosticStage adds a closed reporting phase without changing the
+// original error text or its errors.Is/errors.As chain. It grants no authority.
 func AtDiagnosticStage(err error, stage DiagnosticStage) error {
 	if err == nil {
 		return nil
@@ -423,6 +435,9 @@ func AtDiagnosticStage(err error, stage DiagnosticStage) error {
 	return &diagnosticStageError{err: err, stage: stage}
 }
 
+// SafeTrainCardsRootFailure reports only the guard-owned card-root rule and
+// bounded observations from its typed failure. It never renders an error, path,
+// UID or process output. Other private-root failures cannot acquire this role.
 func SafeTrainCardsRootFailure(err error) (message, fix string, ok bool) {
 	var cards *jj.TrainCardsRootError
 	if !errors.As(err, &cards) || cards == nil || cards.Reason == nil {
@@ -448,6 +463,8 @@ func SafeTrainCardsRootFailure(err error) (message, fix string, ok bool) {
 	return message, fix, true
 }
 
+// ObservationDiagnostic returns the pre-flattening snapshot, if this refusal
+// was produced by an observer read. Legacy Diagnostic bytes remain unchanged.
 func (f *Failure) ObservationDiagnostic(stage DiagnosticStage) string {
 	if f == nil || f.observationDiagnostic.stage == DiagnosticStageUnknown {
 		return ""

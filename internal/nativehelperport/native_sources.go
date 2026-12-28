@@ -6,6 +6,8 @@ import (
 	"sort"
 )
 
+// NativeSources is a closed, double-captured source view. Paths are for the
+// source-owned mount builder only; they add no fields to the capture wire.
 type NativeSources struct {
 	valid              bool
 	source             ConfigSource

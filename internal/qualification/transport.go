@@ -12,6 +12,10 @@ import (
 
 const HostTransportSchema = "bifrost.guard-host-transport.v1"
 
+// HostTransport is supervisor-only custody evidence. It is never a product
+// request and never authorizes an executable, shell command, or arbitrary flags.
+// Bundle relocation is explicit: Request stays byte-identical to the product's
+// request, while Archive and Manifest name separately hash-bound private copies.
 type TransportFile struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
@@ -149,6 +153,9 @@ func (m HostTransport) Validate(r RunnerRequest, raw []byte) error {
 	return nil
 }
 
+// SSHConfig is the complete supported adapter policy, not a set of caller flags.
+// -F selects exactly these bytes for both ssh and scp. Strict known-host bytes
+// are independently pinned and fingerprint-checked by the host runner.
 func (m HostTransport) SSHConfig() []byte {
 	return []byte("Host *\n  HostName 127.0.0.1\n  Port " + strconv.Itoa(m.Port) + "\n  User " + m.User + "\n  IdentityFile " + m.Identity.Path + "\n  IdentityAgent none\n  IdentitiesOnly yes\n  UserKnownHostsFile " + m.KnownHosts.Path + "\n  GlobalKnownHostsFile /dev/null\n  StrictHostKeyChecking yes\n  CheckHostIP yes\n  BatchMode yes\n  ConnectTimeout 15\n  ProxyCommand none\n  ProxyJump none\n  ControlMaster no\n  ControlPath none\n  ControlPersist no\n  ForwardAgent no\n  ForwardX11 no\n  ClearAllForwardings yes\n  PermitLocalCommand no\n  RequestTTY no\n  CanonicalizeHostname no\n  UpdateHostKeys no\n")
 }
@@ -156,6 +163,9 @@ func (m HostTransport) SSHConfig() []byte {
 const SupervisorRequestSchema = "bifrost.guard-qualification-proxy-request.v1"
 const SupervisorResponseSchema = "bifrost.guard-qualification-proxy-response.v1"
 
+// Peer is measured independently with SO_PEERCRED and /proc by the supervisor;
+// claimed JSON identity alone is never authorization. The channel is one-shot,
+// SOCK_SEQPACKET, carries no SCM_RIGHTS, and must not be the manager channel.
 type TransportPeer struct {
 	PID          int    `json:"pid"`
 	UID          int    `json:"uid"`
@@ -210,6 +220,9 @@ func (r SupervisorRequest) Validate(m HostTransport, manifestSHA string, peer Tr
 	return nil
 }
 
+// Response retains the exact result bytes and immutable artifact digests. Its
+// lease directory must already expose the original durable lease bytes; no path
+// in either the request or result is rewritten by this protocol.
 type SupervisorResponse struct {
 	Schema                    string         `json:"schema"`
 	RequestSHA256             string         `json:"request_sha256"`
@@ -288,6 +301,15 @@ func (r SupervisorResponse) validateResult(q SupervisorRequest, compact bool) (R
 const SupervisorCapabilitySchema = "bifrost.guard-qualification-capability.v1"
 const MaxSupervisorPacket = 64 << 10
 
+// SupervisorCapability is a digest-pinned, per-run public descriptor. The
+// socket implements only qualify-run; it is neither the manager channel nor a
+// host command launcher. Registration must revoke it after one terminal packet.
+// Only this descriptor template may contain PID=0/start_time=0. The client
+// replaces those placeholders with measured echo values; they grant no authority.
+// Before accepting any request, the host must independently pin the actual
+// nonzero SO_PEERCRED PID/UID/GID, /proc start time/cgroup, and runner executable
+// digest. SupervisorRequest.Validate rejects zeros and joins that measured peer.
+// No admitted request, transport manifest or receipt inherits a placeholder.
 type SupervisorCapability struct {
 	Schema                    string                       `json:"schema"`
 	SocketPath                string                       `json:"socket_path"`

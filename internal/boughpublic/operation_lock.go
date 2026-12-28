@@ -12,6 +12,9 @@ type operationLease interface {
 	Close() error
 }
 
+// OperationLease is one cooperative acquisition of the original immutable ID
+// binding. It never grants publication/native authority, survives no close,
+// and does not initialize or repair public custody.
 type OperationLease struct {
 	mu       sync.Mutex
 	held     operationLease

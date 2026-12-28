@@ -19,6 +19,8 @@ func sortedKeys(m object) []string {
 	return k
 }
 
+// Insertion order includes maps nested in arrays, so the post-parse shape and
+// profile walls choose the same first refusal as Python.
 type tomlOrder struct {
 	keys     []string
 	fields   map[string]*tomlOrder
@@ -63,6 +65,9 @@ func (n *tomlNode) decoded() (any, *tomlOrder) {
 	return n.value, o
 }
 
+// The owned TOML 1.0 decoder serves only this closed profile. Independent parse
+// ceilings bound resources above the tighter post-parse shape limits. Large
+// valid numeric values retain their type; only integer 4194304 is admissible.
 type tomlDecoder struct {
 	text       string
 	pos, nodes int
@@ -522,6 +527,8 @@ func (p *tomlDecoder) value(depth int) *tomlNode {
 	return &tomlNode{value: value}
 }
 
+// DecodeTOML exposes the existing bounded, duplicate-refusing TOML decoder.
+// Callers own the accepted schema; parsing never evaluates commands.
 func DecodeTOML(data []byte) (map[string]any, bool) {
 	value, _, ok := decodeProfileTOML(data)
 	return value, ok

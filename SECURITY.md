@@ -18,9 +18,11 @@ behavior.
 In scope:
 
 - the `kuku` binary and its command handling;
-- the documented installation steps; and
+- the documented installation steps;
 - the exported release bundle (payload integrity, tool pinning, and private
-  custody boundaries).
+  custody boundaries); and
+- a published binary that does not match a rebuild from the same public source
+  with the documented recipe.
 
 Out of scope:
 

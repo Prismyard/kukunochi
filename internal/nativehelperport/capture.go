@@ -10,6 +10,8 @@ import (
 	"unicode/utf8"
 )
 
+// ConfigSource carries an explicit environment; it never reads process-global
+// environment or executes Jujutsu. The zero environment fails closed.
 type ConfigSource struct{ Environment []string }
 
 func (c ConfigSource) env(k string) (string, bool) {
@@ -159,6 +161,12 @@ func (c ConfigSource) locations(b *captureBuilder) (string, error) {
 	return "standard", nil
 }
 
+// CheckHomeLayers validates the configuration sources that exist whatever the
+// repository is: the system and user layers, or the JJ_CONFIG entries. It
+// reads them exactly as a capture does and applies the same closed profile to
+// them, so every refusal it returns also refuses a Capture of any workspace
+// under the same environment. A nil result says nothing about a repository:
+// its own sources and the protection aliases are only seen by Capture.
 func (c ConfigSource) CheckHomeLayers() error {
 	b := captureBuilder{locations: []object{}, records: []object{}, sources: []source{}}
 	if _, err := c.locations(&b); err != nil {
@@ -442,6 +450,8 @@ func stableCapturePair(capture func() (object, error)) (object, error) {
 	return second, nil
 }
 
+// Capture performs two complete descriptor-rooted captures and emits the same
+// one-line ASCII, sorted-key JSON contract as capture.v2.
 func (c ConfigSource) Capture(workspace, profile string) ([]byte, error) {
 	v, err := c.stableCapture(workspace, profile)
 	if err != nil {

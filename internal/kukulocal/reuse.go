@@ -49,6 +49,8 @@ type localGreenSource struct {
 	Checks []land.LocalCheckResult `json:"checks"`
 }
 
+// Reuse is an explicit cooperative deterministic-check contract, not a claim
+// that host libraries, subprocess tools, networks or mutable data are fenced.
 func localCommittedChecks(ctx context.Context, d settings.DTO, policySHA string, candidate *bundle.PortableTree, specs []land.LocalCheckSpec, streams guardruntime.Streams) ([]land.LocalCheckResult, error) {
 	if d.Qualification.Qualification == nil || d.Qualification.Qualification.GreenReuse == "" {
 		return runLocalCommittedChecks(ctx, d, candidate, specs, streams)

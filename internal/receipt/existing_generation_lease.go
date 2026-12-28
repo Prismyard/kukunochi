@@ -12,6 +12,12 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// AcquireExistingGenerationLease takes the existing receipt flock without
+// initializing a Store. The caller must already own the 0700 root and its
+// lawful existing generation lock (generationlock.Safe). The caller owns the
+// idempotent release and may use the lease across reads until release. Release
+// explicitly unlocks and closes the descriptor. This lease supports no child
+// flock inheritance. Contention returns ErrLockHeld.
 func AcquireExistingGenerationLease(ctx context.Context, path string) (*GenerationLease, func() error, error) {
 	if ctx == nil {
 		return nil, nil, fmt.Errorf("%w: nil lease acquisition context", ErrStore)
@@ -83,6 +89,7 @@ func existingLockObject(info os.FileInfo) (existingLeaseIdentity, bool) {
 	return existingLeaseIdentity{id, st.Gid, st.Size, sysport.Mtim(st), sysport.Ctim(st)}, true
 }
 
+// Sample both objects through a physical root and preserve lookup and close errors.
 func sampleExistingLease(path string) (sample existingLeaseSample, err error) {
 	root, info, err := state.OpenReadRoot(path)
 	if err != nil {

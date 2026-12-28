@@ -12,6 +12,8 @@ const quoteWordScript = "emulate -L zsh\nvalue=$1\nprint -r -- ${(q-)value}"
 
 var ErrQuoteWord = errors.New("zsh legacy word-quote observation failed")
 
+// QuoteWord observes G's locale-sensitive ${(q-)value}, not shell_paste_word.
+// The operand remains argv data and can never become shell source.
 func QuoteWord(ctx context.Context, cwd, value string, environment []string) (string, error) {
 
 	if len(value) > 4*4096 || bytes.IndexAny([]byte(value), "\x00\r\n") >= 0 {

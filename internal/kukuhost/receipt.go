@@ -9,6 +9,9 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Receipt records the host's exact successful move and post-update observation.
+// The fingerprint binds the actor and the bytes submitted as well as the tips,
+// and PolicyDigest/CheckIDs bind the verified host check configuration and tools.
 type Receipt struct {
 	RequestID    string   `json:"request_id"`
 	Fingerprint  string   `json:"fingerprint"`
@@ -64,6 +67,7 @@ func validPolicyBinding(policyDigest string, checkIDs []string) error {
 	return nil
 }
 
+// Validate checks the complete binding before a result is stored or returned.
 func (r Result) Validate() error {
 	if err := r.Submission.Validate(); err != nil {
 		return err
@@ -107,6 +111,8 @@ func (r Result) Validate() error {
 	return nil
 }
 
+// validateFor binds the evidence to the request's own tips: the observed tip is the candidate for
+// CONTAINS_CANDIDATE and the expected tip for AT_EXPECTED_ABANDONED. Nothing here can name a landing.
 func (r *Recovery) validateFor(s Submission) error {
 	if r == nil {
 		return errors.New("reconciled result lacks recovery evidence")

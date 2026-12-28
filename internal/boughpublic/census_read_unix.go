@@ -260,6 +260,9 @@ func censusReadSpan(ctx context.Context, history *os.File, length uint64, span S
 	return raw, nil
 }
 
+// ReadSnapshot captures a cooperating publisher's fixed checkpoint. It neither
+// audits every old frame nor authenticates unsigned history against same-UID
+// replacement or rollback of both custody roots.
 func ReadSnapshot(ctx context.Context, roots Roots, evidence DutyVerifier) (snapshot Snapshot, fault *Fault) {
 	if ctx == nil || !censusAbsolute(roots.Boughs) || !censusAbsolute(roots.State) || !isHex(roots.RepositorySHA256, 64) || overlap(roots.Boughs, roots.State) {
 		return Snapshot{}, &Fault{Code: "UNVERIFIED", Reason: "invalid census roots"}
@@ -619,6 +622,9 @@ func censusHistoryTransition(previous Live, origin Event, oldRow Row, eventSpan 
 	return validateUpdate(previous, origin.Phase, PhaseUpdate{Phase: event.Phase, Epoch: event.Epoch, Base: event.Base, Head: event.Head, Proofs: proofs})
 }
 
+// ReadRetainedOperation validates canonical custody and anchored chronology,
+// not native receipt authority. Native/duty owners must still validate proof
+// payloads before a recovery consumer treats the operation as accomplished.
 func ReadRetainedOperation(ctx context.Context, roots Roots, snapshot Snapshot, key Generation, intentSHA256 string) (Live, Event, *Fault) {
 	if ctx == nil || !snapshot.valid || snapshot.evidence == nil || !validateKey(key) || !isHex(intentSHA256, 64) {
 		return Live{}, Event{}, &Fault{Code: "UNVERIFIED", Reason: "retained operation requires a complete capture and exact identity"}

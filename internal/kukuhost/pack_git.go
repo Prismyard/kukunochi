@@ -12,12 +12,18 @@ import (
 	"github.com/prismyard/kukunochi/internal/helpers"
 )
 
+// ErrCandidateTopology means committed objects were read successfully and the
+// candidate was observed to violate the client's linear-descendant policy.
+// It does not describe a host response or establish any prior request's state.
 var ErrCandidateTopology = errors.New("candidate topology refused")
 
 func gitProcess(ctx context.Context, repository GitRepository, arguments []string, input []byte, outputLimit int) helpers.ProcessResult {
 	return runGitProcess(ctx, repository, arguments, input, outputLimit, nil, false)
 }
 
+// gitMover runs the one Git command that can move the designated reference.
+// It is contained: its descendants are killed and reaped even if this receiver
+// dies, and fence, when present, stays open in them until that cleanup ends.
 func gitMover(ctx context.Context, repository GitRepository, arguments []string, fence *os.File) helpers.ProcessResult {
 	var extraFiles []*os.File
 	if fence != nil {
@@ -61,6 +67,9 @@ func gitProcessError(operation string, result helpers.ProcessResult) error {
 	return nil
 }
 
+// BuildPack exports precisely the candidate closure that is absent from the
+// expected commit. It reads committed objects only and never creates a ref.
+// The returned bytes are retained by the caller for every retry of one request.
 func BuildPack(ctx context.Context, repository GitRepository, expected, candidate string) ([]byte, error) {
 	if err := repository.valid(); err != nil {
 		return nil, err
@@ -101,6 +110,9 @@ func BuildPack(ctx context.Context, repository GitRepository, expected, candidat
 	return append([]byte(nil), result.Stdout...), nil
 }
 
+// ImportPack admits objects without creating or moving any reference. A thin
+// pack is completed only from objects already held by the designated host.
+// Re-importing identical bytes is safe and supports pre-effect recovery.
 func (repository GitRepository) ImportPack(ctx context.Context, pack []byte) error {
 	if err := repository.verifyStandaloneStore(ctx); err != nil {
 		return err

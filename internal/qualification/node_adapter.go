@@ -137,6 +137,7 @@ func (a NodeAdapter) ValidateHost(m HostTransport) error {
 	return nil
 }
 
+// ReadNodeAdapter opens immutable sidecar custody without following any alias.
 func ReadNodeAdapter(ref TransportFile) (NodeAdapter, []byte, error) {
 	if !transportPath(ref.Path) || !runnerHex(ref.SHA256, 64) || filepath.Base(ref.Path) != ref.SHA256+".node-adapter.json" {
 		return NodeAdapter{}, nil, ErrTransport

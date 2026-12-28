@@ -1,3 +1,5 @@
+// Package readwork schedules bounded independent reads within one observation
+// phase. It neither caches evidence nor moves work across transaction barriers.
 package readwork
 
 import (
@@ -9,10 +11,19 @@ const MaxWorkers = 16
 
 type serialKey struct{}
 
+// WithSerial is a fixture control for attributing this scheduler's effect while
+// keeping the binary, environment and other worker budgets identical. Product
+// entry points never attach it.
 func WithSerial(ctx context.Context) context.Context {
 	return context.WithValue(ctx, serialKey{}, true)
 }
 
+// Each reads at most workers items concurrently and accepts their results in
+// ascending index order. The first read or acceptance failure in that order is
+// returned, not the fastest failure. Later reads may already have started, so
+// read must be independent and side-effect-free. Acceptance is synchronous.
+// Every started read is cancelled and joined before return or propagated panic.
+// Result memory and outstanding work are O(workers), not O(count).
 func Each[T any](ctx context.Context, workers, count int, read func(context.Context, int) (T, error), accept func(int, T) error) error {
 	if serial, _ := ctx.Value(serialKey{}).(bool); serial || workers < 1 {
 		workers = 1

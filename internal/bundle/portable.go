@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -17,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"github.com/prismyard/kukunochi/internal/gitobject"
@@ -29,6 +31,8 @@ const DefaultPortableMaxBytes int64 = 256 << 20
 
 var ErrPortable = errors.New("portable clean tree refused")
 
+// ErrTrackedSourceChanged identifies an observed difference in a staged
+// tracked path. An inability to read or inspect that path is a separate error.
 var ErrTrackedSourceChanged = fmt.Errorf("%w: tracked source changed", ErrPortable)
 
 func trackedPathError(name string, err error) error {
@@ -38,6 +42,8 @@ func trackedPathError(name string, err error) error {
 	return fmt.Errorf("%w: inspect %q: %w", ErrPortable, name, err)
 }
 
+// ErrSourceBound marks a tree whose tracked bytes exceed the build's bound. It
+// also matches ErrPortable; its text is the established refusal sentence.
 var ErrSourceBound = errors.New("portable clean tree exceeds its source byte bound")
 
 type sourceBoundError struct{ bound int64 }
@@ -102,6 +108,8 @@ func (t *PortableTree) CanonicalManifest() []byte {
 	return []byte(t.canonical)
 }
 
+// BuildPortable reads verified objects, never checkout bytes or Git commands.
+// A zero byte bound selects DefaultPortableMaxBytes. No accepted path is omitted.
 func BuildPortable(ctx context.Context, gitDir, commit string, maxBytes int64) (result *PortableTree, resultErr error) {
 	if !filepath.IsAbs(gitDir) || !hexID(commit, 40) {
 		return nil, fmt.Errorf("%w: absolute Git directory and full lowercase SHA-1 commit required", ErrPortable)
@@ -199,6 +207,8 @@ func BuildPortable(ctx context.Context, gitDir, commit string, maxBytes int64) (
 	return &PortableTree{gitDir: gitDir, commit: commit, tree: m.Tree, entries: rows, canonical: string(raw), digest: hex.EncodeToString(sum[:]), byteCount: m.Bytes}, nil
 }
 
+// The native object reader supplies verified raw trees. Walking them here also
+// catches empty directory records, which a flattened leaf listing would omit.
 func portableEntries(ctx context.Context, store *gitobject.Store, tree string) ([]objectEntry, error) {
 	rows := make([]objectEntry, 0)
 	count := 0
@@ -268,6 +278,8 @@ func portableSafeLink(name, target string) bool {
 	return utf8.ValidString(target) && safeLink(name, target)
 }
 
+// Resolve components in filesystem order: a symlink before '..' must expand
+// before that component is evaluated. Lexical path.Clean alone is insufficient.
 func portableResolveLink(name string, links map[string]string) error {
 	todo := strings.Split(path.Join(path.Dir(name), "."), "/")
 	todo = append(todo, strings.Split(links[name], "/")...)
@@ -311,6 +323,8 @@ func portableBlob(ctx context.Context, store *gitobject.Store, row objectEntry) 
 	return object.Data, nil
 }
 
+// ReadFile returns the exact committed blob, not a checkout file, and never
+// follows a symlink. The explicit bound also applies to zero-length files.
 func (t *PortableTree) ReadFile(name string, maxBytes int64) (data []byte, resultErr error) {
 	if t == nil || !safePath(name) || maxBytes < 0 {
 		return nil, fmt.Errorf("%w: invalid file request", ErrPortable)
@@ -354,10 +368,14 @@ func (t *PortableTree) directories() []string {
 	return dirs
 }
 
+// Stage requires a new absolute root, creates it privately, writes one verified
+// blob at a time, creates links last, then independently verifies the full tree.
 func (t *PortableTree) Stage(ctx context.Context, directory string) error {
 	return t.StageTracked(ctx, directory, nil)
 }
 
+// StageTracked reports each newly created entry, relative to directory ("."
+// for the root), before creating the next. A failing stage may be partial.
 func (t *PortableTree) StageTracked(ctx context.Context, directory string, created func(string, os.FileInfo) error) (resultErr error) {
 	if t == nil || !filepath.IsAbs(directory) || filepath.Clean(directory) != directory || directory == string(filepath.Separator) {
 		return fmt.Errorf("%w: new absolute clean root required", ErrPortable)
@@ -545,10 +563,14 @@ func portableSameFile(a, b os.FileInfo) bool {
 	return ok && ok2 && x.Dev == y.Dev && x.Ino == y.Ino && x.Mode == y.Mode && x.Size == y.Size && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
 
+// Verify compares every leaf, implicit directory, mode, and byte, refusing extra
+// paths (including empty directories) and unsafe or changed symlink chains.
 func (t *PortableTree) Verify(ctx context.Context, directory string) error {
 	return t.verify(ctx, directory, false)
 }
 
+// VerifyTracked permits untracked check outputs but still verifies every
+// committed byte, type, mode, physical parent directory, and symlink chain.
 func (t *PortableTree) VerifyTracked(ctx context.Context, directory string) error {
 	return t.verify(ctx, directory, true)
 }
@@ -741,4 +763,164 @@ func (t *PortableTree) verify(ctx context.Context, directory string, trackedOnly
 		return fmt.Errorf("%w: tree root changed while verifying", ErrTrackedSourceChanged)
 	}
 	return ctx.Err()
+}
+
+// WriteArchive emits a deterministic PAX tar stream of t's committed blobs matching
+// the exact member format that ExtractPortableForRunner verifies against
+// t.CanonicalManifest().
+func (t *PortableTree) WriteArchive(ctx context.Context, w io.Writer) (resultErr error) {
+	if t == nil {
+		return fmt.Errorf("%w: nil portable tree", ErrPortable)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	store, err := gitobject.Open(t.gitDir)
+	if err != nil {
+		return fmt.Errorf("%w: object store: %v", ErrPortable, err)
+	}
+	defer func() {
+		if err := store.Close(); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("%w: object store: %v", ErrPortable, err))
+		}
+	}()
+	tw := tar.NewWriter(w)
+	const maxPrefetchBlob = 8 << 20
+	workers := min(runtime.GOMAXPROCS(0), readwork.MaxWorkers)
+	err = readwork.Each(ctx, workers, len(t.entries), func(ctx context.Context, i int) ([]byte, error) {
+		if t.entries[i].Bytes > maxPrefetchBlob {
+			return nil, nil
+		}
+		return portableBlob(ctx, store, t.entries[i])
+	}, func(i int, data []byte) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		r := t.entries[i]
+		if data == nil {
+			var rerr error
+			data, rerr = portableBlob(ctx, store, r)
+			if rerr != nil {
+				return rerr
+			}
+		}
+		h := &tar.Header{
+			Name:     r.Path,
+			Mode:     0644,
+			Size:     r.Bytes,
+			Typeflag: tar.TypeReg,
+			ModTime:  time.Unix(0, 0),
+			Format:   tar.FormatPAX,
+		}
+		if r.Mode == "100755" {
+			h.Mode = 0755
+		}
+		if r.Mode == "120000" {
+			h.Mode = 0777
+		}
+		if err := tw.WriteHeader(h); err != nil {
+			return err
+		}
+		n, err := tw.Write(data)
+		if err != nil || int64(n) != r.Bytes {
+			return fmt.Errorf("%w: incomplete portable blob %q: %v", ErrPortable, r.Path, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return tw.Close()
+}
+
+// DecodePortableManifest validates and decodes a canonical PortableTree manifest.
+func DecodePortableManifest(canonical []byte) (Manifest, error) {
+	var m Manifest
+	if len(canonical) == 0 || len(canonical) > MaxManifestBytes {
+		return m, fmt.Errorf("%w: portable manifest size out of bounds", ErrPortable)
+	}
+	dec := json.NewDecoder(bytes.NewReader(canonical))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
+		return Manifest{}, fmt.Errorf("%w: decode portable manifest: %v", ErrPortable, err)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return Manifest{}, fmt.Errorf("%w: portable manifest trailing data", ErrPortable)
+	}
+	if m.Schema != PortableSchema || !hexID(m.Commit, 40) || !hexID(m.Tree, 40) {
+		return Manifest{}, fmt.Errorf("%w: unsupported portable manifest header", ErrPortable)
+	}
+	if m.Paths != len(m.Entries) || m.Paths < 0 || m.Paths > MaxPaths || m.Bytes < 0 {
+		return Manifest{}, fmt.Errorf("%w: portable manifest counts invalid", ErrPortable)
+	}
+	var total int64
+	previous := ""
+	for _, row := range m.Entries {
+		if !safePath(row.Path) || (previous != "" && previous >= row.Path) {
+			return Manifest{}, fmt.Errorf("%w: portable manifest path order or safety invalid %q", ErrPortable, row.Path)
+		}
+		previous = row.Path
+		if row.Mode != "100644" && row.Mode != "100755" && row.Mode != "120000" {
+			return Manifest{}, fmt.Errorf("%w: portable manifest unsupported mode %q", ErrPortable, row.Mode)
+		}
+		if row.Bytes < 0 || !hexID(row.SHA256, 64) {
+			return Manifest{}, fmt.Errorf("%w: portable manifest entry invalid %q", ErrPortable, row.Path)
+		}
+		total += row.Bytes
+	}
+	if total != m.Bytes {
+		return Manifest{}, fmt.Errorf("%w: portable manifest byte sum mismatch", ErrPortable)
+	}
+	reencoded, err := json.Marshal(m)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if !bytes.Equal(append(reencoded, '\n'), canonical) {
+		return Manifest{}, fmt.Errorf("%w: portable manifest is not canonical", ErrPortable)
+	}
+	return m, nil
+}
+
+// ExtractPortableForRunner extracts a PortableTree tar stream into a new
+// receiver directory, verifying every archive member against canonical.
+func ExtractPortableForRunner(ctx context.Context, input io.Reader, directory string, canonical []byte) error {
+	m, err := DecodePortableManifest(canonical)
+	if err != nil {
+		return err
+	}
+	if err := os.Mkdir(directory, 0700); err != nil {
+		return fmt.Errorf("%w: receiver root must be new: %v", ErrPortable, err)
+	}
+	r, err := os.OpenRoot(directory)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return extractRunnerArchive(ctx, input, r, m)
+}
+
+// VerifyManifestTree verifies that every tracked file, mode, symlink, and parent
+// directory in directory still matches canonicalManifest (accepting both
+// PortableSchema and bundle Schema), while permitting untracked check outputs.
+func VerifyManifestTree(ctx context.Context, directory string, canonicalManifest []byte) error {
+	m, err := DecodePortableManifest(canonicalManifest)
+	if err != nil {
+		var berr error
+		m, berr = DecodeManifest(canonicalManifest)
+		if berr != nil {
+			return err
+		}
+	}
+	entries := make([]objectEntry, len(m.Entries))
+	for i, row := range m.Entries {
+		entries[i] = objectEntry{Entry: row}
+	}
+	pt := &PortableTree{
+		commit:    m.Commit,
+		tree:      m.Tree,
+		entries:   entries,
+		byteCount: m.Bytes,
+	}
+	return pt.verify(ctx, directory, true)
 }

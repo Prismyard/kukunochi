@@ -1,3 +1,5 @@
+// Package transition coordinates intent, final reobservation, effect, and
+// terminal custody. Vocabulary, observations, publication and policy are injected.
 package transition
 
 import "context"
@@ -5,6 +7,8 @@ import "context"
 type Step func(context.Context) error
 type Failure func(context.Context, error) error
 
+// Ladder is extracted from the admitted transaction. Cancellation can refuse
+// before effect; once an effect may start, reconciliation retains custody.
 type Ladder struct {
 	Publish, Reobserve, Attempt, Terminal Step
 	Refuse, Abort, Unknown                Failure

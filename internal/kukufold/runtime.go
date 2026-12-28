@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/prismyard/kukunochi/internal/kukutrain/journal"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -24,8 +25,13 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// publicationLeaseWait bounds how long a publication interval waits for the
+// repository's generation lease while another cooperating writer holds it.
 var publicationLeaseWait = generationlock.RepositoryWait
 
+// RuntimeLocks retains the original ID handle across checks, and takes only
+// the existing receipt generation lock for each short publication interval.
+// Neither path initializes a directory, record or lock file.
 type RuntimeLocks struct {
 	mu         sync.Mutex
 	roots      boughpublic.Roots
@@ -60,6 +66,9 @@ func (l *RuntimeLocks) Publication(ctx context.Context) (Lease, error) {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
+		return nil, errors.Join(err, lease.Close())
+	}
+	if err = journal.CheckPublication(lease, l.receipts); err != nil {
 		return nil, errors.Join(err, lease.Close())
 	}
 	l.mu.Lock()
@@ -134,6 +143,8 @@ func (l *RuntimeLocks) recheck(key boughpublic.Generation) error {
 	return held.held.Recheck()
 }
 
+// RuntimeAdmission adapts one source-owned observation lifetime to the frozen
+// fold port. It never accepts a caller-provided approval or read callback.
 type RuntimeAdmission struct {
 	observation *kukulocal.PublicBoughObservation
 }
@@ -162,6 +173,11 @@ var (
 	ErrRuntimeNetwork     = errors.New("public fold requires the D/T2 ordered apply and RELEASE owner")
 	ErrRuntimeSuccessor   = errors.New("public fold successor lifecycle owner unavailable")
 	ErrRuntimeIntegration = errors.New("exact prior fold integration evidence unavailable")
+
+	// These describe the primary move for diagnostics only. Neither proves
+	// completion or permits the Bough to advance.
+	ErrPrimaryMoveUncertain = errors.New("the primary bookmark may already have moved, but Kuku could not verify completion")
+	ErrPrimaryReceiptHeld   = errors.New("history confirms the primary bookmark moved, but the fold lacks an APPLIED receipt")
 )
 
 type runtimePrepared struct {
@@ -173,6 +189,10 @@ type runtimePrepared struct {
 	successor     []byte
 }
 
+// RuntimeTransitions composes the existing sealed fold preparation with the
+// actual non-projecting native transaction. It does not invent a network,
+// successor or already-integrated receipt vocabulary. Missing owner joins
+// refuse before preparation/effect, retaining the original public request.
 type RuntimeTransitions struct {
 	mu            sync.Mutex
 	configuration settings.Configuration
@@ -381,14 +401,26 @@ func (r *RuntimeTransitions) Execute(ctx context.Context, p Preparation) (PhaseO
 	tx := r.transaction(retained.backend)
 	tx.Native = &retained.native
 	result, err := tx.Run(ctx, retained.prepared)
-	if err != nil {
+	if err = primaryExecutionError(result, err); err != nil {
 		return PhaseOutcome{}, err
-	}
-	if result.State != receipt.NonProjectingApplied {
-		return PhaseOutcome{}, errors.New("native transaction did not establish exact APPLIED outcome")
 	}
 	return r.recoverPrimary(ctx, p.Binding, retained.backend, p.Native)
 }
+
+func primaryExecutionError(result land.TransactionResult, err error) error {
+	if result.State == receipt.NonProjectingApplied {
+		return err
+	}
+	if err == nil {
+		err = errors.New("native transaction did not establish exact APPLIED outcome")
+	}
+
+	if result.MutationTried {
+		return errors.Join(ErrPrimaryMoveUncertain, err)
+	}
+	return err
+}
+
 func (r *RuntimeTransitions) Integrated(ctx context.Context, b PhaseBinding, checks kukulocal.BoughCheckRun) (Preparation, PhaseOutcome, error) {
 	if err := r.binding(ctx, b); err != nil {
 		return Preparation{}, PhaseOutcome{}, err
@@ -397,6 +429,8 @@ func (r *RuntimeTransitions) Integrated(ctx context.Context, b PhaseBinding, che
 	return Preparation{}, PhaseOutcome{}, errors.Join(ErrRuntimeIntegration, errors.New("this original no-tree intent has no retained exact primary integration; content equality cannot establish application"))
 }
 
+// IntegratedRecord recognizes only an already completed exact fold. It does
+// not publish a second operation or manufacture primary proof from content.
 func (r *RuntimeTransitions) IntegratedRecord(ctx context.Context, row boughpublic.Live, main string, checks kukulocal.BoughCheckRun) (state.Reference, error) {
 	if r == nil || row.Intent.Kind != "fold" || row.Event.Phase != "complete" || row.Event.Head != main || row.Event.Base != main || row.Intent.Candidate != main || checks.ProfileSHA256 != r.configuration.Digest() || checks.Candidate.Commit != main || checks.Candidate.Tree != row.Intent.CheckedTree {
 		return state.Reference{}, errors.Join(ErrRuntimeIntegration, errors.New("no retained completed exact fold for the captured main and Bough; refusing before reservation"))
@@ -467,14 +501,24 @@ func (r *RuntimeTransitions) recoverPrimary(ctx context.Context, b PhaseBinding,
 	}
 	ref := state.Reference{Path: filepath.Join(r.store.Root(), id+".intent.json"), SHA256: state.Digest(raw)}
 	proof, err := r.transaction(backend).VerifyRetainedNonProjecting(ctx, native, ref)
-	if err != nil || proof.State != receipt.NonProjectingApplied || proof.TerminalState != receipt.NonProjectingApplied {
-		return PhaseOutcome{}, errors.Join(errors.New("original native receipt and full effect chronology are not APPLIED"), err)
+	if err = primaryRecoveryError(proof, err); err != nil {
+		return PhaseOutcome{}, err
 	}
 	var terminalRef string
 	if proof.Terminal.Path != "" && state.Hex(proof.Terminal.SHA256, 64) {
 		terminalRef = referenceText(proof.Terminal)
 	}
 	return PhaseOutcome{Binding: b, Proven: true, Native: append([]byte(nil), native...), Receipt: terminalRef}, nil
+}
+
+func primaryRecoveryError(proof land.NativeRecovery, err error) error {
+	if err == nil && proof.State == "PROVEN_EFFECT_RETAINED_HOLD" {
+		return fmt.Errorf("%w (terminal state %s, transaction %s)", ErrPrimaryReceiptHeld, proof.TerminalState, proof.TransactionID)
+	}
+	if err != nil || proof.State != receipt.NonProjectingApplied || proof.TerminalState != receipt.NonProjectingApplied {
+		return errors.Join(errors.New("original native receipt and full effect chronology are not APPLIED"), err)
+	}
+	return nil
 }
 
 func (r *RuntimeTransitions) PrimaryReceipt(ctx context.Context, _ boughpublic.Live, ref state.Reference) string {
@@ -556,6 +600,8 @@ func (r *RuntimeTransitions) originalProfile(i boughpublic.Intent) error {
 	return nil
 }
 
+// OpenRuntime is the sole product composition. Its closer owns all acquired
+// lifetimes and is idempotent; callers close it before reporting success.
 func OpenRuntime(ctx context.Context, cfg settings.Configuration, roots boughpublic.Roots) (engine Engine, closeRuntime func() error, err error) {
 	var observation *kukulocal.PublicBoughObservation
 	var store *receipt.Store
@@ -633,6 +679,7 @@ func runtimeProcessSpec(r land.PublicBoughProcessRequest) helpers.ProcessSpec {
 	return helpers.ProcessSpec{Path: r.Executable, Args: append([]string(nil), r.Args...), Env: append([]string(nil), r.Env...), Dir: r.Dir, Stdin: append([]byte(nil), r.Stdin...), ExtraFiles: append([]*os.File(nil), r.ExtraFiles...), OutputLimit: r.OutputLimit}
 }
 
+// Verify consumes the exact OFF invocation seal, including descendant teardown.
 func (p *runtimeOffProcess) OwnsContainedCheckOutputs() bool { return p.life != nil }
 func (p *runtimeOffProcess) Run(ctx context.Context, request land.PublicBoughProcessRequest) (land.PublicBoughProcessResult, error) {
 	var err error

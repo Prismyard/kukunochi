@@ -1,5 +1,10 @@
 package receipt
 
+// jsonKind and jsonOps are the deliberately narrow seam between receipt law
+// and the jq-compatible JSON substrate. Receipt validation owns schemas and
+// relations; the substrate owns parsing, duplicate handling, jq numeric
+// provenance, regular-expression behavior, equality, and canonical encoding.
+// Keeping the seam here prevents either layer from reimplementing the other.
 type jsonKind uint8
 
 const (

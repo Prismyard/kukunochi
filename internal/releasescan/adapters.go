@@ -29,6 +29,9 @@ const (
 	maxBuiltinTotalBytes  = 64 << 20
 )
 
+// Finding records one secret-safe finding. Zero characters of the secret are
+// preserved; SecretFingerprint is a per-report ephemeral-key HMAC-SHA256 for
+// intra-report deduplication only.
 type Finding struct {
 	Scanner           string `json:"scanner"`
 	RuleID            string `json:"rule_id"`
@@ -42,6 +45,7 @@ type Finding struct {
 	Description       string `json:"description,omitempty"`
 }
 
+// ScannerOutcome summarizes one adapter's execution inside a scan pass.
 type ScannerOutcome struct {
 	Name          string `json:"name"`
 	Status        string `json:"status"`
@@ -51,6 +55,7 @@ type ScannerOutcome struct {
 	Note          string `json:"note,omitempty"`
 }
 
+// Report is the canonical redacted output of a release-publishing scan.
 type Report struct {
 	Schema               string           `json:"schema"`
 	Status               string           `json:"status"`
@@ -65,12 +70,14 @@ type Report struct {
 	AllowlistedCount     int              `json:"allowlisted_count"`
 }
 
+// RunOptions carries runtime scan choices passed to each adapter.
 type RunOptions struct {
 	APIVerify      bool
 	Timeout        time.Duration
 	FingerprintKey []byte
 }
 
+// Scanner is the pluggable adapter boundary for external and opt-in scanners.
 type Scanner interface {
 	Name() string
 	Scan(ctx context.Context, targetDir string, cfg ScannerConfig, opts RunOptions) ([]Finding, string, string, error)
@@ -104,6 +111,10 @@ func newEphemeralReportKey() ([]byte, error) {
 	return key, nil
 }
 
+// RedactSecret computes a keyed HMAC-SHA256 fingerprint using Go stdlib
+// crypto/hmac with a per-report random key (never plain SHA-256, never a
+// fallback key) and returns a redacted token containing zero characters of raw
+// alongside its length class.
 func RedactSecret(key []byte, raw string) (snippet, lengthClass, fingerprint string, err error) {
 	if len(key) == 0 {
 		key, err = newEphemeralReportKey()
@@ -128,6 +139,8 @@ func formatScannerExitError(name string, rc int, stderr []byte) error {
 	return fmt.Errorf("%s exited with code %d (stderr redacted: %d lines, %d bytes)", name, rc, lineCount, len(stderr))
 }
 
+// RunScan executes all enabled scanners according to policy against targetDir
+// and returns the redacted Report, its canonical JSON bytes, and any gate error.
 func RunScan(ctx context.Context, targetDir string, policy Policy) (Report, []byte, error) {
 	if err := policy.Validate(); err != nil {
 		return Report{}, nil, err
@@ -259,6 +272,7 @@ func RunScan(ctx context.Context, targetDir string, policy Policy) (Report, []by
 	}
 }
 
+// DecodeReport strictly parses a canonical SCAN_REPORT.json payload.
 func DecodeReport(raw []byte) (Report, error) {
 	if len(raw) == 0 || len(raw) > maxReportBytes {
 		return Report{}, fmt.Errorf("%w: scan report empty or oversized", ErrPolicyInvalid)
@@ -278,11 +292,15 @@ func DecodeReport(raw []byte) (Report, error) {
 	return r, nil
 }
 
+// ReportDigest returns the lowercase SHA-256 hex digest of canonical report bytes.
 func ReportDigest(raw []byte) string {
 	h := sha256.Sum256(raw)
 	return hex.EncodeToString(h[:])
 }
 
+// VerifyReportForSigning enforces the release-publishing scan gate right before signing:
+// the scan report must bind the exact SHA256SUMS bytes in dir, report zero active findings,
+// and—when human_review is active—carry an exact --review-ack matching SHA256(reportRaw).
 func VerifyReportForSigning(dir string, reportRaw []byte, reviewAck string) (Report, error) {
 	report, err := DecodeReport(reportRaw)
 	if err != nil {
@@ -865,6 +883,9 @@ func parseLeaksArray(scannerName string, raw []byte, key []byte) ([]Finding, err
 	return out, nil
 }
 
+// parseKingfisherFindings reads Kingfisher's report, {"findings":[{"rule":{...},
+// "finding":{...}}]}. An answer in any other shape is an error: a scanner kuku
+// cannot read must never count as clean.
 func parseKingfisherFindings(raw, key []byte) ([]Finding, error) {
 	var report struct {
 		Findings *[]struct {
@@ -897,6 +918,8 @@ func parseKingfisherFindings(raw, key []byte) ([]Finding, error) {
 	return out, nil
 }
 
+// parseTitusFindings reads Titus's report, a list of matches whose snippets are
+// base64 and whose places are in "locations".
 func parseTitusFindings(raw, key []byte) ([]Finding, error) {
 	var matches []struct {
 		RuleID   string `json:"RuleID"`

@@ -1,3 +1,5 @@
+// Package plan holds immutable, canonical landing intent. A plan digest is an
+// acknowledgement of its exact rows, not a qualification, receipt or authority.
 package plan
 
 import (
@@ -45,6 +47,16 @@ type Predecessor struct {
 	Base                string `json:"base"`
 }
 
+// PendingPredecessor links a speculatively stacked train to a predecessor whose
+// qualification digest does not yet exist while that predecessor is QUALIFYING.
+// Fold-time RebindQueued resolves RowID to its LANDED queue row and verifies
+// the predecessor's qualification record and receipt-bound annex.
+//
+// Rollback contract: this field is omitted (omitempty) when QualificationConcurrency <= 1.
+// Older guards' strict plan.Decode (DisallowUnknownFields) rejects plans carrying
+// pending_predecessor, so rolling back below this guard version after enabling
+// QualificationConcurrency > 1 requires draining all in-flight
+// QUALIFYING/QUALIFIED stacked trains to terminal states first.
 type PendingPredecessor struct {
 	RowID      string `json:"row_id"`
 	PlanSHA256 string `json:"plan_sha256"`
@@ -57,6 +69,9 @@ type TrainBinding struct {
 	PhysicalBase string              `json:"physical_base"`
 }
 
+// View is a detached, machine-readable snapshot. Mutating it cannot change a
+// Plan. AdmissionOrigin is caller_declared for explicit, validated declarations;
+// W3 never labels an observed merge guard_composed or derives its admissions.
 type View struct {
 	Schema             string              `json:"schema"`
 	Enforcement        string              `json:"enforcement"`
@@ -95,11 +110,16 @@ type Options struct {
 	Profile      Profile
 }
 
+// Plan has no exported mutable fields or importing constructor without a
+// digest. All byte/slice getters return copies. JSON is the committed payload.
 type Plan struct {
 	canonical string
 	digest    string
 }
 
+// New consumes the completed pre-lock ladder. Expected pointers and file hashes
+// come from observations, never caller expected-* strings or block parsing.
+// Root must call ObservePlan/Observe first; New is not another eligibility check.
 func New(prepared land.Prepared, options Options) (*Plan, error) {
 	view, err := newView(prepared, options)
 	if err != nil {
@@ -108,6 +128,8 @@ func New(prepared land.Prepared, options Options) (*Plan, error) {
 	return encode(view)
 }
 
+// newView constructs canonical metadata without publishing a Plan. Admission
+// belongs to encode, after each constructor attaches its final execution form.
 func newView(prepared land.Prepared, options Options) (View, error) {
 	observation := prepared.Observation
 	request := prepared.Request
@@ -148,6 +170,8 @@ func newView(prepared land.Prepared, options Options) (View, error) {
 	return canonicalView(view)
 }
 
+// NewTrain consumes the same completed ladder, with its separately observed
+// physical base, and the closed JJ composition's exact creation proof.
 func NewTrain(prepared land.Prepared, options Options, composition jj.TrainComposition, physicalBase string, predecessor *Predecessor) (*Plan, error) {
 	v, err := newView(prepared, options)
 	if err != nil {
@@ -163,6 +187,13 @@ func NewTrain(prepared land.Prepared, options Options, composition jj.TrainCompo
 	return encode(v)
 }
 
+// NewStackedTrain consumes the same completed ladder as NewTrain, binding a
+// speculative pending predecessor link whose qualification digest does not yet
+// exist. Fold-time RebindQueued resolves the predecessor's LANDED queue row and
+// validates its qualification record and receipt-bound annex.
+// Only emitted when QualificationConcurrency > 1; rolling back below this
+// guard version requires draining all in-flight QUALIFYING/QUALIFIED stacked
+// trains to terminal states first (older guards reject pending_predecessor).
 func NewStackedTrain(prepared land.Prepared, options Options, composition jj.TrainComposition, physicalBase string, pending *PendingPredecessor) (*Plan, error) {
 	if pending == nil {
 		return nil, invalid("pending predecessor is required")
@@ -203,6 +234,8 @@ func (p *Plan) View() View {
 	return view
 }
 
+// LandRequest is structured input for fresh W4 revalidation. It is not proof
+// that repository state still matches the plan or that checks have run.
 func (p *Plan) LandRequest() land.Request {
 	v := p.View()
 	rows := make([]land.HashRow, 0, len(v.SHA256Rows))
@@ -218,6 +251,9 @@ func (p *Plan) LandRequest() land.Request {
 	}
 }
 
+// Decode requires the externally acknowledged digest and exact canonical bytes.
+// Empty, unknown-field, duplicate-field, reordered and tampered inputs refuse.
+// A freshly computed digest does not let a caller assert guard composition.
 func Decode(raw []byte, expectedSHA256 string) (*Plan, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil, invalid("empty plan")

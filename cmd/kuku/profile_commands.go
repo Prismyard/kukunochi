@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/prismyard/kukunochi/internal/kukucheck"
 	"github.com/prismyard/kukunochi/internal/kukulocal"
@@ -23,9 +24,23 @@ type landAdapter func(context.Context, string, string, string, string, []string,
 type rollbackAdapter func(context.Context, string, string, string, string, []string, bool, guardruntime.Streams) int
 type boughAdapter func(context.Context, string, []string, io.Writer, io.Writer) int
 
+// Installation adapters are linked by source, never selected by environment.
 var installedLandAdapter landAdapter
 var installedRollbackAdapter rollbackAdapter
 var installedBoughAdapter boughAdapter
+
+// --wait alone does not consume the following commit or revision name.
+func localLandWait(arg string) (time.Duration, bool) {
+	if arg == "--wait" {
+		return 30 * time.Second, true
+	}
+	raw, ok := strings.CutPrefix(arg, "--wait=")
+	if !ok || len(raw) > 32 {
+		return 0, false
+	}
+	bound, err := time.ParseDuration(raw)
+	return bound, err == nil && bound > 0 && bound <= land.MaxLocalLandWait
+}
 
 func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) int {
 	isRollback := args[0] == "rollback"
@@ -38,6 +53,15 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 	for len(args) > 0 {
 		arg := args[0]
 		args = args[1:]
+		if arg == "--wait" || strings.HasPrefix(arg, "--wait=") {
+			bound, ok := localLandWait(arg)
+			if !ok || isRollback || isQualify || seen["--wait"] {
+				return usageRefusal(diag, "invalid or repeated --wait", "use --wait (30s) or --wait=DURATION once with local land, for a positive duration up to 5m")
+			}
+			seen["--wait"] = true
+			ctx = land.WithLocalLandWait(ctx, bound)
+			continue
+		}
 		if arg == "--json" {
 			if json {
 				return usageRefusal(diag, "duplicate --json", "supply each singleton option once")
@@ -102,32 +126,34 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 			if errors.As(err, &pErr) {
 				return kukulocal.WriteResult(land.LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: candidate}, err, json, guardruntime.Streams{Stdout: out, Stderr: diag})
 			}
-			fmt.Fprintf(diag, "kuku: PROJECT_CONFIG_REFUSED: %q\n", err.Error())
-			return 1
+			return writeRefusal(diag, "PROJECT_CONFIG_REFUSED", err, "run kuku init here or pass --profile FILE@SHA256")
 		}
 	}
 	if _, err := state.ParseReference(reference); err != nil {
 		return usageRefusal(diag, "invalid --profile: "+err.Error(), "use an immutable settings FILE@SHA256 reference")
 	}
-	if seen["--compare-check"] {
+	if seen["--compare-check"] || seen["--wait"] {
 		ref, _ := state.ParseReference(reference)
 		configuration, err := settings.Load(ref)
 		if err != nil || configuration.View().JJ.Provenance != settings.LocalBytePin {
+			if seen["--wait"] {
+				return usageRefusal(diag, "--wait requires a native local profile", "select the local profile or omit --wait")
+			}
 			return usageRefusal(diag, "--compare-check requires a native local profile", "select the local profile or omit the comparison")
 		}
 	}
 	streams := guardruntime.Streams{Stdin: nil, Stdout: out, Stderr: diag}
 	if !state.Hex(expected, 40) || !isRollback && !isQualify && !state.Hex(candidate, 40) || isRollback && !state.Hex(restore, 40) {
-		if expected == "" {
-			expected = "main"
-		}
 		ref, _ := state.ParseReference(reference)
 		configuration, err := settings.Load(ref)
 		if err != nil {
-			fmt.Fprintf(diag, "kuku: PROFILE_REFUSED: %q\n", err.Error())
+			fmt.Fprintf(diag, "kuku: PROFILE_REFUSED: %q\nfix: select a readable immutable --profile FILE@SHA256 or rerun kuku init\n", err.Error())
 			return usageRefusal(diag, "immutable profile could not be read", "select the current project profile")
 		}
 		d := configuration.View()
+		if expected == "" {
+			expected = d.Lines().Primary
+		}
 
 		if d.JJ.Provenance == settings.LocalBytePin {
 			names := []string{expected}
@@ -142,8 +168,7 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 				if kukulocal.ToolRemedy(err) != "" {
 					return kukulocal.WriteResult(land.LocalResult{}, err, json, streams)
 				}
-				fmt.Fprintf(diag, "kuku: REVISION_REFUSED: %q\n", diagnosticError(err))
-				return 1
+				return writeRefusal(diag, "REVISION_REFUSED", errors.New(diagnosticError(err)), "check the candidate and primary line names with jj log or pass full 40-hex commit IDs")
 			}
 			expected = values[0]
 			if !isRollback && !isQualify {
@@ -181,7 +206,7 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 			if d.Mode() != settings.LandingLocal || d.StonesMode() != settings.StonesOff {
 				legacy, err := kukulocal.LegacyPrimary(cfg)
 				if err != nil || !legacy || d.Policy != "house" {
-					fmt.Fprintln(diag, "kuku: BOUGH_SCOPE_UNVERIFIED: installed mover requires serialized public scope admission")
+					fmt.Fprintln(diag, "kuku: BOUGH_SCOPE_UNVERIFIED: installed mover requires serialized public scope admission\nfix: use a verified local profile or the serialized House route for this repository")
 					return 1
 				}
 			}
@@ -199,6 +224,8 @@ func runProfileCommand(ctx context.Context, args []string, out, diag io.Writer) 
 
 var errNoCheckProject = errors.New("no configured project for check defaults")
 
+// resolveProfileNames observes every symbolic input in one operation, using the
+// same admitted project, caller workspace and post-read check for land, check and worksets.
 func resolveProfileNames(ctx context.Context, reference, repository string, names []string, diag io.Writer) (result []string, resultErr error) {
 	binding, err := kukulocal.Open(ctx, reference)
 	if err != nil {
@@ -248,6 +275,8 @@ func resolveProfileNames(ctx context.Context, reference, repository string, name
 	return result, nil
 }
 
+// Fully explicit Git inputs never read project settings unless --profile
+// is selected. A profile contributes machine bindings, never a new policy.
 func inferCheckInputs(ctx context.Context, req *kukucheck.Request, reference string, diag io.Writer) error {
 	explicit := reference != ""
 	if !explicit {
@@ -322,7 +351,7 @@ func inferCheckInputs(ctx context.Context, req *kukucheck.Request, reference str
 	}
 	var names []string
 	if req.Base == "" {
-		names = append(names, "main")
+		names = append(names, d.Lines().Primary)
 	}
 	if req.Commit == "" {
 		names = append(names, "@-")

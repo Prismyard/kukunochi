@@ -23,15 +23,26 @@ const (
 	busySnapshotLimit = 256 << 20
 )
 
+// ObserveFamilies requires continuous caller-owned generation exclusion. It
+// neither takes a second lease nor opens a writer. Each transaction counts
+// once, including any validated generation intents awaiting a terminal.
+// Pending IDs indicate incomplete evidence, not proof of a running writer.
 func ObserveFamilies(ctx context.Context, root string, policy ValidationPolicy) (map[string]int, []string, error) {
 	counts, pending, _, err := ObserveFamiliesWithSnapshot(ctx, root, policy)
 	return counts, pending, err
 }
 
+// ObserveFamiliesWithSnapshot passes the very same validated raw records to
+// the caller for a reconciliation join under the same generation and queue
+// locks. A failed sample never returns a partial snapshot.
 func ObserveFamiliesWithSnapshot(ctx context.Context, root string, policy ValidationPolicy) (map[string]int, []string, RootSnapshot, error) {
 	return observeFamilies(ctx, root, policy, nil)
 }
 
+// LegacyPendingEvidence is supplied by a caller that has authenticated the
+// complete historical documents and their independent pins. All three file
+// digests cover exact bytes including final LF. The checkpoint is the refused
+// predecessor named by the intent, not a refreshed historical-link checkpoint.
 type LegacyPendingEvidence struct {
 	Pins                                           LegacyPendingPins
 	Checkpoint, Intent, Terminal                   []byte
@@ -39,6 +50,10 @@ type LegacyPendingEvidence struct {
 	TransactionID                                  string
 }
 
+// ObserveRetainedFamiliesWithSnapshot requires the same continuous generation
+// and queue locks as ObserveFamiliesWithSnapshot. This distinct entry also
+// requires a current caller-bound proof for the entire retained cohort. It
+// cannot authenticate its caller, settle an intent, or authorize a transition.
 func ObserveRetainedFamiliesWithSnapshot(ctx context.Context, root string, policy ValidationPolicy, evidence LegacyPendingEvidence) (map[string]int, []string, RootSnapshot, error) {
 	if ctx == nil {
 		return nil, nil, RootSnapshot{}, errLegacyPending
@@ -104,7 +119,7 @@ func busySnapshot(ctx context.Context, path string, expected existingLeaseSample
 		return snapshot, err
 	}
 	defer func() { err = errors.Join(err, dir.Close()) }()
-	snapshot = RootSnapshot{Root: path, State: PairHold}
+	snapshot = RootSnapshot{Root: path, State: PairHold, fullRoot: true}
 	remaining := int64(busySnapshotLimit)
 	seen := map[string]bool{}
 	samples := map[string]os.FileInfo{}
@@ -200,6 +215,9 @@ func busySnapshot(ctx context.Context, path string, expected existingLeaseSample
 	return snapshot, nil
 }
 
+// A zero-sized stat alone does not demonstrate an empty read. Sample the
+// opened descriptor on both sides of an explicit EOF and recheck its pathname
+// again with the other records at the end of the directory walk.
 func readPendingSample(root *os.Root, name string, before os.FileInfo) (sample LegacyPendingSample, err error) {
 	id, ok := existingLeaseObject(before, 0600)
 	if !ok || id.nlink != 1 || id.size != 0 {
@@ -252,6 +270,8 @@ func busyReadRecord(root *os.Root, name string, before os.FileInfo) (raw []byte,
 	return raw, nil
 }
 
+// EmptyObservationCounts names the six H1 reporting buckets even when a
+// two-edge initial census proves that no receipt directory exists.
 func EmptyObservationCounts() map[string]int {
 	return map[string]int{
 		string(FamilyDefaultDetach): 0, string(FamilyArchiveDetach): 0, string(FamilyDefaultRepair): 0,
@@ -262,16 +282,20 @@ func EmptyObservationCounts() map[string]int {
 func busyTransactions(ctx context.Context, snapshot RootSnapshot, policy ValidationPolicy) (map[string]int, []string, error) {
 	counts := EmptyObservationCounts()
 	terminals := map[string]bool{}
+	settlements := 0
 	for _, record := range snapshot.Records {
 		_, tx, kind, ok := classifyRecordName(record.Name)
 		if !ok {
 			return nil, nil, errors.New("unclassified receipt")
 		}
+		if kind == settlementRecord {
+			settlements++
+		}
 		if kind == TerminalRecord {
 			terminals[tx] = true
 		}
 	}
-	complete := RootSnapshot{Root: snapshot.Root, State: PairHold}
+	complete := RootSnapshot{Root: snapshot.Root, State: PairHold, fullRoot: snapshot.fullRoot}
 	var pending []string
 	for _, record := range snapshot.Records {
 		if err := ctx.Err(); err != nil {
@@ -321,11 +345,27 @@ func busyTransactions(ctx context.Context, snapshot RootSnapshot, policy Validat
 	if report.Err != nil {
 		return nil, nil, report.Err
 	}
-	if (len(complete.Records) == 0 && report.PairState != PairNoLocalEvidence) || (len(complete.Records) != 0 && report.PairState != PairClear) || len(report.Pairs)*2 != len(complete.Records) {
+	if (len(complete.Records) == 0 && report.PairState != PairNoLocalEvidence) || (len(complete.Records) != 0 && report.PairState != PairClear) || len(report.Pairs)*2+settlements != len(complete.Records) {
 		return nil, nil, errors.New("incomplete receipt validation")
 	}
-	for _, pair := range report.Pairs {
+	if err := countBusyPairs(counts, report.Pairs); err != nil {
+		return nil, nil, err
+	}
+	sort.Strings(pending)
+	return counts, pending, nil
+}
+
+// Keep corroborating pairs distinct in the validated inventory. The H1
+// observer reports them separately from the six transaction counters.
+func countBusyPairs(counts map[string]int, pairs []ValidatedPair) error {
+	if installedEvidence != nil {
+		if err := installedEvidence.checkCounts(pairs); err != nil {
+			return err
+		}
+	}
+	for _, pair := range pairs {
 		v := pair.SchemaVersion
+		bucket := pair.Family
 		supported := false
 		switch pair.Family {
 		case FamilyDefaultDetach, FamilyArchiveDetach, FamilyLocalRef:
@@ -336,16 +376,23 @@ func busyTransactions(ctx context.Context, snapshot RootSnapshot, policy Validat
 			supported = v == 1 || v == 2
 		case FamilyTrunkGeneration:
 			supported = v >= 2 && v <= 5
+			supported = supported && (pair.TerminalState != "PARTIAL" || installedEvidence != nil)
+		default:
+			if installedEvidence != nil && pair.Family == installedEvidence.family() {
+				supported = true
+				bucket = pair.Family
+			}
 		}
 		if !supported {
-			return nil, nil, errors.New("unsupported receipt schema")
+			return errors.New("unsupported receipt schema")
 		}
-		counts[string(pair.Family)]++
+		counts[string(bucket)]++
 	}
-	sort.Strings(pending)
-	return counts, pending, nil
+	return nil
 }
 
+// Supplied evidence is matched by the opt-in retained path only. Ordinary
+// family observation continues to refuse every unfinished publication.
 const legacyPendingCount = 14
 
 type pendingNameKind uint8
@@ -356,6 +403,7 @@ const (
 	nativePendingName
 )
 
+// These are name shapes only. Neither shape proves which writer created a file.
 func pendingName(name string) pendingNameKind {
 	suffix, ok := strings.CutPrefix(name, ".pending.")
 	if ok {
@@ -369,15 +417,20 @@ func pendingName(name string) pendingNameKind {
 	return otherPendingName
 }
 
+// LegacyPendingObject identifies an object in the supplied filesystem samples.
 type LegacyPendingObject struct {
 	Device, Inode uint64
 }
 
+// LegacyPendingStore binds the supplied receipt directory, lock and owner.
+// Comparing identities cannot demonstrate that a lock was held.
 type LegacyPendingStore struct {
 	Root, GenerationLock LegacyPendingObject
 	OwnerUID             uint32
 }
 
+// LegacyPendingEntry uses Go file modes and Unix nanoseconds. Timestamps are
+// compared exactly. No age, date range or filename grants an exemption.
 type LegacyPendingEntry struct {
 	Name             string
 	Object           LegacyPendingObject
@@ -388,6 +441,9 @@ type LegacyPendingEntry struct {
 	MTimeNS, CTimeNS int64
 }
 
+// LegacyPendingPins must come from an independent historical inventory.
+// ExtrasSHA256 binds the exact selected census.extras JSON array bytes, not
+// the checkpoint head digest or the cumulative census digest.
 type LegacyPendingPins struct {
 	Store        LegacyPendingStore
 	Entries      []LegacyPendingEntry
@@ -399,6 +455,10 @@ type LegacyPendingSample struct {
 	Raw   []byte
 }
 
+// CompareLegacyPendingEvidence requires exact, sorted, whole-set equality and
+// a frozen extra for every supplied file. The caller must establish checkpoint
+// provenance and inventory completeness independently. Success conveys no
+// settlement, writer inactivity, permission to mutate, or busy observation.
 func CompareLegacyPendingEvidence(pins LegacyPendingPins, store LegacyPendingStore, samples []LegacyPendingSample, extras []byte) error {
 	if pins.Store != store || store.Root.Inode == 0 || store.GenerationLock.Inode == 0 || store.Root == store.GenerationLock {
 		return errors.New("legacy pending store binding differs or is incomplete")
@@ -429,6 +489,8 @@ func CompareLegacyPendingEvidence(pins LegacyPendingPins, store LegacyPendingSto
 	return compareLegacyPendingExtras(extras, samples)
 }
 
+// Read the ordered [name, sha256] pairs directly. A fixed-size Go array would
+// silently discard extra fields. Other frozen extras do not prove membership.
 func compareLegacyPendingExtras(raw []byte, samples []LegacyPendingSample) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	delim := func(want json.Delim) bool {
@@ -471,6 +533,10 @@ func compareLegacyPendingExtras(raw []byte, samples []LegacyPendingSample) error
 
 var errLegacyPending = errors.New("retained pending receipt evidence differs or is incomplete")
 
+// The checkpoint producer uses Python sort_keys, compact separators and
+// ensure_ascii. Preserve arbitrary string fields (including trailing newlines
+// in revset aliases), non-BMP surrogate pairs and literal HTML characters.
+// The bytes returned here exclude the document LF.
 func pendingCanonical(v any) []byte {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
@@ -503,6 +569,8 @@ func pendingCanonical(v any) []byte {
 	return out
 }
 
+// All counts in the selected schemas are integers. Preserve exact integers
+// in unrelated nested fields as well, without converting through float64.
 func pendingNumbers(v any, depth int) bool {
 	if depth > 128 {
 		return false
@@ -545,6 +613,8 @@ func pendingNumbers(v any, depth int) bool {
 	return true
 }
 
+// Exact round trip rejects duplicate keys, alternate escaping, whitespace,
+// invalid surrogate pairs and trailing documents before selecting any fields.
 func pendingDocument(raw []byte) map[string]any {
 	if len(raw) == 0 || len(raw) > busyRecordLimit || !utf8.Valid(raw) {
 		return nil
@@ -622,6 +692,8 @@ func pendingRows(v any) ([][2]string, error) {
 	return rows, nil
 }
 
+// Match the refused v3 checkpoint only. The current verifier owns causal
+// history, alias evaluation, validator provenance and transaction semantics.
 func (e LegacyPendingEvidence) checkpointExtras(ctx context.Context, root, repo string) ([]byte, error) {
 	first, body, ok := bytes.Cut(e.Checkpoint, []byte{'\n'})
 	if !ok || len(body) > 0 && body[len(body)-1] != '\n' {
@@ -726,6 +798,10 @@ const (
 		"to account for this one historical link without altering its history."
 )
 
+// Bind the selected generation prestate to both members of the independently
+// pinned pair. This is a membership join only. The caller's historical-link
+// verifier remains responsible for authorization, neighbors, repository
+// history, tool identities and the contents of unrelated evidence fields.
 func (e LegacyPendingEvidence) historicalMembership(root, repo string) error {
 	intent := pendingDocument(bytes.TrimSuffix(e.Intent, []byte{'\n'}))
 	terminal := pendingDocument(bytes.TrimSuffix(e.Terminal, []byte{'\n'}))

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/prismyard/kukunochi/internal/releasescan"
@@ -25,7 +24,7 @@ func runScan(ctx context.Context, args []string, out, diag io.Writer) int {
 	initConfig := fs.String("init-config", "", "write a starter release-scan policy JSON file and exit")
 	humanReview := fs.String("human-review", "", "override human review gate: true (default) or false")
 	apiVerify := fs.Bool("api-verify", false, "opt in to live vendor API secret verification (off by default)")
-	outFile := fs.String("out", "", "optional path to write redacted SCAN_REPORT.json")
+	outFile := fs.String("out", "", "optional new path to write redacted SCAN_REPORT.json (must not exist yet)")
 	asJSON := fs.Bool("json", false, "write machine-readable JSON output")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -149,10 +148,22 @@ func runScan(ctx context.Context, args []string, out, diag io.Writer) int {
 		return 0
 	}
 
+	if *outFile != "" {
+		if err := refuseExistingOutput(*outFile); err != nil {
+			if !isExistingOutput(err) {
+				return writeScanError(out, diag, *asJSON, "RELEASE_SCAN_WRITE_FAILED", err)
+			}
+			return writeScanError(out, diag, *asJSON, "RELEASE_SCAN_REPORT_EXISTS", err)
+		}
+	}
 	report, raw, runErr := releasescan.RunScan(ctx, *dir, policy)
 	if *outFile != "" && len(raw) > 0 {
-		if err := writeScanReportAtomic(*outFile, raw); err != nil {
-			return writeScanError(out, diag, *asJSON, "RELEASE_SCAN_WRITE_FAILED", err)
+		if err := writeFileNoReplace(*outFile, ".kuku-scan-report-", raw, 0o644); err != nil {
+			code := "RELEASE_SCAN_WRITE_FAILED"
+			if isExistingOutput(err) {
+				code = "RELEASE_SCAN_REPORT_EXISTS"
+			}
+			return writeScanError(out, diag, *asJSON, code, err)
 		}
 	}
 	reportSHA := ""
@@ -217,37 +228,4 @@ func writeScanError(out, diag io.Writer, asJSON bool, code string, err error) in
 		return 4
 	}
 	return 1
-}
-
-func writeScanReportAtomic(dst string, raw []byte) error {
-	dir := filepath.Dir(dst)
-	tmp, err := os.CreateTemp(dir, ".kuku-scan-report-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Chmod(0644); err != nil {
-		tmp.Close()
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, dst); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	return nil
 }

@@ -13,6 +13,22 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// isoCopiedTool is the macOS stand-in for a sealed memfd in env isolation.
+//
+// macOS has neither memfd seals nor exec through /proc/self/fd, so the
+// executable (and a #! script's direct interpreter) is copied once, hashed in
+// the same pass, into a fresh 0700 directory of kuku's own and made 0555; the
+// check then executes that copy by path. This is a WEAKER guarantee than
+// Linux: a process of the same user can still chmod and rewrite the copy
+// between verification and exec, or during the check. verify rehashes the
+// copy afterwards, so a change that is left in place turns the result red, but
+// a change that is restored before verify is not detected.
+//
+// A tool on the sealed, read-only system volume is the exception: macOS kills
+// a copy of a platform binary such as /bin/sh at exec (seen on macOS 26:
+// signal 9), and no process of this user can rewrite that volume. Such a
+// tool is hashed and executed in place (inPlace), with no copy and no
+// directory of kuku's own.
 type isoCopiedTool struct {
 	dir, path, sha256 string
 	size              int64
@@ -33,6 +49,8 @@ func (t *isoCopiedTool) close() {
 	}
 }
 
+// verify proves the path still names the same 0555 regular file with the
+// bytes that were hashed when it was copied.
 func (t *isoCopiedTool) verify() error {
 	if t == nil || t.held == nil {
 		return errors.New("private executable copy unavailable")
@@ -53,6 +71,9 @@ func (t *isoCopiedTool) verify() error {
 	return nil
 }
 
+// isoCopyFile copies one regular executable (Mach-O or #! script) into a
+// private directory while computing its SHA-256 and capturing up to 4096
+// prefix bytes for single-pass #! parsing. Codes match isoSealFile.
 func isoCopyFile(path, wantSHA string) (*isoCopiedTool, []byte, string, error) {
 	if !advicePath(path) || (wantSHA != "" && !runnerHex(wantSHA, 64)) {
 		return nil, nil, "TOOL_UNAVAILABLE", errors.New("invalid private-copy tool identity")
@@ -149,6 +170,9 @@ func isoCopyFile(path, wantSHA string) (*isoCopiedTool, []byte, string, error) {
 	return tool, head.Bytes(), "", nil
 }
 
+// isoHoldInPlace measures a tool that lives on the sealed system volume and
+// plans its execution by its own path. It reads the file once through src,
+// hashing it and keeping the prefix for #! parsing, exactly as the copy does.
 func isoHoldInPlace(path, wantSHA string, src *os.File, before os.FileInfo) (*isoCopiedTool, []byte, string, error) {
 	if before.Mode().Perm()&0o022 != 0 {
 		return nil, nil, "TOOL_UNAVAILABLE", errors.New("unsafe sealed-volume tool source")
@@ -203,6 +227,11 @@ func isoHoldInPlace(path, wantSHA string, src *os.File, before os.FileInfo) (*is
 	return tool, head.Bytes(), "", nil
 }
 
+// isoCopyCommand is isoSealCommand for systems without sealed memfds: it
+// returns an exec plan over private, hash-verified copies instead of sealed
+// descriptors. The argv a check observes is the same as on Linux, except that
+// a #! script's interpreter receives the copied script's path, where Linux
+// passes /proc/self/fd/N.
 func isoCopyCommand(argv []string, wantSHA string) (*sealedExec, string, error) {
 	primary, head, code, err := isoCopyFile(argv[0], wantSHA)
 	if err != nil {

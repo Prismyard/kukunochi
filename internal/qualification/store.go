@@ -15,6 +15,9 @@ import (
 
 var ErrStore = errors.New("qualification artifact store refused")
 
+// The caller supplies an existing physical, caller-owned 0700 qualifications
+// directory. Publications never replace an existing name and are fsynced before
+// success. This is crash-durable local evidence, not same-UID tamper resistance.
 func PublishRecord(directory string, record *Record) (string, error) {
 	if record == nil {
 		return "", ErrRecord
@@ -80,6 +83,8 @@ func ReadRecord(path string) (*Record, error) {
 	return record, nil
 }
 
+// ReadOutput verifies raw, immutable output against an exact digest and length.
+// The path is derived only from the verified sha, never a record-provided path.
 func ReadOutput(directory, sha string, size int64) ([]byte, error) {
 	if !recordHex(sha, 64) || size < 0 || size > MaxBytes {
 		return nil, ErrStore
@@ -223,6 +228,9 @@ func publishArtifact(directory, name string, raw []byte) error {
 	return nil
 }
 
+// waitForSingleLink waits briefly when a concurrent identical publisher is
+// between Link and Remove of its own temporary file (nlink==2). Persistent
+// extra hard links still fail closed inside readArtifact.
 func waitForSingleLink(root *os.Root, name string, maxWait time.Duration) {
 	deadline := time.Now().Add(maxWait)
 	for time.Now().Before(deadline) {

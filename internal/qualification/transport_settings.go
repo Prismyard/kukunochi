@@ -63,6 +63,9 @@ type SettingsAdmissionWriter struct {
 	intentRef TransportFile
 }
 
+// BeginSettingsAdmission publishes/fsyncs the immutable authorization before
+// the first transport effect. A second reservation, including an equal replay,
+// refuses. Existing v1 request/lease/result artifacts are never rewritten.
 func BeginSettingsAdmission(m HostTransport, manifestSHA string, raw []byte) (*SettingsAdmissionWriter, error) {
 	request, err := DecodeRunnerRequest(raw)
 	if err != nil {

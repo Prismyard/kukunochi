@@ -92,6 +92,8 @@ type Writer struct {
 	Confidence    string  `json:"confidence"`
 }
 
+// RecordInput is detached data, never an imported qualification handle. NewRecord
+// validates shape; Rebind separately proves every execution and repository binding.
 type RecordInput struct {
 	Schema            string                  `json:"schema"`
 	Authority         bool                    `json:"authority"`
@@ -119,12 +121,16 @@ type RecordInput struct {
 	Writer            Writer                  `json:"writer"`
 }
 
+// RecordInputV2 adds a mandatory lease binding around the unchanged closed v1
+// qualification body. The outer schema is the only lease-aware receipt contract.
 type RecordInputV2 struct {
 	Schema        string         `json:"schema"`
 	Qualification RecordInput    `json:"qualification"`
 	RunnerLease   RunnerLeaseRef `json:"runner_lease"`
 }
 
+// LaneRunnerResult records one canonical runner response by digest. The
+// qualification body holds its check result and output content address.
 type LaneRunnerResult struct {
 	CheckID      string         `json:"check_id"`
 	ResultSHA256 string         `json:"result_sha256"`
@@ -170,6 +176,8 @@ func (r *Record) Schema() string {
 	return header.Schema
 }
 
+// View returns the unchanged v1 qualification body. Versioned execution and
+// lease proof remain available through the version-specific accessors.
 func (r *Record) View() RecordInput {
 	var v RecordInput
 	if r != nil {
@@ -197,6 +205,8 @@ func (r *Record) laneView() RecordInputV4 {
 	return v
 }
 
+// NewLaneRecord retains a compact projection of each exact runner response.
+// It checks the projection against the body before the receipt can be written.
 func NewLaneRecord(body RecordInput, results []RunnerResult, deliberateRed bool) (*Record, error) {
 	if len(results) != len(body.Checks) {
 		return nil, recordError("lane results do not cover every check")
@@ -323,6 +333,11 @@ func NewRecord(input RecordInput) (*Record, error) {
 	return &Record{canonical: string(raw), digest: recordDigest(raw)}, nil
 }
 
+// AdmitRecordSize checks the captured scope and measured reuse metadata before
+// dispatch. Unlike the plan's selection-only allowance, this encodes the actual
+// variable-size fields. Remaining fields use their validated maxima; lane paths use
+// the encoded allowance enforced before each lease reservation. The writer's
+// independent MaxBytes check remains the final boundary.
 func AdmitRecordSize(scope jj.LandingScopeEvidence, selection plan.CheckSelection, predecessor *Predecessor, lane bool, execution *NativeExecution) error {
 	const hex = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 	const commit = "ffffffffffffffffffffffffffffffffffffffff"
@@ -393,6 +408,8 @@ func AdmitRecordSize(scope jj.LandingScopeEvidence, selection plan.CheckSelectio
 	return nil
 }
 
+// DecodeRecord rejects every omitted, duplicated, reordered or unknown key by
+// strict typed decoding followed by exact canonical byte equality.
 func DecodeRecord(raw []byte, expectedSHA256 string) (*Record, error) {
 	if len(raw) == 0 || len(raw) > MaxBytes {
 		return nil, ErrLimit
@@ -581,4 +598,5 @@ func recordUTC(s string) bool {
 	return e == nil && t.Format("2006-01-02T15:04:05Z") == s
 }
 
+// ArgvDigest is the digest of the canonical JSON argv, not a shell rendering.
 func ArgvDigest(argv []string) string { raw, _ := json.Marshal(argv); return recordDigest(raw) }

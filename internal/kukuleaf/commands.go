@@ -1,3 +1,4 @@
+// Package kukuleaf owns explicit, profile-bound workspace lifecycles.
 package kukuleaf
 
 import (
@@ -75,6 +76,8 @@ func validRequest(r Request) bool {
 	return false
 }
 
+// Run admits one immutable profile. No caller name grants workspace authority.
+// The optional admission factory is source composition for installed custody.
 func Run(ctx context.Context, reference string, request Request, asJSON bool, streams guardruntime.Streams, admit kukulocal.AdmissionFactory, landed ...roommaintenance.LandedRecovery) int {
 	result := Result{Schema: "kuku.leaf-result.v1", Action: request.Action, Name: request.Name, State: "REFUSED"}
 	refuse := func(code string, err error, fix string) int {
@@ -293,6 +296,9 @@ func childFiles(generation, registrar *os.File) []*os.File {
 	return []*os.File{generation, registrar}
 }
 
+// acquireWaiting takes the shared generation lock, waiting while another
+// guarded command holds it. The wait can last as long as that command's
+// checks, so the first refusal says once what is being waited for.
 func acquireWaiting(ctx context.Context, store *receipt.Store, diagnostics io.Writer) (release func() error, cancelled bool, err error) {
 	announced := false
 	for {
@@ -313,6 +319,8 @@ func acquireWaiting(ctx context.Context, store *receipt.Store, diagnostics io.Wr
 	}
 }
 
+// A membership is immutable and generation-specific. No name prefix, path,
+// purpose string or shared commit alone authorizes closing another leaf.
 const memberSchema = "kuku.bough-leaf.v1"
 
 type boughMember struct{ Schema, Formation, Profile, Name, Source, Card string }
@@ -321,6 +329,8 @@ func (m boughMember) prefix() string   { return "attached-" + m.Formation + "-" 
 func (m boughMember) filename() string { return m.prefix() + m.Name + ".json" }
 func (m boughMember) basis() string    { return "attached Bough " + m.Formation }
 
+// CloseAttached runs only under the caller's generation and operation leases.
+// Individual closes keep their normal intent, process fence and headstone.
 func CloseAttached(ctx context.Context, cfg settings.Configuration, reference, formation string, store *receipt.Store, cascade bool) (err error) {
 	d := cfg.View()
 	if ctx == nil || store == nil || store.Root() != d.Roots.Receipts || !state.Hex(formation, 64) || d.StonesMode() != settings.StonesOff || d.Mode() != settings.LandingLocal || d.Policy != "wild" {
@@ -421,6 +431,8 @@ func CloseAttached(ctx context.Context, cfg settings.Configuration, reference, f
 	return records.Recheck()
 }
 
+// A registrar crash can leave a creation card before the membership record
+// is durable. Such a leaf blocks retirement and can only be closed explicitly.
 func checkAttachmentIndex(cards, formation string, names []string) error {
 	root, _, err := state.OpenReadRoot(cards)
 	if errors.Is(err, os.ErrNotExist) && len(names) == 0 {

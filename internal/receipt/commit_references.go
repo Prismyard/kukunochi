@@ -5,6 +5,8 @@ import (
 	"strings"
 )
 
+// CommitReferences projects commit-valued fields only after full family
+// validation. Tree digests and arbitrary strings never become commit evidence.
 func CommitReferences(snapshot RootSnapshot, policy ValidationPolicy) (map[string]bool, error) {
 	report := ValidateSnapshot(snapshot, policy)
 	if report.PairState != PairClear && report.PairState != PairNoLocalEvidence {
@@ -69,9 +71,21 @@ func CommitReferences(snapshot RootSnapshot, policy ValidationPolicy) (map[strin
 			}
 			continue
 		}
-		i, t, err := DecodeLocalPair(pair.Intent.Raw, pair.Terminal.Raw, policy)
+		i, t, err := resolvedLocalPair(pair, policy)
 		if err != nil {
 			return nil, err
+		}
+		if pair.Settlement.Name != "" {
+			var linked LocalSettlement
+			if e := canonicalLocal(pair.Settlement.Raw, &linked); e != nil {
+				return nil, e
+			}
+			for _, w := range linked.BeforeMove {
+				add(w.Target)
+			}
+			for _, w := range linked.Current.WorkspaceTargets {
+				add(w.Target)
+			}
 		}
 		add(i.Expected, i.Candidate, i.RollbackOf, i.PolicyBase, i.Qualified.Primary, i.Qualified.Git)
 		add(i.Qualified.CandidateParents...)

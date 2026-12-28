@@ -1,3 +1,5 @@
+// Package bundle binds every tracked candidate byte before qualification transport.
+// It reads Git objects, never a working copy, and never omits a denied path.
 package bundle
 
 import (
@@ -63,6 +65,8 @@ type objectEntry struct {
 	object string
 }
 
+// Bundle has no mutable exported state. Its manifest commits to the complete
+// ls-tree result; source object IDs are retained only for a verified export.
 type Bundle struct {
 	gitDir    string
 	env       []string
@@ -135,8 +139,13 @@ func safePath(s string) bool {
 	return path.Clean(s) == s
 }
 
+// PublisherNamePolicyRevision identifies the inherited hard-denial name rule.
+// Evidence is ordinary source. The four supported configuration locations also
+// require the shared content policy; a manifest alone cannot prove their bytes.
 const PublisherNamePolicyRevision = "c2d75cd345fa2d7ea65256632a76ff332826f7c4"
 
+// DeniedPath translates exclude_reasons in the pinned publisher. Unlike that
+// mirror's exclusion, a hit refuses this whole-tree bundle; no byte is omitted.
 func DeniedPath(p string) bool {
 	parts := strings.Split(p, "/")
 	for _, part := range parts[:len(parts)-1] {
@@ -234,7 +243,10 @@ func Build(ctx context.Context, gitDir, commit string, env []string) (result *Bu
 		return nil, &DeniedPathError{Paths: denied}
 	}
 	m := Manifest{Schema: Schema, Commit: commit, Tree: tree, Paths: len(rows), Entries: make([]Entry, 0, len(rows))}
-
+	// Read Git objects serially, then scan bounded batches concurrently. A
+	// single object may exceed the batch budget, but at most one such object
+	// is held alongside the preceding batch; we never multiply the object
+	// store's per-object memory bound by the worker count.
 	const batchBytes = 32 << 20
 	const batchEntries = 256
 	type pendingBlob struct {

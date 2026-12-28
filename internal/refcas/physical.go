@@ -9,6 +9,9 @@ import (
 	"github.com/prismyard/kukunochi/internal/profile"
 )
 
+// ObservePhysicalGitRef is the existing bough probe, with its executable
+// supplied by the caller's custody policy. It never imports or exports refs.
+// This is a point-in-time observation, not exclusion of raw concurrent writers.
 func ObservePhysicalGitRef(ctx context.Context, executable, repository, reference string) (string, error) {
 	if _, err := profile.ProtectedReference(reference); err != nil {
 		return "", err

@@ -1,3 +1,5 @@
+// Package rawtree compares a raw Git tree with physical workspace bytes without
+// consulting an index, checkout filters, or any modification-time cache.
 package rawtree
 
 import (
@@ -19,6 +21,9 @@ import (
 
 const maxWorkers = 16
 
+// Options names the expected immutable commit and physical tree. ExcludeRoots
+// names only root-level control entries; callers normally pass .jj and .git.
+// Environment is explicit when non-nil. No Git index or JJ command is used.
 type Options struct {
 	GitDir                   string
 	Commit                   string
@@ -27,12 +32,15 @@ type Options struct {
 	AllowTrackedIgnoreExtras bool
 	Environment              []string
 	Workers                  int
-
+	// GitExecutable is retained for caller compatibility; it is never executed.
 	GitExecutable string
-
+	// A nil slice means a full checkout; an explicit empty slice means no
+	// tracked path is required on disk. Present tracked bytes are always checked.
 	SparsePaths []string
 }
 
+// Result describes the complete successful observation, not a write exclusion
+// or an atomic snapshot. BytesCompared includes symlink target bytes.
 type Result struct {
 	Entries       int
 	Directories   int
@@ -40,12 +48,13 @@ type Result struct {
 	Workers       int
 }
 
+// Refusal preserves the Python oracle's refusal reason and diagnostic spelling.
 type Refusal struct{ Reason string }
 
 func (e *Refusal) Error() string      { return e.Reason }
 func (e *Refusal) Diagnostic() string { return "RAW_TREE_CHECK_REFUSED: " + e.Reason }
 
-func refuse(format string, args ...any) error {
+func refuse(format string, args ...any) *Refusal {
 	return &Refusal{Reason: fmt.Sprintf(format, args...)}
 }
 
@@ -65,7 +74,80 @@ type jobResult struct {
 	err   error
 }
 
+// An observation belongs to one Check. Keep the original directory open
+// across observations so replacing the workspace cannot satisfy a retry.
+type observation struct {
+	previouslySeen map[string]bool
+	// Only allocated for a fresh comparison. A second disappearance
+	// requires verifying every listing, never another retry.
+	listed      map[string]directoryListing
+	tracked     map[string]treeEntry
+	directories map[string]bool
+	missing     map[string]bool
+	workspace   string
+	lstat       func(string) (os.FileInfo, error)
+	root        *os.File
+	rootInfo    os.FileInfo
+	vanished    *Refusal
+	path        string
+}
+
+func (o *observation) inspect(relative string, extra bool, format string) (os.FileInfo, error) {
+	info, err := o.lstat(filepath.Join(o.workspace, relative))
+	if err == nil {
+		return info, nil
+	}
+	failure := refuse(format, bytesRepr(relative))
+
+	if pe, ok := err.(*os.PathError); ok && pe.Err == syscall.ENOENT && extra {
+		o.vanished, o.path = failure, relative
+	}
+	return nil, failure
+}
+
+func (o *observation) sameRoot(info os.FileInfo) bool {
+	return os.SameFile(o.rootInfo, info) && o.rootInfo.Mode() == info.Mode()
+}
+
+// Check opens and compares every present tracked file on success; a full
+// checkout also requires every tracked path to exist. The traversal
+// and error selection follow the oracle's filesystem enumeration order even
+// though independent file comparisons run concurrently. An uncooperative writer
+// can still race this point-in-time observation; callers own coordination.
 func Check(ctx context.Context, options Options) (Result, error) {
+	return check(ctx, options, os.Lstat)
+}
+
+func check(ctx context.Context, options Options, lstat func(string) (os.FileInfo, error)) (Result, error) {
+	o := observation{workspace: options.Workspace, lstat: lstat}
+	defer func() {
+		if o.root != nil {
+			o.root.Close()
+		}
+	}()
+	result, err := o.compare(ctx, options)
+	if o.vanished == nil || err != o.vanished || ctx.Err() != nil {
+		return result, err
+	}
+
+	path := o.path
+	o.vanished = nil
+	o.listed = make(map[string]directoryListing)
+	o.missing = make(map[string]bool)
+	result, err = o.compare(ctx, options)
+	if err == nil {
+		current, statErr := os.Lstat(options.Workspace)
+		if statErr != nil || !o.sameRoot(current) || ctx.Err() != nil {
+			return Result{}, refuse("workspace root could not be verified after repeated comparison")
+		}
+	}
+	if refusal, ok := err.(*Refusal); ok {
+		return Result{}, refuse("%s (rechecked once after an untracked path disappeared: %s)", refusal.Reason, bytesRepr(path))
+	}
+	return result, err
+}
+
+func (o *observation) compare(ctx context.Context, options Options) (Result, error) {
 	for _, pattern := range options.SparsePaths {
 		if pattern != "." && (pattern == "" || filepath.IsAbs(pattern) || filepath.Clean(pattern) != pattern || pattern == ".." || strings.HasPrefix(pattern, "../") || strings.ContainsAny(pattern, "\x00\n\r")) {
 			return Result{}, refuse("sparse path is not a normalized repository-relative literal")
@@ -88,8 +170,8 @@ func Check(ctx context.Context, options Options) (Result, error) {
 	}
 	storeClosed := false
 	defer func() {
-		if !storeClosed {
-			_ = store.Close()
+		if !storeClosed && store.Close() != nil {
+			o.vanished = nil
 		}
 	}()
 	entries, directories, err := reader.treeWithStore(ctx, store, excluded)
@@ -103,7 +185,34 @@ func Check(ctx context.Context, options Options) (Result, error) {
 	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
 		return Result{}, refuse("workspace root must be a real directory")
 	}
-	jobs, extras, seen, scanErr := inventory(options.Workspace, entries, directories, excluded, options.AllowTrackedIgnoreExtras)
+	if o.root == nil {
+		o.root, err = openDirectory(options.Workspace)
+		if err != nil {
+			return Result{}, refuse("could not enumerate workspace directory: %s", bytesRepr(""))
+		}
+		o.rootInfo, err = o.root.Stat()
+		if err != nil || !o.sameRoot(rootInfo) {
+			return Result{}, refuse("workspace root changed while opening")
+		}
+	} else if !o.sameRoot(rootInfo) {
+		return Result{}, refuse("workspace root changed before repeated comparison")
+	}
+	o.tracked, o.directories = entries, directories
+	jobs, extras, seen, scanErr := o.inventory(entries, directories, excluded, options.AllowTrackedIgnoreExtras, options.SparsePaths != nil)
+
+	required := o.previouslySeen
+	if options.SparsePaths != nil {
+		o.previouslySeen = seen
+	}
+
+	if o.listed != nil && scanErr == nil {
+		if len(extras) > 0 {
+			scanErr = o.assertExtrasWithStore(ctx, store, entries, extras)
+			extras = nil
+		} else if len(o.missing) > 0 {
+			scanErr = o.verifyPublication(ctx, nil)
+		}
+	}
 	workers := options.Workers
 	if workers <= 0 {
 		workers = min(runtime.GOMAXPROCS(0), maxWorkers)
@@ -157,8 +266,13 @@ func Check(ctx context.Context, options Options) (Result, error) {
 		return Result{}, scanErr
 	}
 	missing := make([]string, 0)
+	for path := range required {
+		if !seen[path] {
+			missing = append(missing, path)
+		}
+	}
 	for path := range entries {
-		if !seen[path] && sparseMaterializes(path, options.SparsePaths) {
+		if !seen[path] && !required[path] && sparseMaterializes(path, options.SparsePaths) {
 			missing = append(missing, path)
 		}
 	}
@@ -167,7 +281,7 @@ func Check(ctx context.Context, options Options) (Result, error) {
 		return Result{}, refuse("expected workspace entry is missing: %s", bytesRepr(missing[0]))
 	}
 	if len(extras) != 0 {
-		if err := reader.assertExtrasWithStore(ctx, store, entries, extras); err != nil {
+		if err := o.assertExtrasWithStore(ctx, store, entries, extras); err != nil {
 			return Result{}, err
 		}
 	}
@@ -190,27 +304,52 @@ func sparseMaterializes(path string, patterns []string) bool {
 	return false
 }
 
-func inventory(root string, entries map[string]treeEntry, directories, excluded map[string]bool, allowExtras bool) ([]fileJob, []string, map[string]bool, error) {
+// inventory records work in readdir order, not Go's sorted os.ReadDir order.
+// A later shape failure must not mask an earlier raw-byte failure.
+func (o *observation) inventory(entries map[string]treeEntry, directories, excluded map[string]bool, allowExtras, sparse bool) ([]fileJob, []string, map[string]bool, error) {
 	var jobs []fileJob
 	var extras []string
 	seen := make(map[string]bool)
 	var walk func(string) error
 	walk = func(relativeDir string) error {
-		names, err := readNames(filepath.Join(root, relativeDir))
+		listing, err := listDirectory(filepath.Join(o.workspace, relativeDir), o.listed != nil)
+		names := listing.names
 		if err != nil {
 			return refuse("could not enumerate workspace directory: %s", bytesRepr(relativeDir))
 		}
-		for _, name := range names {
-			relative := name
-			if relativeDir != "" {
-				relative = relativeDir + "/" + name
+		if o.listed != nil {
+			o.listed[relativeDir] = listing
+		}
+		prefix := relativeDir
+		if prefix != "" {
+			prefix += "/"
+		}
+		if sparse {
+
+			for _, name := range names {
+				path := prefix + name
+				if _, tracked := entries[path]; tracked || directories[path] {
+					seen[path] = true
+				}
 			}
+		}
+		for _, name := range names {
+			relative := prefix + name
 			if relativeDir == "" && excluded[name] {
 				continue
 			}
-			info, err := os.Lstat(filepath.Join(root, relative))
+			entry, ok := entries[relative]
+			extra := !ok && !directories[relative]
+			info, err := o.inspect(relative, extra, "workspace entry vanished while scanning: %s")
 			if err != nil {
-				return refuse("workspace entry vanished while scanning: %s", bytesRepr(relative))
+				if o.listed == nil || err != o.vanished {
+					return err
+				}
+				o.missing[relative] = true
+				if allowExtras {
+					extras = append(extras, relative)
+				}
+				continue
 			}
 			if directories[relative] {
 				if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
@@ -221,7 +360,6 @@ func inventory(root string, entries map[string]treeEntry, directories, excluded 
 				}
 				continue
 			}
-			entry, ok := entries[relative]
 			if !ok {
 				if allowExtras {
 					extras = append(extras, relative)
@@ -238,14 +376,34 @@ func inventory(root string, entries map[string]treeEntry, directories, excluded 
 	return jobs, extras, seen, err
 }
 
-func readNames(path string) ([]string, error) {
+func openDirectory(path string) (*os.File, error) {
 	descriptor, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
-	file := os.NewFile(uintptr(descriptor), path)
+	return os.NewFile(uintptr(descriptor), path), nil
+}
+
+type directoryListing struct {
+	names []string
+	info  os.FileInfo
+}
+
+func listDirectory(path string, captureIdentity bool) (directoryListing, error) {
+	file, err := openDirectory(path)
+	if err != nil {
+		return directoryListing{}, err
+	}
 	defer file.Close()
-	return file.Readdirnames(-1)
+	var listing directoryListing
+	if captureIdentity {
+		listing.info, err = file.Stat()
+		if err != nil {
+			return directoryListing{}, err
+		}
+	}
+	listing.names, err = file.Readdirnames(-1)
+	return listing, err
 }
 
 type regularFacts struct {

@@ -37,6 +37,8 @@ func (r Reader) RegisteredRooms(ctx context.Context, root, op string) ([]Registe
 	return decodeRegisteredRooms(raw)
 }
 
+// RegisteredRoomsDiagnosed is RegisteredRooms for callers that show the child's
+// own stderr in their refusal. The accepted inputs and results are identical.
 func (r Reader) RegisteredRoomsDiagnosed(ctx context.Context, root, op string) ([]RegisteredRoom, error) {
 	raw, diagnostic, e := r.QueryWithDiagnostics(ctx, root, op, "workspace", "list", "-T", RegisteredRoomsTemplate)
 	if e != nil {
@@ -77,6 +79,8 @@ func decodeRegisteredRooms(raw []byte) ([]RegisteredRoom, error) {
 	return rows, nil
 }
 
+// WorkspaceNames joins the complete registry to an exact commit. working_copies()
+// is a multi-workspace display keyword and omits the sole workspace in jj 0.45.1.
 func WorkspaceNames(rooms []RegisteredRoom, target string) []string {
 	names := []string{}
 	for _, room := range rooms {
@@ -96,6 +100,8 @@ func (r Reader) WorkspacesForCommit(ctx context.Context, root, op, target string
 	return WorkspaceNames(rooms, target), nil
 }
 
+// WorkspaceNamesAt supports the closed read-only observer interface with the
+// same registry decoder and operation binding as Reader.RegisteredRooms.
 func WorkspaceNamesAt(ctx context.Context, q scopeQuery, root, op, target string) ([]string, error) {
 	raw, err := q.Query(ctx, root, op, "workspace", "list", "-T", RegisteredRoomsTemplate)
 	if err != nil {
@@ -108,6 +114,8 @@ func WorkspaceNamesAt(ctx context.Context, q scopeQuery, root, op, target string
 	return WorkspaceNames(rooms, target), nil
 }
 
+// BookmarkBinding contains stable reference state, excluding the target
+// commit's derived bookmark annotations.
 type BookmarkBinding struct {
 	Name     string   `json:"name"`
 	Remote   *string  `json:"remote"`
@@ -123,10 +131,16 @@ const bookmarkBindingsTemplate = `"{\"name\":" ++ json(name) ++ ",\"remote\":" +
 
 const bookmarkConflictHint = "Hint: Some bookmarks have conflicts. Use `jj bookmark set <name> -r <rev>` to resolve.\n"
 
+// BookmarkBindings observes every local and remote reference at one exact
+// operation. Sorted reference and target sets permit semantic byte comparison.
 func (r Reader) BookmarkBindings(ctx context.Context, root, operation string) ([]BookmarkBinding, error) {
 	return r.bookmarkBindings(ctx, root, operation, false)
 }
 
+// BookmarkBindingsAllowingConflictHint is the opt-in carrier-census variant:
+// it leaves BookmarkBindings unchanged for all other callers, admits only the
+// exact repository-wide JJ 0.45.1 conflicted-bookmark hint as sole stderr, and
+// preserves every decode, duplicate, target, and semantic check.
 func (r Reader) BookmarkBindingsAllowingConflictHint(ctx context.Context, root, operation string) ([]BookmarkBinding, error) {
 	return r.bookmarkBindings(ctx, root, operation, true)
 }
@@ -195,6 +209,9 @@ func validateBookmarkBinding(row BookmarkBinding) error {
 	return nil
 }
 
+// RequireSettledGitBookmarks prevents an unrelated JJ mutation from flushing
+// pre-existing local bookmark exports. It observes no physical Git refs and
+// never imports, exports or repairs them; callers retain their effect checks.
 func RequireSettledGitBookmarks(rows []BookmarkBinding) error {
 	local, git := map[string]string{}, map[string]string{}
 	names := map[string]bool{}
@@ -286,6 +303,9 @@ func (r Reader) ResolveArchivedOperation(ctx context.Context, root, id string) (
 	return result, nil
 }
 
+// ClearSparse is the only reclaim mutation. It snapshots only the exact target
+// root as required by jj's sparse operation and explicitly disables auto stale
+// repair. Caller admission and the generation mutex belong to room.Engine.
 func (m Mutator) ClearSparse(ctx context.Context, root string) (MutationResult, error) {
 	if root == "" || !filepath.IsAbs(root) || filepath.Clean(root) != root || m.Executable == "" || m.Dir == "" {
 		return MutationResult{}, errors.New("sparse process binding missing")

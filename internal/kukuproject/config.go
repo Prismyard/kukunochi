@@ -1,3 +1,5 @@
+// Package kukuproject is the editable project front end to immutable settings.
+// It reuses setup and the private state store; a project file grants no trust.
 package kukuproject
 
 import (
@@ -18,6 +20,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/kukusetup"
 	"github.com/prismyard/kukunochi/internal/kukustate"
+	"github.com/prismyard/kukunochi/internal/linepolicy"
 	"github.com/prismyard/kukunochi/internal/nativehelperport"
 	"github.com/prismyard/kukunochi/internal/settings"
 	"github.com/prismyard/kukunochi/internal/state"
@@ -87,7 +90,11 @@ func FromRequest(r kukusetup.Request) Config {
 		checkUser.Socket = ""
 		checkUser.SetuidSocket = ""
 	}
-	return Config{Schema: "kuku.project.v1", Line: "main", CheckTool: selector, CheckArgs: args, CheckArgsPrivate: private, GreenReuse: r.GreenReuse, JJGuards: jjGuards, JJGuardProfile: guardProfile, DirectMode: directMode, Isolation: isolation, CheckUser: checkUser}
+	line := r.PrimaryLine
+	if line == "" {
+		line = "main"
+	}
+	return Config{Schema: "kuku.project.v1", Line: line, CheckTool: selector, CheckArgs: args, CheckArgsPrivate: private, GreenReuse: r.GreenReuse, JJGuards: jjGuards, JJGuardProfile: guardProfile, DirectMode: directMode, Isolation: isolation, CheckUser: checkUser}
 }
 func (c Config) Request(repo string) kukusetup.Request {
 	args := c.CheckArgs
@@ -100,7 +107,11 @@ func (c Config) Request(repo string) kukusetup.Request {
 		guardProfile.Git = nil
 		guardProfile.DirectMode = ""
 	}
-	return kukusetup.Request{Repository: repo, JJ: "jj", Git: "git", CheckTool: c.CheckTool, CheckName: c.CheckTool, CheckArgs: args, GreenReuse: c.GreenReuse, JJGuards: c.JJGuards, JJGuardProfile: guardProfile, DirectMode: c.DirectMode, Isolation: c.Isolation.Clone(), CheckUser: c.CheckUser.Clone()}
+	line := c.Line
+	if line == "" {
+		line = "main"
+	}
+	return kukusetup.Request{Repository: repo, PrimaryLine: line, JJ: "jj", Git: "git", CheckTool: c.CheckTool, CheckName: c.CheckTool, CheckArgs: args, GreenReuse: c.GreenReuse, JJGuards: c.JJGuards, JJGuardProfile: guardProfile, DirectMode: c.DirectMode, Isolation: c.Isolation.Clone(), CheckUser: c.CheckUser.Clone()}
 }
 func (c Config) Command() string {
 	parts := []string{strconv.QuoteToGraphic(c.CheckTool)}
@@ -199,6 +210,8 @@ func Encode(c Config) []byte {
 	return []byte(b.String())
 }
 
+// JSON's string escapes are also valid TOML basic-string escapes; Go's \a,
+// \v and \xHH escapes are not. Encode validates UTF-8 before calling this.
 func tomlString(value string) string {
 	var b bytes.Buffer
 	encoder := json.NewEncoder(&b)
@@ -215,7 +228,7 @@ func Decode(raw []byte) (Config, error) {
 	if !ok {
 		return c, errors.New("invalid, duplicate, or oversized project TOML")
 	}
-
+	// Check native TOML types before JSON can coerce dates into strings.
 	var guardProfile *settings.JJGuards
 	var isolation *kukupolicy.CheckIsolationPolicy
 	var checkUser *kukupolicy.CheckUserPolicy
@@ -471,8 +484,12 @@ func (c Config) validate() error {
 	if c.CheckArgsPrivate && len(c.CheckArgs) != 0 {
 		return errors.New("private check arguments must not appear in project TOML; bind them with kuku init --check-tool and --check-arg")
 	}
-	if c.Line != "" && c.Line != "main" {
-		return errors.New("this release supports only protected line main; no history was reset")
+	line := c.Line
+	if line == "" {
+		line = "main"
+	}
+	if err := (linepolicy.Lines{Primary: line, BoughPrefix: "bough/"}).Validate(); err != nil {
+		return fmt.Errorf("invalid protected line %q: %w", c.Line, err)
 	}
 	if c.DirectMode != "" && c.DirectMode != "routed" && c.DirectMode != "shim" {
 		return errors.New("direct_mode must be empty, routed, or shim")
@@ -554,10 +571,14 @@ func readAt(root *os.Root, name string) (raw []byte, info os.FileInfo, err error
 	return raw, info, nil
 }
 
+// Write atomically publishes a new file and never replaces an existing name.
 func Write(repo string, raw []byte) error {
 	return publish(repo, nil, raw)
 }
 
+// Replace requires the exact bytes read by the caller and rechecks that file's
+// identity immediately before replacement. Arbitrary same-UID writers remain
+// outside this cooperative check; rename is not a kernel compare-and-swap.
 func Replace(repo string, expectedRaw, replacementRaw []byte) error {
 	if expectedRaw == nil {
 		return errors.New("replacement requires explicit expected project bytes")
@@ -721,6 +742,8 @@ func trustLocation(repo string, raw []byte) (string, string, binding, error) {
 	return filepath.Join(home, ".local/state/kukunochi/config-trust", key, b.ConfigSHA256), "binding.json", b, nil
 }
 
+// CheckHome keeps local reconfiguration from erasing this repository's guard
+// history. The anchor is private and never travels with an exported config.
 func CheckHome(repo, home string) error {
 	retained, err := anchoredHome(repo)
 	if err != nil {
@@ -732,6 +755,8 @@ func CheckHome(repo, home string) error {
 	return nil
 }
 
+// CheckHomeHistory also fences initialization in a room whose revision has no
+// project file. Removing that file must not make retained guard history reset.
 func CheckHomeHistory(repo, home string) error {
 	if err := CheckHome(repo, home); err != nil {
 		return err
@@ -778,6 +803,25 @@ func anchoredHome(repo string) (string, error) {
 	return home, store.Recheck()
 }
 
+// AnchoredProfile resolves the current retained profile for repo from its
+// private execution-home anchor when kuku.toml is absent from the workspace.
+func AnchoredProfile(repo string) (string, error) {
+	anchor, err := anchoredHome(repo)
+	if err != nil {
+		return "", err
+	}
+	if anchor == "" {
+		return "", os.ErrNotExist
+	}
+	current, err := kukusetup.ExistingProfile(repo, anchor)
+	if err != nil {
+		return "", err
+	}
+	return current.ProfileReference, nil
+}
+
+// Trusted is bound to private home custody, repository identity and exact file bytes.
+// Config never selects the trust directory, and export never carries trust.
 func Trusted(repo string, raw []byte) (string, error) {
 	root, name, want, err := trustLocation(repo, raw)
 	if err != nil {
@@ -892,6 +936,9 @@ func Trust(repo string, raw []byte, reference string) error {
 	return kukustate.WriteCurrentProfileBinding(filepath.Dir(root), reference, current.InitMain, current.InitOperation, current.SourceTools, config.CheckTool, config.CheckArgsPrivate)
 }
 
+// LocalRequest combines portable settings with only this machine's private
+// bindings. Project-relative selectors are always rooted at this workspace,
+// never the caller's subdirectory or another machine's checkout.
 func LocalRequest(repo, workspace string, config Config, explicitHome ...string) (kukusetup.Request, error) {
 	request := config.Request(repo)
 	request.CheckWorkspace = workspace
@@ -980,6 +1027,8 @@ func LocalRequest(repo, workspace string, config Config, explicitHome ...string)
 	return request, CheckHome(repo, request.Home)
 }
 
+// TrustedSourceTools is a setup observation for refresh consent only. Trusted
+// still verifies the private binding and immutable profile independently.
 func TrustedSourceTools(repo string, raw []byte) (*kukustate.SourceTools, error) {
 	if _, err := Trusted(repo, raw); err != nil {
 		return nil, err

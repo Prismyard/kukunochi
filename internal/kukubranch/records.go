@@ -1,3 +1,4 @@
+// Package kukubranch retains explicit purpose groups without making them protected lines.
 package kukubranch
 
 import (
@@ -22,6 +23,9 @@ const maxHistoryBytes = 32 << 20
 var boughNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 var memberNamespacePattern = regexp.MustCompile(`^branch-member-[0-9]+$`)
 
+// validWorksetName allows ergonomic JJ-friendly names (including '/', '.', '-',
+// and '_') while rejecting traversal, leading/trailing separators or dots,
+// .lock suffixes, whitespace/control bytes, and git/jj revision metacharacters.
 func validWorksetName(name string) bool {
 	if name == "" || len(name) > 128 || !utf8.ValidString(name) {
 		return false

@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+// StackReport describes supplied observations only. Affected is reachability
+// through parents and prerequisites. File contacts never create order edges.
 type StackReport struct {
 	Window          *QueueWindow    `json:"window,omitempty"`
 	Schema          string          `json:"schema"`
@@ -29,6 +31,9 @@ type StackReport struct {
 	Limits          string          `json:"limits"`
 }
 
+// StackPair separates the path evidence available to this preview from
+// semantic compatibility, which would require evidence outside a snapshot.
+// Every pair is retained even if individual path details are truncated.
 type StackPair struct {
 	Left                  string      `json:"left"`
 	Right                 string      `json:"right"`
@@ -37,6 +42,7 @@ type StackPair struct {
 	SemanticCompatibility string      `json:"semantic_compatibility"`
 }
 
+// Totals include every contact, even after per-kind display limits.
 type StackTotals struct {
 	Overlap   int `json:"overlap"`
 	Uncertain int `json:"uncertain"`
@@ -85,6 +91,8 @@ type stackFiles struct {
 	byPath map[string][]Change
 }
 
+// Stack consumes queue order without sorting any caller-owned slice. Unknown
+// parents are rejected by snapshot validation before computing reachability.
 func Stack(s Snapshot) (StackReport, error) {
 	if err := s.Validate(); err != nil {
 		return StackReport{}, fmt.Errorf("stack: %w", err)
@@ -135,7 +143,10 @@ func Stack(s Snapshot) (StackReport, error) {
 func (r *StackReport) linkStack(index map[string]int) {
 
 	n := len(r.Nodes)
-
+	// Each bit represents an independent transitive relation. Every edge
+	// contributes to impact. Only a path made entirely of parent links
+	// proves descent, and only a chain of declared requirements proves
+	// transitive dependency. A mixed path carries only the impact bit.
 	const (
 		impact uint8 = 1 << iota
 		ancestry
@@ -245,6 +256,8 @@ func stackIndexChanges(changes []Change, node *StackNode) stackFiles {
 	return f
 }
 
+// Use one contact per path pair, even when an item has many edits to the same
+// file. Only call hunks disjoint when every pair has known, separate ranges.
 func stackRanges(left, right []Change) (kind, reason string) {
 	var whole []string
 	unknown := false
@@ -283,12 +296,15 @@ func stackRanges(left, right []Change) (kind, reason string) {
 	return "DISJOINT", "separate supplied line ranges"
 }
 
+// Compare at a component boundary without allocating a suffix for every
+// pair of paths in a dense snapshot.
 func stackBelow(child, parent string) bool {
 	return len(child) > len(parent) && child[len(parent)] == '/' && strings.HasPrefix(child, parent)
 }
 
 func (r *StackReport) compareStackFiles(i, j int, left, right stackFiles) {
-
+	// The wire format admits at most 512 changes. Independent caps prevent
+	// many disjoint contacts from concealing the first actual warning.
 	const limit = 2048
 	pair := StackPair{Left: r.Nodes[i].ID, Right: r.Nodes[j].ID, PathEvidence: "NO_SHARED_PATH", SemanticCompatibility: "UNKNOWN"}
 	if len(left.paths) == 0 || len(right.paths) == 0 {
@@ -326,18 +342,23 @@ func (r *StackReport) compareStackFiles(i, j int, left, right stackFiles) {
 	r.Pairs = append(r.Pairs, pair)
 }
 
+// StackMovement records why a stack input differs from an earlier observation.
+// An empty ID denotes a changed snapshot basis, affecting every current node.
 type StackMovement struct {
 	ID       string   `json:"id,omitempty"`
 	Fields   []string `json:"fields"`
 	Affected []string `json:"affected,omitempty"`
 }
 
+// ComparedWith binds a preview to its earlier observation for JSON and text.
 func (r StackReport) ComparedWith(before StackReport) StackReport {
 	r.BeforeSHA256 = before.SnapshotSHA256
 	r.Movements = r.MovementsSince(before)
 	return r
 }
 
+// MovementsSince compares stack and evidence inputs. Elapsed cost is not a
+// movement. Intermediate operations cannot be reconstructed from endpoint IDs.
 func (r StackReport) MovementsSince(before StackReport) []StackMovement {
 	var moves []StackMovement
 	var basis []string

@@ -1,3 +1,5 @@
+// Package refcas owns the policy-neutral conditional bookmark effect. An
+// unsuccessful process return never proves that the repository was unchanged.
 package refcas
 
 import (
@@ -16,7 +18,9 @@ type Mutator struct {
 	Env        []string
 	Dir        string
 	ExtraFiles []*os.File
-
+	// This flag suppresses physical snapshot/update only. Closed local bookmark
+	// effects use MoveNoProjection/CreateNoProjection to preserve graph targets
+	// too. The zero value retains the exact historical mutation argv.
 	IgnoreWorkingCopy bool
 }
 
@@ -49,6 +53,11 @@ func (m Mutator) Move(ctx context.Context, root string, ref profile.Reference, e
 	return m.Run(ctx, root, "bookmark", "move", ref.Value(), "--from", "commit_id("+expected+")", "--to", "commit_id("+candidate+")")
 }
 
+// MoveNoProjection is the closed local conditional bookmark effect. JJ 0.45
+// otherwise creates a fresh working-copy target when moving a protected line
+// makes the current target immutable, even with --ignore-working-copy. The
+// process-local expression prevents that projection only; this constructor
+// cannot rewrite commits, and admission rechecks the real policy unchanged.
 func (m Mutator) MoveNoProjection(ctx context.Context, root string, ref profile.Reference, expected, candidate string) (Result, error) {
 	if ref.Value() == "" || !commit.MatchString(expected) || !commit.MatchString(candidate) || expected == candidate {
 		return Result{}, errors.New("invalid conditional reference move")
@@ -56,6 +65,8 @@ func (m Mutator) MoveNoProjection(ctx context.Context, root string, ref profile.
 	return m.noProjection(ctx, root, "bookmark", "move", ref.Value(), "--from", "commit_id("+expected+")", "--to", "commit_id("+candidate+")")
 }
 
+// CreateNoProjection creates exactly one admitted bookmark without changing a
+// working-copy target. It grants no commit rewrite or replacement operation.
 func (m Mutator) CreateNoProjection(ctx context.Context, root string, ref profile.Reference, candidate string) (Result, error) {
 	if ref.Value() == "" || !commit.MatchString(candidate) {
 		return Result{}, errors.New("invalid protected reference creation")
@@ -63,6 +74,9 @@ func (m Mutator) CreateNoProjection(ctx context.Context, root string, ref profil
 	return m.noProjection(ctx, root, "bookmark", "create", ref.Value(), "-r", "commit_id("+candidate+")")
 }
 
+// DeleteNoProjectionAtOperation removes one exact protected bookmark from an
+// immutable operation frame. A concurrent repository operation makes JJ fork
+// the operation history; callers must reject that fork when they reobserve.
 func (m Mutator) DeleteNoProjectionAtOperation(ctx context.Context, root string, ref profile.Reference, at string) (Result, error) {
 	if ref.Value() == "" || !operation.MatchString(at) {
 		return Result{}, errors.New("invalid protected reference deletion")
@@ -76,6 +90,7 @@ func (m Mutator) noProjection(ctx context.Context, root string, args ...string) 
 	return m.Run(ctx, root, append(argv, args...)...)
 }
 
+// Run is shared only by source-owned effect constructors, never product argv.
 func (m Mutator) Run(ctx context.Context, root string, args ...string) (Result, error) {
 	if m.Executable == "" || m.Dir == "" || root == "" {
 		return Result{}, errors.New("mutation process binding is missing")

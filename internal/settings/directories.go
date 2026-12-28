@@ -10,6 +10,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// EnsurePrivateRoot creates only missing physical components. It never follows
+// links, repairs permissions or changes an existing directory's ownership.
 func EnsurePrivateRoot(path string, forbidden []string) error {
 	if err := state.ValidateRoot(path, forbidden); err != nil {
 		return err

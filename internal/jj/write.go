@@ -10,6 +10,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/refcas"
 )
 
+// Mutator exposes only the two graph writes used by trunk generation and
+// default repair. A returned error never proves that the write had no effect.
 type Mutator struct {
 	Executable string
 	Env        []string
@@ -31,9 +33,11 @@ func (m Mutator) MoveProtected(ctx context.Context, root string, ref profile.Ref
 	if _, err := profile.ProtectedReference(ref.Value()); err != nil {
 		return MutationResult{}, err
 	}
-	return throughWorkingCopySeal(root, func() (MutationResult, error) {
-		return (refcas.Mutator{Executable: m.Executable, Env: m.Env, Dir: m.Dir, ExtraFiles: m.ExtraFiles}).Move(ctx, root, ref, from, to)
-	})
+
+	if err := CheckMoveSeal(root); err != nil {
+		return MutationResult{}, err
+	}
+	return (refcas.Mutator{Executable: m.Executable, Env: m.Env, Dir: m.Dir, ExtraFiles: m.ExtraFiles, IgnoreWorkingCopy: true}).Move(ctx, root, ref, from, to)
 }
 
 func (m Mutator) ProjectDefault(ctx context.Context, root, target, parent string) (MutationResult, error) {
@@ -45,6 +49,8 @@ func (m Mutator) ProjectDefault(ctx context.Context, root, target, parent string
 	})
 }
 
+// throughWorkingCopySeal opens a marked directory only for the exact default
+// projection and closes it again on success or failure.
 func throughWorkingCopySeal(root string, command func() (MutationResult, error)) (MutationResult, error) {
 	marked, err := WorkingCopySealMarked(root)
 	if err != nil {

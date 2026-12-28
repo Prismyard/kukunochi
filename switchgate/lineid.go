@@ -9,10 +9,14 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// ValidLineID reports whether id uses the canonical switchgate line identity
+// shape ("trunk" or "bough." followed by 32 lowercase hexadecimal digits).
 func ValidLineID(id string) bool {
 	return validLineID(id)
 }
 
+// ValidateEnrollmentLines verifies that lines form an unambiguous, fail-closed
+// admitted LineID-to-bookmark map under switchgate rules.
 func ValidateEnrollmentLines(lines []EnrollmentLine) error {
 	if len(lines) == 0 {
 		return errors.New("admitted enrollment line map is empty")
@@ -50,6 +54,8 @@ func bookmarkOverlap(a, b string) bool {
 	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
 }
 
+// RefForEnrollmentLine resolves lineID to "refs/heads/<bookmark>" solely through
+// the admitted switchgate enrollment line map, never by rewriting LineID syntax.
 func RefForEnrollmentLine(lines []EnrollmentLine, lineID string) (string, error) {
 	if !validLineID(lineID) {
 		return "", fmt.Errorf("unsupported content line %q", lineID)
@@ -65,6 +71,7 @@ func RefForEnrollmentLine(lines []EnrollmentLine, lineID string) (string, error)
 	return "", fmt.Errorf("admitted enrollment line map has no mapping for %q", lineID)
 }
 
+// LineID uses the supplied formation id, never a transformed bookmark name.
 func LineID(primary, boughPrefix, bookmark, boughID string) (string, error) {
 	fail := func() (string, error) {
 		return "", refused("STONES_LINE_UNMAPPED", "protected bookmark has no admitted line mapping", "use the pinned primary or a valid Bough formation")

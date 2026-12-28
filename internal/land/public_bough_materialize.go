@@ -31,6 +31,9 @@ type foldImportView struct {
 	Refs            map[string]foldImportRef
 }
 
+// MaterializeFold copies the checked private object closure and indexes it via
+// native import. It never lands or projects. The transient tag protocol is the
+// same bounded admission used by the native replica owner, not a raw ref move.
 func (b *PublicBoughBackend) MaterializeFold(ctx context.Context, fold *PreparedFold, git PublicBoughGitTool) (err error) {
 	if b == nil || ctx == nil || fold == nil || fold.candidate == nil || !state.Hex(git.SHA256, 64) {
 		return ErrPublicBoughNative
@@ -309,6 +312,8 @@ func foldImportSynced(rows []string, refs map[string]foldImportRef) error {
 	return nil
 }
 
+// copyFoldObjects never follows or replaces an existing object. Only the exact
+// verified private loose closure is admitted; source parent objects stay local.
 func copyFoldObjects(ctx context.Context, source, destination string, candidate *bundle.PortableTree) (err error) {
 	if ctx == nil || candidate == nil || source == destination {
 		return ErrPublicBoughNative

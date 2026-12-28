@@ -20,17 +20,25 @@ import (
 	"github.com/prismyard/kukunochi/internal/timing"
 )
 
+// Binding is a source-owned admission lifetime, not serialized authority.
+// Portable bough creation and local landing share this exact observation path.
 type Binding struct {
 	Configuration settings.Configuration
 	Reader        jj.Reader
 	Recheck       func(context.Context) error
-
+	// CheckDefaultNow is an optional installed-entry observation. Callers must
+	// hold their existing generation lease; it does not acquire another lock.
 	CheckDefaultNow func(context.Context) error
 	Close           func() error
 }
 
+// AdmissionFactory is the integrating application's compatibility seam. The
+// public product always uses Open's explicit local-byte-pin admission.
 type AdmissionFactory func(context.Context, settings.Configuration, state.Reference) (*Binding, error)
 
+// ErrDefaultWorkspace reports a repository whose own root is not the workspace
+// named "default". It keeps the CALLER_PROJECT_MISMATCH class; only the remedy
+// differs from an unregistered invoking directory.
 var ErrDefaultWorkspace = errors.New("CALLER_PROJECT_MISMATCH: the selected repository root is not registered as the workspace named \"default\"")
 
 type AdmissionError struct {
@@ -52,6 +60,8 @@ type untrustedToolError struct{ error }
 func (untrustedToolError) StopsJJ() bool   { return true }
 func (e untrustedToolError) Unwrap() error { return e.error }
 
+// Open loads one exact local-byte-pin profile. Native admission captures and
+// rechecks config sources directly; it never needs retained Python oracles.
 func Open(ctx context.Context, reference string) (*Binding, error) {
 	ref, err := state.ParseReference(reference)
 	if err != nil {
@@ -64,6 +74,9 @@ func Open(ctx context.Context, reference string) (*Binding, error) {
 	return openConfiguration(ctx, configuration, ref)
 }
 
+// OpenConfiguration admits a source-owned immutable value. Unlike Open it
+// makes no claim about a retained profile path; all runtime identity, tool and
+// configuration-source checks are the same.
 func OpenConfiguration(ctx context.Context, configuration settings.Configuration) (*Binding, error) {
 	return openConfiguration(ctx, configuration, state.Reference{})
 }
@@ -85,6 +98,9 @@ type nativeAdmission struct {
 
 type admissionEvaluationKey struct{}
 
+// Only a contained, read-only audit can share this one positive evaluation.
+// Its process boundary is already installed and cannot be replaced by a child
+// context. A new audit always gets a new scope, even when its parent has one.
 func withAdmissionEvaluation(ctx context.Context) context.Context {
 	if !helpers.HasProcessBoundary(ctx) {
 		return ctx
@@ -146,6 +162,8 @@ func openConfiguration(ctx context.Context, configuration settings.Configuration
 	})
 }
 
+// admit is the one admission path. invokingWorkspace names the workspace the
+// command was started in, or "" when the repository itself is the caller.
 func admit(ctx context.Context, configuration settings.Configuration, ref state.Reference, invokingWorkspace func(repository string) (string, error)) (_ *Binding, err error) {
 	defer func() { err = helperAdmissionError(err) }()
 	if ctx == nil {
@@ -214,8 +232,12 @@ func admit(ctx context.Context, configuration settings.Configuration, ref state.
 	return &Binding{Configuration: configuration, Reader: s.reader, Recheck: s.recheck, Close: s.close}, nil
 }
 
+// QualifiedJJ is the one Jujutsu version this release was qualified with.
 const QualifiedJJ = "jj 0.45.1"
 
+// PreflightRefusal reports that a configuration which could be written down
+// would be refused by the admission every landing runs. Remedy names the way
+// out for a first setup, which differs from the remedy for a later landing.
 type PreflightRefusal struct {
 	Cause  error
 	remedy string
@@ -223,7 +245,7 @@ type PreflightRefusal struct {
 
 func (e *PreflightRefusal) Error() string {
 	message := "the admission every landing runs refuses this setup: " + e.Cause.Error()
-
+	// A failed read carries a fixed sentence; the child's own words say why.
 	var query *jj.QueryFailure
 	var noisy *jj.ReadDiagnostics
 	if errors.As(e.Cause, &query) {
@@ -236,6 +258,11 @@ func (e *PreflightRefusal) Error() string {
 func (e *PreflightRefusal) Unwrap() error  { return e.Cause }
 func (e *PreflightRefusal) Remedy() string { return e.remedy }
 
+// Preflight runs, for a configuration that is not frozen yet, the same
+// configuration capture and the same single recheck that opening an admission
+// for a landing runs, with the repository itself as the caller. Setup calls
+// it before it writes a profile, so a condition that would refuse every
+// landing refuses once, at setup. Nothing is retained and nothing is changed.
 func Preflight(ctx context.Context, configuration settings.Configuration) error {
 	binding, err := admit(ctx, configuration, state.Reference{}, func(string) (string, error) { return "", nil })
 	if err == nil {
@@ -247,6 +274,11 @@ func Preflight(ctx context.Context, configuration settings.Configuration) error 
 	return &PreflightRefusal{Cause: err, remedy: preflightRemedy(err, configuration.View())}
 }
 
+// PreflightHome runs the part of that admission which does not depend on the
+// repository: the closed profile of the system and user Jujutsu configuration
+// that environment selects. It reads those files and nothing else, so setup
+// can call it before it creates anything. Whatever it refuses, Preflight would
+// refuse too; what it admits still has to pass Preflight.
 func PreflightHome(environment []string) error {
 	err := helperAdmissionError(nativehelperport.ConfigSource{Environment: append([]string(nil), environment...)}.CheckHomeLayers())
 	if err == nil {
@@ -255,6 +287,8 @@ func PreflightHome(environment []string) error {
 	return &PreflightRefusal{Cause: err, remedy: preflightRemedy(err, settings.DTO{})}
 }
 
+// preflightRemedy classifies only guard-authored refusals. Text a jj child
+// wrote is shown by the refusal and never interpreted here.
 func preflightRemedy(err error, d settings.DTO) string {
 	version := "the selected Jujutsu reports " + strconv.Quote(d.JJ.Version) + " and this release was qualified with " + QualifiedJJ + " only; select that version with --jj if they differ"
 	var tool untrustedToolError
@@ -266,7 +300,7 @@ func preflightRemedy(err error, d settings.DTO) string {
 		return "an executable that setup pinned moments earlier, the retained Jujutsu under --home or the check executable, no longer measures the same; run init again once nothing is replacing it"
 	case errors.Is(err, ErrDefaultWorkspace):
 		return "--repo must be the root of the Jujutsu workspace named \"default\"; run `jj workspace list` in the repository and pass the directory that owns that workspace"
-	case errors.As(err, &refusal) && refusal.Family == "BIFROST_JJ_PROTECTION_EVAL_REFUSED":
+	case errors.As(err, &refusal) && refusal.IsProtectionEval():
 		switch refusal.Code {
 		case "REVSET_RESULT_OVERSIZE":
 			return "this release proves the protection aliases by listing the commits they select and admits at most 10000 per alias; a protected line with a longer history cannot be landed with this release, and no setting changes that bound"
@@ -408,6 +442,8 @@ func (s *nativeAdmission) recheck(ctx context.Context) (err error) {
 	return nil
 }
 
+// Retain the helper family and reason through product-level admission errors.
+// Error() on a helper refusal alone deliberately exposes only its detail.
 func helperAdmissionError(err error) error {
 	var existing *AdmissionError
 	var refusal *nativehelperport.Refusal
@@ -417,6 +453,9 @@ func helperAdmissionError(err error) error {
 	return err
 }
 
+// toolDigests remembers the measured bytes of each executable for the length
+// of one recheck, so a tool several checks share is read once per recheck. It
+// is never kept across rechecks: each recheck measures every tool again.
 type toolDigests struct {
 	mu       sync.Mutex
 	measured map[string]string
@@ -424,6 +463,8 @@ type toolDigests struct {
 
 type toolDigestsKey struct{}
 
+// withToolDigests scopes one measurement set to a single composed recheck, so
+// the admission's pass and the caller's selected-check pass share it.
 func withToolDigests(ctx context.Context) context.Context {
 	return context.WithValue(ctx, toolDigestsKey{}, &toolDigests{})
 }

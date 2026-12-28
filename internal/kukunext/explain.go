@@ -13,6 +13,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Reports explain the observed data only. In particular a queue row is not
+// evidence that a held effect has been reconciled or that a tip is current.
 type Explanation struct {
 	Window        *QueueWindow     `json:"window,omitempty"`
 	ProfileSHA256 string           `json:"profile_sha256,omitempty"`
@@ -261,10 +263,13 @@ func Explain(s Snapshot) (Explanation, error) {
 	return e, nil
 }
 
+// ExplainQueue inspects immutable revisions in an explicitly supplied copy.
+// Never carry through arbitrary reason strings, actor data or local roots.
 func ExplainQueue(ctx context.Context, dir string) (Explanation, error) {
 	return ExplainSaved(ctx, dir, nil, nil)
 }
 
+// ExplainSaved reads a single history and optionally inspects one detached train.
 func ExplainSaved(ctx context.Context, dir string, rawPlan, rawRecord []byte) (Explanation, error) {
 	return ExplainSelected(ctx, dir, rawPlan, rawRecord, QueueSelection{})
 }
@@ -273,6 +278,8 @@ func explainHistory(records map[string][]qualification.QueueEntry, rawPlan, rawR
 	return e, historyRefusal(records, err)
 }
 
+// A refusal may occur before rows have been projected or sorted. Preserve
+// the earliest known hold in the supplied history even in that case.
 func historyRefusal(records map[string][]qualification.QueueEntry, err error) error {
 	if err == nil {
 		return nil
@@ -433,6 +440,8 @@ func (r ExplanationRow) redReason() string {
 	return "RECORDED_RED"
 }
 
+// Each uniquely owned predecessor points to one train. Mark the loop itself
+// so even its backward links are distinguished from blocked prerequisites.
 func predecessorCycles(rows []ExplanationRow, owners map[string][]string) map[string]bool {
 	parent := map[string]string{}
 	for _, row := range rows {

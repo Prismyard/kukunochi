@@ -1,3 +1,5 @@
+// Package kukunext analyses supplied, bounded records. None of its reports
+// are a grant to move a reference, run a check, or settle an earlier effect.
 package kukunext
 
 const SnapshotSchema = "kuku.next.snapshot.v1"
@@ -12,6 +14,8 @@ type Snapshot struct {
 	Items           []Item       `json:"items"`
 }
 
+// Items are in queue order. Parents and DependsOn are local IDs. A head
+// alone cannot identify the attempt on which an observation was made.
 type Item struct {
 	ID                  string `json:"id"`
 	Head                string `json:"head"`
@@ -20,9 +24,11 @@ type Item struct {
 	QualificationSHA256 string `json:"qualification_sha256,omitempty"`
 	HistorySHA256       string `json:"history_sha256,omitempty"`
 	QueueSequence       int    `json:"queue_sequence,omitempty"`
-
+	// Native state labels in revision order. The original history digest
+	// binds the private rows, including details excluded from this projection.
 	QueueStates []string `json:"queue_states,omitempty"`
-
+	// Record metadata is supplied evidence. A reused execution retains the
+	// original interval separately from the model's editable retry estimate.
 	ExecutionMode             string        `json:"execution_mode,omitempty"`
 	SourceQualificationSHA256 string        `json:"source_qualification_sha256,omitempty"`
 	ReportedDurationMS        *int64        `json:"reported_duration_ms,omitempty"`

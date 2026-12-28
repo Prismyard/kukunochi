@@ -14,6 +14,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// Local observation budgets apply before reading record contents. A full
+// directory or cancelled census never yields a partial quiet observation.
 const (
 	busyEntryLimit = 32768
 	busyByteLimit  = 128 << 20
@@ -106,6 +108,9 @@ func (d *busyDirectory) verify(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// AcquireObservedQueue takes a single nonblocking exclusive flock on an
+// existing queue. Caller holds the generation fence and defers Queue.Close.
+// Only actual flock contention is reported as EWOULDBLOCK.
 func AcquireObservedQueue(ctx context.Context, dir string) (*Queue, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -137,6 +142,7 @@ func AcquireObservedQueue(ctx context.Context, dir string) (*Queue, error) {
 	return q, nil
 }
 
+// Do not classify unrelated filesystem EAGAIN as an occupied lock.
 func observationError(err error) error {
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return fmt.Errorf("%w: %v", ErrStore, err)
@@ -158,11 +164,14 @@ func (q *Queue) busyCustody() error {
 	return q.observedCtx.Err()
 }
 
+// ObservedRevision preserves the exact canonical bytes covered by a disposition.
 type ObservedRevision struct {
 	QueueEntry
 	Raw []byte
 }
 
+// ObserveBusy returns complete revision histories in queue sequence order.
+// The latest row alone cannot show whether a HOLD was actually reconciled.
 func (q *Queue) ObserveBusy(ctx context.Context) ([][]ObservedRevision, error) {
 	if q.observation != nil || q.busyCustody() != nil {
 		return nil, ErrRecord
@@ -230,6 +239,8 @@ func (q *Queue) ObserveBusy(ctx context.Context) ([][]ObservedRevision, error) {
 	return result, nil
 }
 
+// VerifyObserved checks both the observed inventory and the continuously
+// held queue lock. Call before Close, while the generation fence is held.
 func (q *Queue) VerifyObserved() error {
 	if err := q.busyCustody(); err != nil {
 		return err
@@ -244,6 +255,8 @@ func (q *Queue) VerifyObserved() error {
 	return q.busyCustody()
 }
 
+// Existing-only path walk. Missing components may be skipped only for
+// optional roots. A symlink, unsafe mode or other error remains unknown.
 func busyRoot(path string) (*os.Root, os.FileInfo, error) {
 	root, info, err := state.OpenReadRoot(path)
 	if err != nil {

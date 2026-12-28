@@ -1,3 +1,5 @@
+// Package kukusetup prepares explicit local policy and retained tool bytes.
+// It never activates a shim, changes a protected line or touches checkout bytes.
 package kukusetup
 
 import (
@@ -19,6 +21,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/jj"
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/kukustate"
+	"github.com/prismyard/kukunochi/internal/linepolicy"
 	"github.com/prismyard/kukunochi/internal/plan"
 	"github.com/prismyard/kukunochi/internal/profile"
 	"github.com/prismyard/kukunochi/internal/qualification"
@@ -29,16 +32,18 @@ import (
 )
 
 type Request struct {
-	Repository string
-	Home       string
-	JJ         string
-	CheckTool  string
-	CheckArgs  []string
-
+	Repository  string
+	Home        string
+	PrimaryLine string
+	JJ          string
+	CheckTool   string
+	CheckArgs   []string
+	// CheckWorkspace locates an explicitly consented static project runner.
+	// Its bytes are retained privately, never selected from a later candidate.
 	CheckWorkspace string
 	ProjectCheck   bool
 	RetainedCheck  bool
-
+	// CheckName is presentation-only: the name before path resolution.
 	CheckName      string
 	GreenReuse     bool
 	JJGuards       bool
@@ -49,12 +54,21 @@ type Request struct {
 	Git            string
 	prepared       *preparedTools
 	publicBough    *publicBoughServices
-
+	// Admit is the admission a landing under the prepared profile will run.
+	// Setup calls it once on the complete configuration before it freezes a
+	// profile, so nothing is frozen that every landing would then refuse. It
+	// is required: this package cannot import the admission it must equal.
 	Admit func(context.Context, settings.Configuration) error
-
+	// AdmitHome is the part of that admission which reads only the Jujutsu
+	// configuration outside the repository, given the environment a landing
+	// will use. Setup calls it before it creates anything, so the commonest
+	// refusal, an everyday home directory, leaves nothing behind. It is
+	// required together with Admit.
 	AdmitHome func(environment []string) error
 }
 
+// ToolSelection describes only inspected files, not trusted provenance. No
+// selected executable is run while preparing the consent preview.
 type ToolSelection = kukustate.SourceTools
 
 type preparedTools struct {
@@ -74,6 +88,8 @@ func (p *preparedTools) preview() ToolSelection {
 	return selection
 }
 
+// VerifyTools checks a prepared consent selection without running tools or
+// resolving PATH again. It refuses requests that were never prepared.
 func VerifyTools(request Request) error {
 	if request.prepared == nil {
 		return errors.New("tool selection was not prepared before consent")
@@ -81,6 +97,8 @@ func VerifyTools(request Request) error {
 	return request.prepared.verify(request)
 }
 
+// PrepareTools resolves and measures the exact tools before consent. Run must
+// consume the same selection or refuse before creating custody directories.
 func PrepareTools(request *Request) (ToolSelection, error) {
 	if request == nil {
 		return ToolSelection{}, errors.New("tool preparation requires a request")
@@ -170,6 +188,8 @@ func PrepareTools(request *Request) (ToolSelection, error) {
 	return p.preview(), nil
 }
 
+// Only standalone argv paths are normalized. Shell programs and environment
+// assignment values are trusted command text, not a language parsed by setup.
 func committedCheckArgs(request Request) ([]string, error) {
 	args := append([]string{}, request.CheckArgs...)
 	executed, _, err := kukupolicy.CheckCommand(append([]string{request.CheckTool}, args...), []string{})
@@ -242,6 +262,8 @@ func (p *preparedTools) verify(request Request) error {
 	return nil
 }
 
+// afterWrites marks a refusal that arrived when setup had already written its
+// tool copies and the repository alias, and says so in the remedy.
 type afterWrites struct{ error }
 
 func (e *afterWrites) Unwrap() error { return e.error }
@@ -254,6 +276,7 @@ func (e *afterWrites) Remedy() string {
 	return remedy + ". This refusal came after init had written the retained tool copies and custody directories under --home and the repository's trunk() alias; they stay in place, change nothing by themselves and are reused by the next init"
 }
 
+// Refusal is a setup refusal whose way out is known.
 type Refusal struct {
 	Cause  error
 	remedy string
@@ -267,6 +290,10 @@ func refuse(remedy, format string, args ...any) error {
 	return &Refusal{Cause: fmt.Errorf(format, args...), remedy: remedy}
 }
 
+// checkExecutable resolves the file a landing will measure for this check: the
+// executable that actually runs, which is not --check-tool itself when that is
+// an env wrapper. It also refuses, with the route around it, a script whose
+// interpreter line the check runner would refuse on every landing.
 func checkExecutable(tool string, args []string) (string, error) {
 	executed, _, err := kukupolicy.CheckCommand(append([]string{tool}, args...), []string{})
 	if err != nil {
@@ -301,6 +328,8 @@ func canonical(path string) bool {
 	return path != "/" && utf8.ValidString(path) && filepath.IsAbs(path) && filepath.Clean(path) == path && !strings.ContainsAny(path, "\x00\r\n")
 }
 
+// PrivateEnvironment returns the execution path and private settings environment
+// used by setup. An empty check path selects only the system tool directories.
 func PrivateEnvironment(home, checkPath string) (string, []string) {
 	path := filepath.Dir(checkPath) + ":/usr/bin:/bin"
 
@@ -310,6 +339,7 @@ func PrivateEnvironment(home, checkPath string) (string, []string) {
 	return path, []string{"PATH=" + path, "HOME=" + home, "LC_ALL=C", "TZ=UTC"}
 }
 
+// ProjectRunner identifies a static runner selected inside the invoking room.
 func ProjectRunner(request Request, selected ToolSelection) bool {
 	if request.ProjectCheck {
 		return true
@@ -326,6 +356,8 @@ func ProjectRunner(request Request, selected ToolSelection) bool {
 	return false
 }
 
+// CheckExecutionPath never searches a retired room for a retained runner's
+// child tools. It keeps the existing system fallback and no ambient PATH.
 func CheckExecutionPath(request Request, selected ToolSelection) string {
 	checkPath := selected.CheckExecutable.Path
 	if request.RetainedCheck || ProjectRunner(request, selected) {
@@ -398,6 +430,8 @@ func retainedSetupHistory(roots settings.Roots) (bool, error) {
 	return false, nil
 }
 
+// setupRoots retains a valid path-era history in place, but never adopts its
+// baseline or receipts when a different physical repository reuses that path.
 func setupRoots(repository, home string, identity settings.RepositoryIdentity) (settings.Roots, error) {
 	raw, err := state.Encode(identity)
 	if err != nil {
@@ -450,6 +484,8 @@ func setupRoots(repository, home string, identity settings.RepositoryIdentity) (
 	return roots, nil
 }
 
+// ExistingProfile finds retained setup without creating directories. Anchored
+// home recovery uses it so a missing binding cannot reset a lost history.
 func ExistingProfile(repository, home string) (kukustate.CurrentProfile, error) {
 	identity, err := settings.CaptureRepositoryIdentity(repository)
 	if err != nil {
@@ -478,8 +514,22 @@ func ExistingProfile(repository, home string) (kukustate.CurrentProfile, error) 
 	return current, settings.VerifyConfigHome(d)
 }
 
+func primaryLine(request Request) string {
+	if request.PrimaryLine == "" {
+		return "main"
+	}
+	return request.PrimaryLine
+}
+
+// Run derives one complete immutable protected-line profile from explicitly
+// selected tools. The only repository configuration write is its literal
+// trunk() alias.
 func Run(ctx context.Context, request Request) (result Result, err error) {
 	result.Schema = "kuku.init-result.v1"
+	primary := primaryLine(request)
+	if err := (linepolicy.Lines{Primary: primary, BoughPrefix: "bough/"}).Validate(); err != nil {
+		return result, fmt.Errorf("invalid primary line %q: %w", primary, err)
+	}
 	if request.Admit == nil || request.AdmitHome == nil {
 		return result, errors.New("init requires the landing admission it must satisfy")
 	}
@@ -510,6 +560,7 @@ func Run(ctx context.Context, request Request) (result Result, err error) {
 	}
 	d.Schema = settings.PortableSchema
 	d.RequireLocalHistory = true
+	d.ProtectedLines = &settings.ProtectedLines{Primary: primary, BoughPrefix: "bough/"}
 	d.ConfigHome, d.ConfigHomeIdentity = request.Home, &homeIdentity
 	if runtime.GOOS == "linux" {
 		d.LeafObserver = settings.SameUIDProcObserver
@@ -559,7 +610,7 @@ func Run(ctx context.Context, request Request) (result Result, err error) {
 		if err != nil {
 			return err
 		}
-		report := receipt.ValidateSnapshot(snapshot, receipt.ValidationPolicy{ReceiptRoot: d.Roots.Receipts, RepositoryRoot: request.Repository, PrimaryReference: "main"})
+		report := receipt.ValidateSnapshot(snapshot, receipt.ValidationPolicy{ReceiptRoot: d.Roots.Receipts, RepositoryRoot: request.Repository, PrimaryReference: primary})
 		if report.PairState != receipt.PairClear && report.PairState != receipt.PairNoLocalEvidence {
 			return errors.New("retained receipt history is held; init cannot reconfigure an unknown protected-line effect")
 		}
@@ -711,33 +762,35 @@ func Run(ctx context.Context, request Request) (result Result, err error) {
 	if err != nil {
 		return result, err
 	}
-	const inspectMain = "at the colocated root run 'jj --ignore-working-copy bookmark list --all-remotes main' and 'git rev-parse --verify refs/heads/main'. "
+	inspectPrimary := fmt.Sprintf("at the colocated root run 'jj --ignore-working-copy bookmark list --all-remotes %s' and 'git rev-parse --verify refs/heads/%s'. ", primary, primary)
 	resolve := func(expression, name string) (string, error) {
 		raw, diagnostics, err := reader.QueryWithDiagnostics(ctx, request.Repository, op, "log", "--no-graph", "-r", expression, "-T", `commit_id ++ "\n"`)
 		value := strings.TrimSuffix(string(raw), "\n")
 		if err != nil || len(diagnostics) != 0 || (len(raw) != 0 && !state.Hex(value, 40)) {
-			return "", refuse(inspectMain+"Resolve any JJ diagnostics or bookmark conflicts before retrying init", "init could not verify a single commit for %s", name)
+			return "", refuse(inspectPrimary+"Resolve any JJ diagnostics or bookmark conflicts before retrying init", "init could not verify a single commit for %s", name)
 		}
 		return value, nil
 	}
-	main, err := resolve(`bookmarks(exact:"main")`, "local main")
+	primaryExpr := fmt.Sprintf(`bookmarks(exact:%q)`, primary)
+	gitExpr := fmt.Sprintf(`remote_bookmarks(exact:%q, exact:"git")`, primary)
+	main, err := resolve(primaryExpr, "local "+primary)
 	if err != nil {
 		return result, err
 	}
 	if main == "" {
-		return result, refuse(inspectMain+"Only if main is absent in both, choose a finished commit and run 'jj bookmark create main -r <commit-id>'. Confirm both tips agree before retrying init", "init requires an existing local main bookmark")
+		return result, refuse(inspectPrimary+fmt.Sprintf("Only if %s is absent in both, choose a finished commit and run 'jj bookmark create %s -r <commit-id>'. Confirm both tips agree before retrying init", primary, primary), "init requires an existing local %s bookmark", primary)
 	}
-	git, err := resolve(`remote_bookmarks(exact:"main", exact:"git")`, "main@git")
+	git, err := resolve(gitExpr, primary+"@git")
 	if err != nil {
 		return result, err
 	}
 	if git == "" {
-		return result, refuse(inspectMain+"Check the Git branch and JJ projection before retrying init. Preserve the existing local main", "local main exists but main@git is missing")
+		return result, refuse(inspectPrimary+fmt.Sprintf("Check the Git branch and JJ projection before retrying init. Preserve the existing local %s", primary), "local %s exists but %s@git is missing", primary, primary)
 	}
 	if main != git {
-		const compareMain = "To see commits unique to either tip, run jj --ignore-working-copy log -r '(main@git..main) | (main..main@git)'. "
-		const advanceMain = "Preserve both tips. Choose a commit that contains both histories. If main is behind it, run 'jj bookmark set main -r <commit-id>' from the clean colocated root. "
-		return result, refuse(inspectMain+compareMain+advanceMain+"Retry kuku init once main, main@git and the Git branch agree", "main and main@git differ (main %s, main@git %s)", main, git)
+		comparePrimary := fmt.Sprintf("To see commits unique to either tip, run jj --ignore-working-copy log -r '(%s@git..%s) | (%s..%s@git)'. ", primary, primary, primary, primary)
+		advancePrimary := fmt.Sprintf("Preserve both tips. Choose a commit that contains both histories. If %s is behind it, run 'jj bookmark set %s -r <commit-id>' from the clean colocated root. ", primary, primary)
+		return result, refuse(inspectPrimary+comparePrimary+advancePrimary+fmt.Sprintf("Retry kuku init once %s, %s@git and the Git branch agree", primary, primary), "%s and %s@git differ (%s %s, %s@git %s)", primary, primary, primary, main, primary, git)
 	}
 	if err := settings.VerifyRepositoryIdentity(request.Repository, identity); err != nil {
 		return result, err
@@ -752,9 +805,9 @@ func Run(ctx context.Context, request Request) (result Result, err error) {
 	if err != nil {
 		return result, err
 	}
-	configured := helpers.RunProcess(ctx, helpers.ProcessSpec{Path: retained, Args: []string{"-R", request.Repository, "--ignore-working-copy", "config", "set", "--repo", `revset-aliases."trunk()"`, `bookmarks(exact:"main")`}, Dir: request.Repository, Env: environment, ExtraFiles: []*os.File{lockFile}, OutputLimit: 4096})
+	configured := helpers.RunProcess(ctx, helpers.ProcessSpec{Path: retained, Args: []string{"-R", request.Repository, "--ignore-working-copy", "config", "set", "--repo", `revset-aliases."trunk()"`, trunkAliasValue(primary)}, Dir: request.Repository, Env: environment, ExtraFiles: []*os.File{lockFile}, OutputLimit: 4096})
 	if configured.Err != nil || configured.Exit != 0 {
-		return result, aliasOutcomeUnknown(request.Repository)
+		return result, aliasOutcomeUnknown(request.Repository, primary)
 	}
 	if err := settings.VerifyRepositoryIdentity(request.Repository, identity); err != nil {
 		return result, err
@@ -762,7 +815,7 @@ func Run(ctx context.Context, request Request) (result Result, err error) {
 	if err := settings.VerifyLocalToolchain(configuration); err != nil {
 		return result, err
 	}
-	if err := confirmMainAlias(ctx, retained, request.Repository, environment, lockFile); err != nil {
+	if err := confirmPrimaryAlias(ctx, retained, request.Repository, primary, environment, lockFile); err != nil {
 		return result, err
 	}
 	checkAfter, err := sourceExecutable(checkPath)
@@ -815,7 +868,8 @@ func Run(ctx context.Context, request Request) (result Result, err error) {
 		publicServices = *request.publicBough
 	}
 	publicSetup, publicErr := preparePublicSetup(ctx, d, identity, result, initMain, initOperation, hadCurrentProfile, publicServices)
-
+	// This second observation is under the existing setup guard. It closes
+	// removal during Admit/prepare without reconstructing a retained baseline.
 	var baselineErr error
 	if hadCurrentProfile {
 		latest, readErr := kukustate.ReadCurrentProfile(d.Roots.State)
@@ -850,14 +904,26 @@ func Run(ctx context.Context, request Request) (result Result, err error) {
 	return result, nil
 }
 
-func aliasOutcomeUnknown(repository string) error {
-	return fmt.Errorf("main alias write outcome may be unknown; inspect revset-aliases.\"trunk()\" in %s before rerunning init; no reset or replay was attempted", repository)
+func aliasOutcomeUnknown(repository, primary string) error {
+	return fmt.Errorf("%s alias write outcome may be unknown; inspect revset-aliases.\"trunk()\" in %s before rerunning init; no reset or replay was attempted", primary, repository)
+}
+
+func trunkAliasValue(primary string) string {
+	if primary == "trunk" {
+		return "trunk"
+	}
+	return fmt.Sprintf(`bookmarks(exact:%q)`, primary)
 }
 
 func confirmMainAlias(ctx context.Context, binary, repository string, environment []string, generation *os.File) error {
+	return confirmPrimaryAlias(ctx, binary, repository, "main", environment, generation)
+}
+
+func confirmPrimaryAlias(ctx context.Context, binary, repository, primary string, environment []string, generation *os.File) error {
+	want := trunkAliasValue(primary) + "\n"
 	readback := helpers.RunProcess(ctx, helpers.ProcessSpec{Path: binary, Args: []string{"-R", repository, "--ignore-working-copy", "config", "get", `revset-aliases."trunk()"`}, Dir: repository, Env: environment, ExtraFiles: []*os.File{generation}, OutputLimit: 4096})
-	if readback.Err != nil || readback.Exit != 0 || len(readback.Stderr) != 0 || string(readback.Stdout) != "bookmarks(exact:\"main\")\n" {
-		return aliasOutcomeUnknown(repository)
+	if readback.Err != nil || readback.Exit != 0 || len(readback.Stderr) != 0 || string(readback.Stdout) != want {
+		return aliasOutcomeUnknown(repository, primary)
 	}
 	return nil
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Option configures a sqlstore.Store opened via Open.
 type Option func(*storeConfig)
 
 type storeConfig struct {
@@ -20,6 +21,7 @@ type storeConfig struct {
 	ownedDB        bool
 }
 
+// WithClock sets a deterministic clock for timestamps (defaults to time.Now).
 func WithClock(now func() time.Time) Option {
 	return func(c *storeConfig) {
 		if now != nil {
@@ -28,18 +30,25 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
+// WithRemoteEndpoint sets an optional expected sanitized remote endpoint label
+// asserted against remoteSink.RemoteCustodyEndpoint() during VerifyEpochRemote.
+// It never invents or defaults a remote custody endpoint on behalf of a sink.
 func WithRemoteEndpoint(endpoint string) Option {
 	return func(c *storeConfig) {
 		c.remoteEndpoint = endpoint
 	}
 }
 
+// WithOwnedDB controls whether Store.Close closes the underlying *sql.DB
+// (defaults to true).
 func WithOwnedDB(owned bool) Option {
 	return func(c *storeConfig) {
 		c.ownedDB = owned
 	}
 }
 
+// Store implements roomarchive.Store, roomarchive.DurablePruneStore,
+// roomarchive.EpochStore, and roomarchive.RemoteEpochVerifier over *sql.DB.
 type Store struct {
 	mu             sync.RWMutex
 	closed         bool
@@ -50,6 +59,7 @@ type Store struct {
 	remoteEndpoint string
 }
 
+// Compile-time interface assertions.
 var (
 	_ roomarchive.Store               = (*Store)(nil)
 	_ roomarchive.DurablePruneStore   = (*Store)(nil)
@@ -57,6 +67,8 @@ var (
 	_ roomarchive.RemoteEpochVerifier = (*Store)(nil)
 )
 
+// Open runs idempotent schema migrations on db and returns a ready Store.
+// backend MUST be one of BackendSQLite, BackendLibSQL, or BackendMemory.
 func Open(ctx context.Context, db *sql.DB, backend string, opts ...Option) (*Store, error) {
 	if db == nil {
 		return nil, fmt.Errorf("%w: nil sql.DB", roomarchive.ErrArchiveUnavailable)
@@ -95,16 +107,25 @@ func Open(ctx context.Context, db *sql.DB, backend string, opts ...Option) (*Sto
 	}, nil
 }
 
+// Durable reports whether this Store is authoritative local durable storage
+// eligible to license historical filesystem pruning after Store.Verify.
+//
+// Only local BackendSQLite is durable local authority. Remote BackendLibSQL is
+// strictly an after-commit mirror/outbox and BackendMemory is a test double.
 func (s *Store) Durable() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return !s.closed && s.backend == roomarchive.BackendSQLite
 }
 
+// Backend returns the configured backend identifier.
 func (s *Store) Backend() string { return s.backend }
 
+// RemoteEndpoint returns the optional configured expected remote endpoint label
+// (empty when unset; never substitutes for a sink's own RemoteCustodyEndpoint).
 func (s *Store) RemoteEndpoint() string { return s.remoteEndpoint }
 
+// NowUTC returns the current UTC timestamp from the store's clock.
 func (s *Store) NowUTC() time.Time { return s.now().UTC() }
 
 func (s *Store) checkOpen() error {
@@ -120,6 +141,10 @@ func (s *Store) utcNow() string {
 	return s.now().UTC().Format(time.RFC3339Nano)
 }
 
+// Ingest atomically and idempotently commits rec into archive_records.
+// Conflicting content for an existing (kind, canonical_key) rolls back without
+// modifying archive_records, records the conflict in archive_conflicts, and
+// returns *roomarchive.ConflictError.
 func (s *Store) Ingest(ctx context.Context, rec roomarchive.Record) (roomarchive.Ack, error) {
 	if err := s.checkOpen(); err != nil {
 		return roomarchive.Ack{}, err
@@ -207,6 +232,8 @@ func (s *Store) recordConflictBestEffort(ctx context.Context, key roomarchive.Ke
 	_ = tx.Commit()
 }
 
+// Lookup reads one committed record by exact Key and recomputes
+// state.Digest(Payload), failing closed with ErrArchiveCorrupt on mismatch.
 func (s *Store) Lookup(ctx context.Context, key roomarchive.Key) (roomarchive.Record, roomarchive.Ack, bool, error) {
 	if err := s.checkOpen(); err != nil {
 		return roomarchive.Record{}, roomarchive.Ack{}, false, err
@@ -279,6 +306,8 @@ func (s *Store) Lookup(ctx context.Context, key roomarchive.Key) (roomarchive.Re
 	return rec, ack, true, nil
 }
 
+// Verify executes a fresh read against archive_records for ack.Key and proves
+// exact sequence, key, stored content_sha256, and recomputed payload byte digest.
 func (s *Store) Verify(ctx context.Context, ack roomarchive.Ack) error {
 	if err := s.checkOpen(); err != nil {
 		return err
@@ -310,6 +339,8 @@ func (s *Store) Verify(ctx context.Context, ack roomarchive.Ack) error {
 	return nil
 }
 
+// Backlog returns bounded accounting of conflicts, acknowledged-unpruned rows,
+// pruned audit rows, total archived rows, and sealed unreceipted epochs.
 func (s *Store) Backlog(ctx context.Context, limit int) (roomarchive.BacklogStatus, error) {
 	if err := s.checkOpen(); err != nil {
 		return roomarchive.BacklogStatus{}, err
@@ -399,6 +430,7 @@ func (s *Store) Backlog(ctx context.Context, limit int) (roomarchive.BacklogStat
 	return status, nil
 }
 
+// RecordPrune idempotently appends a prune audit row into archive_prune_log.
 func (s *Store) RecordPrune(ctx context.Context, proof roomarchive.PruneProof) error {
 	if err := s.checkOpen(); err != nil {
 		return err
@@ -417,6 +449,7 @@ func (s *Store) RecordPrune(ctx context.Context, proof roomarchive.PruneProof) e
 	return nil
 }
 
+// SealEpoch deterministically seals committed rows in (lastSealedSeq, upToSeq].
 func (s *Store) SealEpoch(ctx context.Context, upToSeq int64) (roomarchive.Epoch, error) {
 	if err := s.checkOpen(); err != nil {
 		return roomarchive.Epoch{}, err
@@ -495,6 +528,9 @@ func (s *Store) SealEpoch(ctx context.Context, upToSeq int64) (roomarchive.Epoch
 	return epoch, nil
 }
 
+// ReadSealedEpoch returns the sealed Epoch metadata and every committed local
+// row in [epoch.SeqFrom, epoch.SeqTo] after recomputing local payload digests
+// and proving exact RootSHA256 commitment equality.
 func (s *Store) ReadSealedEpoch(ctx context.Context, epochID string) (roomarchive.Epoch, []roomarchive.EpochRow, error) {
 	if err := s.checkOpen(); err != nil {
 		return roomarchive.Epoch{}, nil, err
@@ -562,6 +598,10 @@ func (s *Store) ReadSealedEpoch(ctx context.Context, epochID string) (roomarchiv
 	return epoch, epochRows, nil
 }
 
+// RecordRemoteReceipt durably and idempotently persists the RemoteReceipt
+// carried by a live source-minted VerifiedRemoteProof for a sealed Epoch.
+// Zero/forged/unverified proofs fail closed with ErrRemoteReceiptRequired;
+// unknown epochs fail with ErrEpochInvalid; conflicting receipts fail with *ConflictError.
 func (s *Store) RecordRemoteReceipt(ctx context.Context, proof roomarchive.VerifiedRemoteProof) error {
 	if err := s.checkOpen(); err != nil {
 		return err
@@ -616,6 +656,10 @@ func (s *Store) RecordRemoteReceipt(ctx context.Context, proof roomarchive.Verif
 	return nil
 }
 
+// VerifyRemoteReceipt performs a fresh read of archive_epochs and
+// archive_remote_receipts and proves exact commitment and self-digest equality.
+// Persisted metadata alone NEVER authorizes local epoch compaction; callers
+// must additionally pass a live VerifiedRemoteProof to CompactSealedEpoch.
 func (s *Store) VerifyRemoteReceipt(ctx context.Context, epochID string) (roomarchive.Epoch, roomarchive.RemoteReceipt, error) {
 	if err := s.checkOpen(); err != nil {
 		return roomarchive.Epoch{}, roomarchive.RemoteReceipt{}, err
@@ -631,6 +675,11 @@ func (s *Store) VerifyRemoteReceipt(ctx context.Context, epochID string) (roomar
 	return verifyRemoteReceiptTx(ctx, tx, epochID)
 }
 
+// CompactSealedEpoch removes old immutable local payload rows for epochID ONLY
+// when strictLocalCap is true, proof is a live source-minted VerifiedRemoteProof
+// bound to epochID, AND a persisted RemoteReceipt in archive_remote_receipts
+// matches both the sealed epoch and proof. Otherwise it FAILS CLOSED with
+// ErrRemoteReceiptRequired and deletes ZERO rows.
 func (s *Store) CompactSealedEpoch(ctx context.Context, epochID string, proof roomarchive.VerifiedRemoteProof, strictLocalCap bool) error {
 	if err := s.checkOpen(); err != nil {
 		return err
@@ -673,6 +722,10 @@ func (s *Store) CompactSealedEpoch(ctx context.Context, epochID string, proof ro
 	return nil
 }
 
+// VerifyEpochRemote reads the sealed local epoch and all local rows, verifies
+// independent remote durability acceptance and defense-in-depth per-record
+// read-back against a distinct DurableRemoteCustodySink, and mints a
+// package-sealed VerifiedRemoteProof on success.
 func (s *Store) VerifyEpochRemote(ctx context.Context, epoch roomarchive.Epoch, remote roomarchive.Store) (roomarchive.VerifiedRemoteProof, error) {
 	if err := s.checkOpen(); err != nil {
 		return roomarchive.VerifiedRemoteProof{}, err
@@ -687,6 +740,7 @@ func (s *Store) VerifyEpochRemote(ctx context.Context, epoch roomarchive.Epoch, 
 	return proof, nil
 }
 
+// Close closes the store (and underlying *sql.DB if owned).
 func (s *Store) Close() error {
 	s.mu.Lock()
 	if s.closed {

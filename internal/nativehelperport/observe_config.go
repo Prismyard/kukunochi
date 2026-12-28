@@ -4,6 +4,11 @@ import (
 	"path/filepath"
 )
 
+// ObserveConfigStrings reads selected string settings without running jj or
+// applying the closed landing profile. It uses the same bounded TOML decoder
+// and no-follow source readers as admission. It is diagnostic advice only:
+// no capture, configuration or protection proof is published or changed.
+// repository is the already-verified default workspace, with an embedded store.
 func (c ConfigSource) ObserveConfigStrings(repository string, paths ...[]string) ([]string, error) {
 	b := captureBuilder{locations: []object{}, records: []object{}, sources: []source{}}
 	if _, err := c.locations(&b); err != nil {

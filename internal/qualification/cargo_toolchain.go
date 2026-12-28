@@ -14,6 +14,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/plan"
 )
 
+// CargoToolchain describes a local Rust installation. Only the executable
+// trees are in scope. The registry, host linker and build inputs are separate.
 type CargoToolchain struct {
 	Schema        string `json:"schema"`
 	ProxySHA256   string `json:"proxy_sha256"`
@@ -33,6 +35,8 @@ func cargoProxy() (string, error) {
 	return ExecutableDigest(path)
 }
 
+// InspectCargo hashes the same sorted, relative-name tree used at both
+// execution edges. No executable is launched and no environment is read.
 func InspectCargo(ctx context.Context, root string) (CargoToolchain, error) {
 	proxy, err := cargoProxy()
 	if err != nil {
@@ -155,6 +159,8 @@ func (b cargoBinding) verify(ctx context.Context) error {
 	return nil
 }
 
+// RequiresFreshCargo excludes selected Rust closures from proxy-only reuse.
+// Reserve markers even in malformed env vectors so they cannot silently opt out.
 func RequiresFreshCargo(checks []plan.RequiredCheck) bool {
 	for _, c := range checks {
 		if rustMarker(c.Argv) {
@@ -172,6 +178,9 @@ func rustMarker(args []string) bool {
 	return false
 }
 
+// Keep the original profile argv in the receipt. The private launcher resolves
+// an explicitly pinned toolchain only for the registered direct Cargo vector.
+// Older vectors bind the proxy alone and cannot claim a compiler closure.
 func bindCargo(ctx context.Context, argv []string, proxy string) ([]string, cargoBinding, error) {
 	var none cargoBinding
 	invalid := fmt.Errorf("%w: CARGO_SELECTION_INVALID", ErrTransport)

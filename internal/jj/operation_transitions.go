@@ -8,6 +8,8 @@ import (
 	"sort"
 )
 
+// LandingTransition is Contract G's exact operation/pointer stage. It grants
+// no admission by itself; consumers must join it to a validated LANDED pair.
 type LandingTransition struct {
 	Operation     string `json:"operation"`
 	LocalTrunk    string `json:"local_trunk"`
@@ -42,6 +44,11 @@ func samePointers(a, b LandingTransition) bool {
 	return a.LocalTrunk == b.LocalTrunk && a.GitTrunk == b.GitTrunk && a.DefaultTarget == b.DefaultTarget
 }
 
+// LandingTransitions derives every pointer-changing operation on the retained
+// first-parent qualified..final chain. Reconciled side branches must preserve
+// their fork-point pointers at every operation; a merge preserves its chain
+// parent's pointers. Missing/truncated history and side-branch stages refuse.
+// A caller writing an annex represents unavailable evidence as null.
 func (r Reader) LandingTransitions(ctx context.Context, root, qualified, final string) ([]LandingTransition, error) {
 	return r.landingTransitions(ctx, root, qualified, final, "trunk", true, false)
 }
@@ -53,6 +60,8 @@ func (r Reader) LandingTransitionsFor(ctx context.Context, root, qualified, fina
 	return r.landingTransitions(ctx, root, qualified, final, primary, primary == "trunk", false)
 }
 
+// LocalLandingTransitions shares the complete bounded operation proof, but a
+// non-projecting pre-effect interval may correctly contain no pointer changes.
 func (r Reader) LocalLandingTransitions(ctx context.Context, root, qualified, final, primary string) ([]LandingTransition, error) {
 	if _, err := profile.ProtectedReference(primary); err != nil {
 		return nil, ErrScopeEvidence
@@ -132,6 +141,8 @@ func (r Reader) landingTransitions(ctx context.Context, root, qualified, final, 
 	return steps, nil
 }
 
+// The stage chain is explicit: never choose a different parent to accommodate
+// a stage on a side branch. All returned operations follow the capture.
 func landingOperationChain(graph map[string]scopeOperation, capture, head string) ([]string, error) {
 	ids := []string{}
 	for id := head; id != capture; {
@@ -148,6 +159,9 @@ func landingOperationChain(graph map[string]scopeOperation, capture, head string
 	return ids, nil
 }
 
+// Every off-chain operation must retain its fork-point view. A side merge may
+// join only equal fork-point views; it cannot smuggle a later stage off-chain.
+// Graph shape/cycles were already checked by scopeHistory.
 func checkLandingOperationBranches(graph map[string]scopeOperation, capture string, chain []string, check func(id, fork string) error) error {
 	anchors := map[string]string{capture: capture}
 	for _, id := range chain {
@@ -191,6 +205,48 @@ func checkLandingOperationBranches(graph map[string]scopeOperation, capture stri
 	return nil
 }
 
+// LocalWorkspaceInterval visits every distinct operation in the retained
+// interval, including both endpoints and any merged side histories. Endpoint
+// samples alone cannot distinguish continuous membership from removal and
+// re-registration. The visitor must not depend on traversal order.
+func (r Reader) LocalWorkspaceInterval(ctx context.Context, root, start, end string, inspect func(string, []RegisteredRoom) error) error {
+	if inspect == nil || !scopeHex(start, 128) || !scopeHex(end, 128) {
+		return ErrScopeEvidence
+	}
+	graph, err := scopeHistory(ctx, r, root, end)
+	if err != nil {
+		return err
+	}
+	chain, err := landingOperationChain(graph, start, end)
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool)
+	visit := func(id string) error {
+		if seen[id] {
+			return nil
+		}
+		rooms, err := r.RegisteredRoomsDiagnosed(ctx, root, id)
+		if err != nil {
+			return err
+		}
+		seen[id] = true
+		return inspect(id, rooms)
+	}
+	if err := visit(start); err != nil {
+		return err
+	}
+	for _, id := range chain {
+		if err := visit(id); err != nil {
+			return err
+		}
+	}
+	return checkLandingOperationBranches(graph, start, chain, func(id, _ string) error { return visit(id) })
+}
+
+// RecheckLandingScopeAfter admits exactly the ordered, independently validated
+// predecessor stages. Every operation view is checked, including unrelated
+// operations between stages, so endpoint equality never hides ABA.
 func (r Reader) RecheckLandingScopeAfter(ctx context.Context, s *LandingScope, chain [][]LandingTransition) (string, error) {
 	return recheckLandingScopeAfter(ctx, r, s, chain)
 }
@@ -383,9 +439,38 @@ func replaceMembership(values []string, name string, present bool) []string {
 	return result
 }
 
+// ProtectedTransitions reads the same complete operation proof while allowing
+// everyday workspace-target changes. Only the protected JJ/Git pair matters.
 func (r Reader) ProtectedTransitions(ctx context.Context, root, from, to, primary string) ([]LandingTransition, error) {
 	if _, err := profile.ProtectedReference(primary); err != nil {
 		return nil, ErrScopeEvidence
 	}
 	return r.landingTransitions(ctx, root, from, to, primary, primary == "trunk", true, true)
+}
+
+// LocalMoveEdge proves a single move at its actual parent, and no later
+// movement through the retained sample. Never choose among multiple parents.
+func (r Reader) LocalMoveEdge(ctx context.Context, root, primary, start, end, expected, candidate, defaultTarget string) (string, string, error) {
+	steps, err := r.LocalLandingTransitions(ctx, root, start, end, primary)
+	if err != nil {
+		return "", "", err
+	}
+	if len(steps) != 1 || steps[0].LocalTrunk != candidate || steps[0].GitTrunk != candidate || steps[0].DefaultTarget != defaultTarget {
+		return "", "", ErrScopeEvidence
+	}
+	move := steps[0].Operation
+	graph, err := scopeHistory(ctx, r, root, move)
+	if err != nil {
+		return "", "", err
+	}
+	edge := graph[move]
+	if len(edge.Parents) != 1 {
+		return "", "", ErrScopeEvidence
+	}
+	parent := edge.Parents[0]
+	prev, err := r.transitionAtFor(ctx, root, parent, primary)
+	if err != nil || prev.LocalTrunk != expected || prev.GitTrunk != expected || prev.DefaultTarget != defaultTarget {
+		return "", "", ErrScopeEvidence
+	}
+	return parent, move, nil
 }

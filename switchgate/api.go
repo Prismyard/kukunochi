@@ -1,3 +1,6 @@
+// Package switchgate implements local Stones route admission. Resolve and
+// ResolveFinish evaluate explicit facts. Admit also checks physical custody
+// and requires an independent, operation-specific verifier for project facts.
 package switchgate
 
 import (
@@ -29,6 +32,8 @@ const (
 	PhaseBeforeMove
 )
 
+// Profile retains the exact immutable configuration supplied by the caller.
+// Only LoadProfile also binds the reference needed for an E3 reread.
 type Profile struct {
 	configuration settings.Configuration
 	reference     state.Reference
@@ -48,6 +53,7 @@ func LoadProfile(ref string) (Profile, error) {
 
 func ProfileFromConfiguration(c settings.Configuration) Profile { return Profile{configuration: c} }
 
+// Settings returns the immutable profile projection for a local verifier.
 func (p Profile) Settings() SettingsFacts { return p.facts() }
 
 func (p Profile) facts() SettingsFacts {
@@ -67,27 +73,43 @@ type Request struct {
 	Effect  Effect
 	Line    string
 	Hold    string
-
+	// Claim is zero for fresh work. Otherwise it is the exact verified
+	// projection of the open decision at the requested phase.
 	Claim DecisionFacts
-
+	// Operation is empty for admission, "finish" or "withdraw" for AdmitFinish.
 	Operation string
-
+	// Replica is present only for an actual follower move. An observation
+	// cannot be reused to apply a transition, even on the same line.
 	Replica ReplicaIntent
 }
 
+// ReplicaIntent names one durable Follow edge and its authenticated head.
+// A catch-up may traverse several edges. Each requires its own exact proof.
 type ReplicaIntent struct {
 	Line, Old, Next          string
 	TargetSHA256, HeadSHA256 string
 	NodeID                   string
 }
 
+// The two projected routes take the same local admission fences. They have
+// distinct identities even when they name the same repository and line.
 const (
 	RouteContent = "kuku.land"
 	RouteReplica = "guard.replica"
 )
 
+// RouteReader is trusted source composition, never a CLI or JSON input.
+// Reopen and verify the request chain, signed enrollment, local census and
+// decision inventory each time against the supplied root-pinned project.
+// For finish or withdrawal only the independently verified decision is
+// required. An obsolete request head must not strand a committed decision.
+// Read only bounded local inputs. The repository flock is already held.
 type RouteReader func(context.Context, Request, Project) (RouteFacts, error)
 
+// RouteFacts deliberately cannot supply a lock, profile, identity or pin.
+// Wakes are persisted status only. CurrentWake must verify this operation's
+// authenticated handshake against the exact request and binding without
+// contacting the provider. Neither callback may wait for a peer or take a lock.
 type RouteFacts struct {
 	Chain         ChainFacts
 	PointerSHA256 string
@@ -97,9 +119,15 @@ type RouteFacts struct {
 	Wakes         []WakeFacts
 	Build         BuildFacts
 	CurrentWake   func(context.Context, Request, Binding) (WakeFacts, error)
-
+	// VerifyTransition independently authenticates a specific transition
+	// against the signed record and returns the exact public evidence bytes.
+	// For HOLD return the exact committed record matching HoldRecordSHA256.
+	// A nil successor requires accepted RELEASE or pre-HOLD WITHDRAW.
 	VerifyTransition func(context.Context, Request, *DecisionFacts) ([]byte, error)
-
+	// VerifyReplica reopens the exact retained Follow intent and checks the
+	// authenticated local node, content edge and head from this operation.
+	// With no open claim it must prove this edge belongs to released history.
+	// A callback may not fetch, dial or wait for a peer under the lease.
 	VerifyReplica func(context.Context, Request, ReplicaIntent) error
 }
 
@@ -194,6 +222,9 @@ type EnrollmentLine struct {
 	FormationRecordSHA256 string `json:"formation_record_sha256"`
 }
 
+// LocalCensusFacts is supplied only by B's independent local formation reader.
+// Completeness never comes from an enrollment receipt. The reader's projection
+// reaches this shape through kukusetup.SwitchCensus.
 type LocalCensusFacts struct {
 	Complete bool              `json:"complete"`
 	Fault    string            `json:"fault" enum:"|NOT_CAPTURED|UNREADABLE|INCOMPLETE|UNVERIFIED|BOUND_EXCEEDED"`
@@ -204,7 +235,8 @@ type LocalBoughFacts struct {
 	Bookmark        string `json:"bookmark"`
 	BoughID         string `json:"bough_id"`
 	FormationSHA256 string `json:"formation_sha256"`
-
+	// Verified means LOCAL_FORMATION_VALID record integrity. It supplies no
+	// author identity, entitlement, historical authenticity or line adoption.
 	Verified bool `json:"verified"`
 }
 

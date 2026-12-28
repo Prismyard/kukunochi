@@ -10,6 +10,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/settings"
 )
 
+// A nil map is the legacy profile contract. New profiles bind the interpreter
+// selected during consent, not whatever interpreter happens to exist at run.
 func verifyCheckInterpreters(ctx context.Context, d settings.DTO, selected []land.LocalCheckSpec, results []land.LocalCheckResult) error {
 	if d.CheckInterpreters == nil {
 		return nil

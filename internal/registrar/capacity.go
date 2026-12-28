@@ -15,6 +15,9 @@ import (
 	"github.com/prismyard/kukunochi/internal/roomcapacity"
 )
 
+// checkoutBytes estimates only files tracked in the repository's current
+// recorded working-copy tree. It does not snapshot the working copy, traverse
+// ignored data, or claim a reservation or exact future revision size.
 func checkoutBytes(c Config) (uint64, error) {
 	info, err := os.Lstat(c.Repository)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
@@ -112,6 +115,8 @@ func checkAutomaticCapacity(c Config, rows map[string]row, cardsPath string) err
 	return nil
 }
 
+// ObserveCapacity is a read-only sample for pool status and admission. Callers
+// must sample again under the same pool lock before using the result to mutate.
 func ObserveCapacity(c Config) (roomcapacity.Budget, error) {
 	if c.Capacity == nil {
 		return roomcapacity.Budget{}, fmt.Errorf("automatic capacity is not configured")

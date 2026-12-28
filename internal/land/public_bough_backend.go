@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/prismyard/kukunochi/internal/kukutrain/journal"
 	"io"
 	"os"
 	"path/filepath"
@@ -30,6 +31,9 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// These are source-only process ports, never imported proof records or product
+// argv. The runtime owner must verify its sealed OFF token against the complete
+// request/result. Missing capabilities have no direct-execution fallback.
 type PublicBoughProcessRequest struct {
 	Executable, SHA256, Dir, InvocationSHA256 string
 	Args, Env                                 []string
@@ -143,6 +147,8 @@ func publicBoughRunProcess(ctx context.Context, runner PublicBoughProcessRunner,
 	return result, errors.Join(runErr, verifyErr, afterErr, ctx.Err())
 }
 
+// PublicBoughReadPort routes every source-owned observer read through the same
+// process runner. Its private process binding cannot be constructed with fields.
 type PublicBoughReadPort struct {
 	reader jj.Reader
 	runner PublicBoughProcessRunner
@@ -223,6 +229,10 @@ func (q publicBoughBoundQuery) Query(ctx context.Context, root, operation string
 	return result.Stdout, nil
 }
 
+// PublicBoughBackend is the concrete primary-only, non-projecting native port.
+// The Observer's independent configuration, physical-tree and public policy
+// hooks remain mandatory. This direct process binding does not provide an OFF
+// sandbox or D/T2 authority; those compositions must refuse before calling it.
 type PublicBoughBackend struct {
 	observer    Observer
 	reader      jj.Reader
@@ -677,6 +687,13 @@ func (b *PublicBoughBackend) AdmitNonProjecting(ctx context.Context, p Prepared,
 	if err := b.store.Recheck(); err != nil {
 		return err
 	}
+	held, err := b.store.HeldLease()
+	if err != nil {
+		return err
+	}
+	if err = journal.CheckClear(held, b.store.Root()); err != nil {
+		return err
+	}
 
 	snapshot, fault := boughpublic.ReadSnapshot(ctx, b.attachments.roots, b.attachments.duties)
 	if fault != nil {
@@ -822,6 +839,9 @@ func (b *PublicBoughBackend) NonProjectingHistory(ctx context.Context, n NonProj
 	return steps, errors.Join(err, b.verify(ctx))
 }
 
+// PrepareFold composes the typed checked fold into the existing native
+// observer. It imports no objects, publishes nothing, and fixes no replacement
+// identity after interruption. The normal object materializer is an owner join.
 func (b *PublicBoughBackend) PrepareFold(ctx context.Context, fold *PreparedFold) (Prepared, NonProjectingRequest, []byte, error) {
 	if fold == nil || fold.candidate == nil || fold.intent.Kind != "fold" {
 		return Prepared{}, NonProjectingRequest{}, nil, ErrPublicBoughNative
@@ -949,6 +969,9 @@ func (b *PublicBoughBackend) PrepareFold(ctx context.Context, fold *PreparedFold
 	return observed.Prepared, native, qualification, err
 }
 
+// foldCustodyFor builds the typed carrier-free custody from the source-owned
+// prepared fold alone: its exact intent, original record, content and ordered
+// parents. Nothing persisted or caller-supplied can stand in for it.
 func foldCustodyFor(fold *PreparedFold, repository string) (*foldCustody, error) {
 	if fold == nil || fold.candidate == nil || fold.intent.Kind != "fold" || fold.candidate.Commit() != fold.intent.Candidate || fold.candidate.Tree() != fold.intent.CheckedTree {
 		return nil, errors.Join(ErrPublicBoughNative, errors.New("prepared fold content differs from its intent"))
@@ -960,6 +983,8 @@ func foldCustodyFor(fold *PreparedFold, repository string) (*foldCustody, error)
 	return custody, nil
 }
 
+// CheckScratch reports attempted check locations for diagnosis, not deletion
+// authority. Normally Check has already removed them.
 func (b *PublicBoughBackend) CheckScratch() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()

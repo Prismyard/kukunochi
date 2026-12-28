@@ -34,6 +34,8 @@ func decodePythonBytes(raw []byte) ([]rune, error) {
 	}
 }
 
+// detectPythonEncoding mirrors json.detect_encoding's BOM and zero-byte
+// heuristics, including UTF-16/32 inputs without a BOM.
 func detectPythonEncoding(raw []byte) (pythonEncoding, int) {
 	if len(raw) >= 4 {
 		switch {
@@ -157,6 +159,8 @@ func utf8SequenceWidth(lead byte) int {
 	}
 }
 
+// DecodeArg reproduces jq --arg's maximal-subpart UTF-8 replacement. This is
+// observably different from both utf8.DecodeRune and strings.ToValidUTF8.
 func DecodeArg(raw []byte) string {
 	result := make([]rune, 0, len(raw))
 	for index := 0; index < len(raw); {

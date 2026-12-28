@@ -46,6 +46,8 @@ func freshPoolLease(b poolBirth, request Request, result Result, working, tree, 
 	})
 }
 
+// Open is the only pool-aware creation entrypoint. Create intentionally keeps
+// its named-room semantics for leaf and other lifecycle callers.
 func Open(ctx context.Context, cfg Config, request Request) (Result, error) {
 	return open(ctx, cfg, request, roompool.Observe)
 }
@@ -104,12 +106,18 @@ func open(ctx context.Context, cfg Config, request Request, observe func(context
 	return result, err
 }
 
-func poolHold(name, root, op, reason string) ([]byte, error) {
+func poolHold(name, root, op, reason, cardSchema string) ([]byte, error) {
 	node, err := os.Hostname()
 	if err != nil {
 		return nil, err
 	}
-	raw, err := holdRecord(Request{Name: name}, root, op, node)
+	req := Request{Name: name}
+	if cardSchema != "" {
+		req.CardSchema = cardSchema
+		req.CreationOpSchema = room.CreationOpSchemaFor(cardSchema)
+		req.HoldSchema = room.HoldSchemaFor(cardSchema)
+	}
+	raw, err := holdRecord(req, root, op, node)
 	if err != nil {
 		return nil, err
 	}
@@ -124,8 +132,10 @@ func poolHold(name, root, op, reason string) ([]byte, error) {
 
 func poolCard(raw []byte, name, root string) (room.Card, error) {
 	card, gate := room.AdmitCard(raw, name, root)
+	housePair := card.Owner == room.HouseValue && card.ReleaseAuthority == room.HouseValue
+	projectPair := card.Owner == room.ProjectValue && card.ReleaseAuthority == room.ProjectValue
 	if gate != "LIFECYCLE" || card.Lifecycle != "POOLED_ROOM" || !poolName.MatchString(name) ||
-		card.Owner != "house" || card.ReleaseAuthority != "house" || card.LifecycleBasis != "house room pool, class H" || len(card.Blockers) != 0 {
+		(!housePair && !projectPair) || card.LifecycleBasis != "house room pool, class H" || len(card.Blockers) != 0 {
 		return card, errors.New("invalid immutable pool card")
 	}
 	return card, nil
@@ -142,12 +152,15 @@ func matchesFree(ins roompool.Inspection, free roompool.Free) bool {
 		ins.Entries == free.Entries && ins.Bytes == free.Bytes
 }
 
+// UNKNOWN is the accepted process-view residual, not a physical admission.
 func poolProcessAccepted(observation roompool.ProcessObservation) bool {
 	return observation.State == "CLEAR" || observation.State == "UNKNOWN"
 }
 
 var poolRecordedEntry = regexp.MustCompile(`^(Normal \{ exec_bit: ExecBit\((true|false)\) \}|Symlink) +([0-9]+) +([0-9]+) +(.+)$`)
 
+// poolDiskClean applies JJ's stat model without reading or hashing payload.
+// The tracked set is independent of ignores; even ignored extras must refuse.
 func poolDiskClean(ctx context.Context, cfg Config, root, op, commitID, tree string) error {
 	listed, err := read(ctx, cfg, cfg.Repository, op, "file", "list", "-r", "commit_id("+commitID+")", "-T", `json(path) ++ "\n"`)
 	if err != nil {
@@ -287,12 +300,14 @@ func poolDiskClean(ctx context.Context, cfg Config, root, op, commitID, tree str
 	return nil
 }
 
-func poolBirthReceipt(raw []byte, name, root, cardSHA, source string) bool {
+func poolBirthReceipt(raw []byte, cardSchema, name, root, cardSHA, source string) bool {
 	var receipt map[string]any
 	if state.Decode(raw, &receipt) != nil {
 		return false
 	}
-	if receipt["schema"] != "bifrost.jj-workspace-creation-op.v1" || receipt["record_kind"] != "creation_operation" || receipt["authority"] != false || receipt["workspace_name"] != name || receipt["workspace_root"] != root || receipt["card_sha256"] != cardSHA || receipt["source_commit"] != source {
+	receiptSchema, _ := receipt["schema"].(string)
+	okSchema := receiptSchema != "" && receiptSchema == room.CreationOpSchemaFor(cardSchema)
+	if !okSchema || receipt["record_kind"] != "creation_operation" || receipt["authority"] != false || receipt["workspace_name"] != name || receipt["workspace_root"] != root || receipt["card_sha256"] != cardSHA || receipt["source_commit"] != source {
 		return false
 	}
 	for _, key := range []string{"bound_operation", "registered_operation", "final_operation"} {
@@ -400,7 +415,7 @@ func borrow(ctx context.Context, cfg *Config, request Request, observe func(cont
 		}
 		freeRaw, free := candidate.raw, candidate.free
 		if candidate.decodeErr != nil || free.PoolID != name || free.Root != filepath.Join(cfg.WorkspaceRoot, name) {
-			hold, e := poolHold(name, filepath.Join(cfg.WorkspaceRoot, name), op, "FREE_ROOM_TOUCHED: invalid FREE record")
+			hold, e := poolHold(name, filepath.Join(cfg.WorkspaceRoot, name), op, "FREE_ROOM_TOUCHED: invalid FREE record", "")
 			if e != nil {
 				return Result{}, false, fail("POOL_QUARANTINE", e)
 			}
@@ -423,7 +438,7 @@ func borrow(ctx context.Context, cfg *Config, request Request, observe func(cont
 			continue
 		}
 		receiptRaw, e := cards.Read(name+".creation-op", 1<<20)
-		if e != nil || !poolBirthReceipt(receiptRaw, name, root, state.Digest(cardRaw), card.Source) {
+		if e != nil || !poolBirthReceipt(receiptRaw, card.Schema, name, root, state.Digest(cardRaw), card.Source) {
 			continue
 		}
 		if !ancestor(ctx, *cfg, op, card.Source, free.BaseCommit) || !ancestor(ctx, *cfg, op, card.Source, resolved) {
@@ -468,7 +483,7 @@ func borrow(ctx context.Context, cfg *Config, request Request, observe func(cont
 			continue
 		}
 		if e != nil || !matchesFree(inspection, free) {
-			hold, err := poolHold(name, root, op, "FREE_ROOM_TOUCHED: stat seal or control identity mismatch")
+			hold, err := poolHold(name, root, op, "FREE_ROOM_TOUCHED: stat seal or control identity mismatch", card.Schema)
 			if err != nil {
 				return Result{}, false, fail("POOL_QUARANTINE", err)
 			}
@@ -500,7 +515,7 @@ func borrow(ctx context.Context, cfg *Config, request Request, observe func(cont
 		if e != nil {
 			return Result{}, false, fail("LEASE_ID", e)
 		}
-		hold, e := poolHold(name, root, op, "BORROW_INTERRUPTED: reserved generation "+id)
+		hold, e := poolHold(name, root, op, "BORROW_INTERRUPTED: reserved generation "+id, card.Schema)
 		if e != nil {
 			return Result{}, false, fail("POOL_RESERVATION", e)
 		}

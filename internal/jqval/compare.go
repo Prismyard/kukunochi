@@ -2,6 +2,10 @@ package jqval
 
 import "sort"
 
+// Compare implements jq's total ordering for non-invalid values. Its primary
+// use in the guard is string timestamp comparison and deterministic array
+// sorting, but retaining the full order prevents validators from inventing a
+// subtly different comparator at each call site.
 func Compare(left, right Value) (int, error) {
 	if left.kind == KindInvalid || right.kind == KindInvalid {
 		return 0, ErrInvalidValue
@@ -111,6 +115,7 @@ func compareInts(left, right int) int {
 	return 0
 }
 
+// Sort returns a sorted copy using jq's ordering.
 func Sort(values []Value) ([]Value, error) {
 	result := append([]Value(nil), values...)
 	var compareErr error
@@ -131,6 +136,8 @@ func Sort(values []Value) ([]Value, error) {
 	return result, nil
 }
 
+// Unique implements jq's unique builtin: values are sorted using jq's total
+// order and then adjacent equal values are collapsed. The input is untouched.
 func Unique(values []Value) ([]Value, error) {
 	sorted, err := Sort(values)
 	if err != nil {

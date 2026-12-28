@@ -1,3 +1,5 @@
+// Package releasesig signs and verifies Kukunochi release SHA256SUMS envelopes
+// using Ed25519 signatures over domain-separated canonical payloads.
 package releasesig
 
 import (
@@ -17,16 +19,19 @@ import (
 )
 
 const (
+	// Schema identifies the canonical release signature envelope.
 	Schema = "kuku.release-signature.v1"
-
+	// FormatVersion is the explicit schema format revision for crypto agility.
 	FormatVersion = 1
-
+	// SuiteEd25519V1 identifies the baseline Ed25519 signing suite.
+	// The Ed25519 and ML-DSA suites sign a file of their own (hybrid.go);
+	// secondary_signatures stays reserved and empty in this envelope.
 	SuiteEd25519V1 = "kuku.sig-suite.ed25519.v1"
-
+	// Algorithm names the primary signature algorithm for SuiteEd25519V1.
 	Algorithm = "ed25519"
-
+	// ChecksumsFile is the signed release digest table filename.
 	ChecksumsFile = "SHA256SUMS"
-
+	// SignatureFile is the detached signature envelope filename.
 	SignatureFile = "SHA256SUMS.sig.json"
 
 	domainPrefix    = "kuku.release-signature.v1\n"
@@ -37,11 +42,14 @@ const (
 )
 
 var (
+	// ErrInvalidSignature reports a malformed, mismatched, or unverified release signature.
 	ErrInvalidSignature = errors.New("RELEASE_SIGNATURE_INVALID")
-
+	// ErrArtifactMismatch reports missing, tampered, or unsafe release files.
 	ErrArtifactMismatch = errors.New("RELEASE_ARTIFACT_MISMATCH")
 )
 
+// SecondarySignature is a reserved field of this envelope. No suite fills it:
+// the second signature of a release is a file of its own (hybrid.go).
 type SecondarySignature struct {
 	Algorithm    string `json:"algorithm"`
 	KeyID        string `json:"key_id"`
@@ -49,10 +57,12 @@ type SecondarySignature struct {
 	SignatureHex string `json:"signature_hex"`
 }
 
+// SignOptions carries optional verified release metadata bound into the signature.
 type SignOptions struct {
 	ScanBypassReason string
 }
 
+// Signature is the detached crypto-agile release signature envelope written to SHA256SUMS.sig.json.
 type Signature struct {
 	Schema              string               `json:"schema"`
 	FormatVersion       int                  `json:"format_version"`
@@ -69,20 +79,23 @@ type Signature struct {
 	SecondarySignatures []SecondarySignature `json:"secondary_signatures,omitempty"`
 }
 
+// VerifyReport summarizes a complete offline release verification pass.
 type VerifyReport struct {
-	Schema           string `json:"schema"`
-	OK               bool   `json:"ok"`
-	FormatVersion    int    `json:"format_version"`
-	SuiteID          string `json:"suite_id"`
-	Tag              string `json:"tag"`
-	SourceCommit     string `json:"source_commit,omitempty"`
-	ScanBypassReason string `json:"scan_bypass_reason,omitempty"`
-	KeyID            string `json:"key_id"`
-	PublicKeyHex     string `json:"public_key_hex"`
-	ChecksumsSHA256  string `json:"checksums_sha256"`
-	FilesVerified    int    `json:"files_verified"`
+	Schema             string `json:"schema"`
+	OK                 bool   `json:"ok"`
+	FormatVersion      int    `json:"format_version"`
+	SuiteID            string `json:"suite_id"`
+	Tag                string `json:"tag"`
+	SourceCommit       string `json:"source_commit,omitempty"`
+	PublicSourceCommit string `json:"public_source_commit,omitempty"`
+	ScanBypassReason   string `json:"scan_bypass_reason,omitempty"`
+	KeyID              string `json:"key_id"`
+	PublicKeyHex       string `json:"public_key_hex"`
+	ChecksumsSHA256    string `json:"checksums_sha256"`
+	FilesVerified      int    `json:"files_verified"`
 }
 
+// KeyID returns the deterministic 16-hex-character key fingerprint for pub.
 func KeyID(pub ed25519.PublicKey) (string, error) {
 	if len(pub) != ed25519.PublicKeySize {
 		return "", fmt.Errorf("%w: Ed25519 public key must be 32 bytes", ErrInvalidSignature)
@@ -91,10 +104,13 @@ func KeyID(pub ed25519.PublicKey) (string, error) {
 	return hex.EncodeToString(sum[:8]), nil
 }
 
+// CanonicalSigningPayload builds the unambiguous domain-separated message signed by the suite.
 func CanonicalSigningPayload(formatVersion int, suiteID, tag, sourceCommit, checksumsSHA256, keyID, publicKeyHex string) []byte {
 	return CanonicalSigningPayloadWithOptions(formatVersion, suiteID, tag, sourceCommit, checksumsSHA256, keyID, publicKeyHex, "")
 }
 
+// CanonicalSigningPayloadWithOptions builds the unambiguous domain-separated message
+// signed by the suite, binding optional explicit scan-bypass metadata when present.
 func CanonicalSigningPayloadWithOptions(formatVersion int, suiteID, tag, sourceCommit, checksumsSHA256, keyID, publicKeyHex, scanBypassReason string) []byte {
 	var b strings.Builder
 	b.WriteString(domainPrefix)
@@ -128,10 +144,12 @@ func CanonicalSigningPayloadWithOptions(formatVersion int, suiteID, tag, sourceC
 	return []byte(b.String())
 }
 
+// Sign signs exact SHA256SUMS bytes with priv and produces a canonical Signature envelope.
 func Sign(priv ed25519.PrivateKey, tag, sourceCommit string, checksumsRaw []byte) (Signature, error) {
 	return SignWithOptions(priv, tag, sourceCommit, checksumsRaw, SignOptions{})
 }
 
+// SignWithOptions signs exact SHA256SUMS bytes with priv and binds optional signed metadata.
 func SignWithOptions(priv ed25519.PrivateKey, tag, sourceCommit string, checksumsRaw []byte, opts SignOptions) (Signature, error) {
 	if len(priv) != ed25519.PrivateKeySize {
 		return Signature{}, fmt.Errorf("%w: Ed25519 private key must be 64 bytes", ErrInvalidSignature)
@@ -177,6 +195,7 @@ func SignWithOptions(priv ed25519.PrivateKey, tag, sourceCommit string, checksum
 	}, nil
 }
 
+// Encode serializes sig as deterministic indented JSON with trailing newline.
 func Encode(sig Signature) ([]byte, error) {
 	if err := validateShape(sig); err != nil {
 		return nil, err
@@ -188,6 +207,7 @@ func Encode(sig Signature) ([]byte, error) {
 	return append(raw, '\n'), nil
 }
 
+// Decode strictly parses a SHA256SUMS.sig.json envelope.
 func Decode(raw []byte) (Signature, error) {
 	if len(raw) == 0 || len(raw) > maxEnvelopeSize {
 		return Signature{}, fmt.Errorf("%w: signature envelope is empty or exceeds bound", ErrInvalidSignature)
@@ -207,6 +227,7 @@ func Decode(raw []byte) (Signature, error) {
 	return sig, nil
 }
 
+// Verify checks sig cryptographically against expectedPub, optional expectedTag, and checksumsRaw.
 func Verify(sig Signature, expectedPub ed25519.PublicKey, expectedTag string, checksumsRaw []byte) error {
 	if err := validateShape(sig); err != nil {
 		return err
@@ -244,6 +265,8 @@ func Verify(sig Signature, expectedPub ed25519.PublicKey, expectedTag string, ch
 	return nil
 }
 
+// ParsePublicKey parses either a 64-char lowercase hex Ed25519 public key directly
+// or a file containing one (with surrounding whitespace ignored).
 func ParsePublicKey(hexOrPath string) (ed25519.PublicKey, error) {
 	trimmed := strings.TrimSpace(hexOrPath)
 	if trimmed == "" {
@@ -271,6 +294,8 @@ func ParsePublicKey(hexOrPath string) (ed25519.PublicKey, error) {
 	return ed25519.PublicKey(decoded), nil
 }
 
+// ParsePrivateKeySeed reads an Ed25519 private key file (32-byte seed as 64 hex chars
+// or 64-byte full key as 128 hex chars) and refuses group/world-readable modes.
 func ParsePrivateKeySeed(path string) (ed25519.PrivateKey, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -311,6 +336,7 @@ func ParsePrivateKeySeed(path string) (ed25519.PrivateKey, error) {
 	}
 }
 
+// ParseChecksums parses a canonical SHA256SUMS file into a sorted path->sha256 map.
 func ParseChecksums(raw []byte) (map[string]string, []string, error) {
 	if len(raw) == 0 || len(raw) > maxSumsSize {
 		return nil, nil, fmt.Errorf("%w: SHA256SUMS is empty or exceeds bound", ErrArtifactMismatch)
@@ -340,6 +366,8 @@ func ParseChecksums(raw []byte) (map[string]string, []string, error) {
 	return entries, order, nil
 }
 
+// VerifyReleaseDir verifies SHA256SUMS.sig.json against pub, verifies every
+// listed artifact digest inside dir, and cross-checks BUILDINFO.json source commit when present.
 func VerifyReleaseDir(dir string, pub ed25519.PublicKey, expectedTag string) (VerifyReport, error) {
 	sumsRaw, err := readChecksums(dir)
 	if err != nil {
@@ -356,6 +384,9 @@ func VerifyReleaseDir(dir string, pub ed25519.PublicKey, expectedTag string) (Ve
 	return verifyPayload(dir, sig, pub, expectedTag, sumsRaw)
 }
 
+// VerifyReleasePayload checks an in-memory signature against the current
+// directory before the publisher writes the detached envelope. The reader
+// and the publisher use exactly the same artifact and BUILDINFO checks.
 func VerifyReleasePayload(dir string, sig Signature, pub ed25519.PublicKey, expectedTag string) (VerifyReport, error) {
 	sumsRaw, err := readChecksums(dir)
 	if err != nil {
@@ -397,37 +428,46 @@ func verifyPayload(dir string, sig Signature, pub ed25519.PublicKey, expectedTag
 			return VerifyReport{}, fmt.Errorf("%w: digest mismatch for %s", ErrArtifactMismatch, rel)
 		}
 	}
-	if sig.SourceCommit != "" {
-		if _, hasBuildInfo := entries["BUILDINFO.json"]; hasBuildInfo {
-			rawBI, err := readBoundedRegularFile(filepath.Join(dir, "BUILDINFO.json"), maxSumsSize)
-			if err != nil {
-				return VerifyReport{}, fmt.Errorf("%w: read BUILDINFO.json: %v", ErrArtifactMismatch, err)
+	var publicSourceCommit string
+	if buildInfoDigest, hasBuildInfo := entries["BUILDINFO.json"]; hasBuildInfo {
+		rawBI, err := readBoundedRegularFile(filepath.Join(dir, "BUILDINFO.json"), maxSumsSize)
+		if err != nil {
+			return VerifyReport{}, fmt.Errorf("%w: read BUILDINFO.json: %v", ErrArtifactMismatch, err)
+		}
+		buildInfoSum := sha256.Sum256(rawBI)
+		if hex.EncodeToString(buildInfoSum[:]) != buildInfoDigest {
+			return VerifyReport{}, fmt.Errorf("%w: digest mismatch for BUILDINFO.json", ErrArtifactMismatch)
+		}
+		var bi struct {
+			SourceCommit        string          `json:"source_commit"`
+			SourceOnlyGitCommit json.RawMessage `json:"source_only_git_commit"`
+		}
+		if err := json.Unmarshal(rawBI, &bi); err != nil {
+			return VerifyReport{}, fmt.Errorf("%w: decode BUILDINFO.json: %v", ErrArtifactMismatch, err)
+		}
+		if len(bi.SourceOnlyGitCommit) != 0 {
+			if json.Unmarshal(bi.SourceOnlyGitCommit, &publicSourceCommit) != nil || !validLowerHex(publicSourceCommit, 40) {
+				return VerifyReport{}, fmt.Errorf("%w: invalid BUILDINFO.json public source commit", ErrArtifactMismatch)
 			}
-			var bi struct {
-				SourceCommit        string `json:"source_commit"`
-				SourceOnlyGitCommit string `json:"source_only_git_commit"`
-			}
-			if err := json.Unmarshal(rawBI, &bi); err != nil {
-				return VerifyReport{}, fmt.Errorf("%w: decode BUILDINFO.json: %v", ErrArtifactMismatch, err)
-			}
-			if (bi.SourceCommit != "" || bi.SourceOnlyGitCommit != "") &&
-				bi.SourceCommit != sig.SourceCommit && bi.SourceOnlyGitCommit != sig.SourceCommit {
-				return VerifyReport{}, fmt.Errorf("%w: BUILDINFO.json commit differs from signed source_commit", ErrArtifactMismatch)
-			}
+		}
+		if sig.SourceCommit != "" && (bi.SourceCommit != "" || publicSourceCommit != "") &&
+			bi.SourceCommit != sig.SourceCommit && publicSourceCommit != sig.SourceCommit {
+			return VerifyReport{}, fmt.Errorf("%w: BUILDINFO.json commit differs from signed source_commit", ErrArtifactMismatch)
 		}
 	}
 	return VerifyReport{
-		Schema:           "kuku.verify-release.v1",
-		OK:               true,
-		FormatVersion:    sig.FormatVersion,
-		SuiteID:          sig.SuiteID,
-		Tag:              sig.Tag,
-		SourceCommit:     sig.SourceCommit,
-		ScanBypassReason: sig.ScanBypassReason,
-		KeyID:            sig.KeyID,
-		PublicKeyHex:     sig.PublicKeyHex,
-		ChecksumsSHA256:  sig.ChecksumsSHA256,
-		FilesVerified:    len(order),
+		Schema:             "kuku.verify-release.v1",
+		OK:                 true,
+		FormatVersion:      sig.FormatVersion,
+		SuiteID:            sig.SuiteID,
+		Tag:                sig.Tag,
+		SourceCommit:       sig.SourceCommit,
+		PublicSourceCommit: publicSourceCommit,
+		ScanBypassReason:   sig.ScanBypassReason,
+		KeyID:              sig.KeyID,
+		PublicKeyHex:       sig.PublicKeyHex,
+		ChecksumsSHA256:    sig.ChecksumsSHA256,
+		FilesVerified:      len(order),
 	}, nil
 }
 

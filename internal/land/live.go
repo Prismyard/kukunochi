@@ -200,6 +200,9 @@ func (e *engine) hashes() error {
 	return nil
 }
 
+// jq -cS uses literal UTF-8 (including U+2028/U+2029), unlike encoding/json's
+// JavaScript-safe string spelling. The vector bytes must be identical, not
+// merely equivalent JSON. Keys below are in jq's recursive sorted-key order.
 func vectorJSON(candidate string, count int, rows []HashRow) []byte {
 	var out bytes.Buffer
 	out.WriteString(`{"algorithm":"sha256","candidate":`)

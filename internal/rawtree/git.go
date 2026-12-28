@@ -17,10 +17,12 @@ const (
 
 type gitReader struct{ options Options }
 
+// ResolveTree reads an exact immutable commit without consulting Git tooling.
 func ResolveTree(ctx context.Context, directory, commit string) (string, error) {
 	return gitobject.ResolveTree(ctx, directory, commit)
 }
 
+// ReadCommit preserves the stored tree and ordered parent identities.
 func ReadCommit(ctx context.Context, directory, commit string) (gitobject.Commit, error) {
 	store, err := gitobject.Open(directory)
 	if err != nil {

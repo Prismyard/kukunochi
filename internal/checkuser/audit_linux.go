@@ -16,6 +16,7 @@ type linuxLookup struct {
 	groupPath  string
 }
 
+// DefaultSystemLookup returns the live Linux OS account and filesystem lookup.
 func DefaultSystemLookup() SystemLookup {
 	return linuxLookup{passwdPath: "/etc/passwd", groupPath: "/etc/group"}
 }

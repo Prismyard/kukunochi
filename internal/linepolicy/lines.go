@@ -1,3 +1,4 @@
+// Package linepolicy validates protected-line names without reading state or granting authority.
 package linepolicy
 
 import (

@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+// SimulationReport compares each requested window to a width-one replay of
+// the same history. Prefixes identify model inputs, never repository objects.
 type SimulationReport struct {
 	Window                *QueueWindow    `json:"window,omitempty"`
 	Schema                string          `json:"schema"`
@@ -19,6 +21,9 @@ type SimulationReport struct {
 	DecisionDiscrepancies int             `json:"decision_discrepancies"`
 }
 
+// SimulationDelta compares the same scenario against a width-one replay.
+// Each value is requested minus serial. A negative duration means less time.
+// Percentiles require usable greens. A decision mismatch suppresses the delta.
 type SimulationDelta struct {
 	ElapsedMS      int64  `json:"elapsed_ms"`
 	WorkerMS       int64  `json:"worker_ms"`
@@ -57,6 +62,8 @@ type SimulationMovement struct {
 	AfterSHA256  string `json:"after_sha256"`
 }
 
+// Attempts are append-only in dispatch order. A superseded completion keeps
+// its observed state, time and cost even if it arrives after its replacement.
 type SimulationAttempt struct {
 	ID            string `json:"id"`
 	Number        int    `json:"number"`
@@ -84,10 +91,15 @@ const (
 	simPolicy   = "POLICY_CHANGE"
 )
 
+// Simulate does no I/O. All arrivals are at t=0. Every time advance consumes
+// a completion or an external event. At most n*(n+1)/2 + 2*n jobs are issued
+// per run, so 64 items and the validated daily cost bound fit easily in int64.
 func Simulate(s Snapshot, widths []int) (SimulationReport, error) {
 	return simulate(s, widths, true)
 }
 
+// SimulateSummary discards each completed run's individual attempts after
+// checking serial agreement. Decisions, movement and costs remain visible.
 func SimulateSummary(s Snapshot, widths []int) (SimulationReport, error) {
 	return simulate(s, widths, false)
 }
@@ -206,6 +218,8 @@ func (m simModel) prefix(parent string, i int) string {
 	return fingerprint([]string{"kuku.next.prefix.v1", parent, m.inputs[i]})
 }
 
+// Window indexes identify individual attempts, not just IDs. Running
+// invalidated attempts stay in workers until their original finish event.
 type simLine struct {
 	SimulationRun
 	prefix          string
@@ -302,6 +316,8 @@ func simVerdict(item Item) string {
 	return "LANDED"
 }
 
+// The sole writer consumes the ready part of the exact current prefix.
+// A suffix result cannot be used to skip a running or uncertain predecessor.
 func (m simModel) commitReady(q *simLine) error {
 	for len(q.window) > 0 {
 		a := q.Attempts[q.window[0]]
@@ -391,7 +407,7 @@ func (m simModel) replay(scenario string, width int) (SimulationRun, error) {
 	if len(q.Decisions) != len(items) || len(q.window) != 0 || len(events) != 0 {
 		return SimulationRun{}, errors.New("simulation ended with unresolved events")
 	}
-
+	// The ordered writer already produced nondecreasing usable times.
 	var usable []int64
 	for _, d := range q.Decisions {
 		if d.Outcome == "LANDED" {

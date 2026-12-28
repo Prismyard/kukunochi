@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+// RenderJSON is the machine output envelope. CanonicalJSON remains the exact
+// committed plan payload; this envelope is presentation, not another digest.
 func RenderJSON(p *Plan) ([]byte, error) {
 	if p == nil || p.digest == "" {
 		return nil, invalid("missing plan")
@@ -20,6 +22,8 @@ func RenderJSON(p *Plan) ([]byte, error) {
 	return append(raw, '\n'), nil
 }
 
+// RenderScreen has a fixed line count, independent of the number of paths.
+// Counts are summaries; the committed JSON retains every row without elision.
 func RenderScreen(p *Plan) ([]byte, error) {
 	if p == nil || p.digest == "" {
 		return nil, invalid("missing plan")

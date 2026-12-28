@@ -22,12 +22,19 @@ import (
 	"github.com/prismyard/kukunochi/internal/timing"
 )
 
+// RebindFailure names the first failed mandatory predicate. A canonical and
+// self-consistently rehashed record can still fail every one of these gates.
 type RebindFailure struct{ Predicate, Detail string }
 
 func (e *RebindFailure) Error() string      { return "QUALIFICATION " + e.Predicate + ": " + e.Detail }
 func (e *RebindFailure) Unwrap() error      { return ErrQualifier }
 func rebindFailure(id, detail string) error { return &RebindFailure{id, detail} }
 
+// ValidatePathAdmission is a static pre-lock refusal gate, not a Scope or Seal
+// constructor. Qualified landing calls it before even a queued generation
+// lease; Rebind repeats it before importing the complete execution evidence.
+// Only Profile metadata and qualification bytes are decoded here. Candidate
+// content remains opaque and is bound by the normal tree/bundle checks.
 func ValidatePathAdmission(record *Record, landingPlan *plan.Plan, profile plan.Profile) error {
 	if landingPlan == nil {
 		return rebindFailure("RB1", "missing plan")
@@ -93,6 +100,9 @@ func ValidatePathAdmission(record *Record, landingPlan *plan.Plan, profile plan.
 	return nil
 }
 
+// Rebind is the only record-to-Scope/Seal import path. It independently derives
+// source, Profile, private operation scope and artifacts before constructing the
+// opaque handles. No durable record is mutation authority.
 func Rebind(ctx context.Context, reader jj.Reader, record *Record, landingPlan *plan.Plan, profile plan.Profile) (*Scope, *Seal, error) {
 	return rebindValidated(ctx, reader, record, landingPlan, profile, func(ctx context.Context, p *plan.Plan, v RecordInput, carriers []string) (*Scope, error) {
 		captured, err := reconstructScope(ctx, reader, p, v, carriers)
@@ -106,6 +116,8 @@ func Rebind(ctx context.Context, reader jj.Reader, record *Record, landingPlan *
 	})
 }
 
+// The shared static predicate body has no permission switch. The only callers
+// are the normal constructor and the two explicit predecessor-chain paths.
 func rebindValidated(ctx context.Context, reader jj.Reader, record *Record, landingPlan *plan.Plan, profile plan.Profile, bindScope func(context.Context, *plan.Plan, RecordInput, []string) (*Scope, error)) (*Scope, *Seal, error) {
 	defer timing.Start(ctx, "qualification.rebind")()
 	if err := ctx.Err(); err != nil {
@@ -490,6 +502,8 @@ func executableCacheKey(path string, info os.FileInfo) (executableDigestKey, boo
 	}, true
 }
 
+// ExecutableDigest hashes an exact no-follow regular file with bounded memory.
+// It never derives identity from environment or a wrapper assertion.
 func ExecutableDigest(path string) (string, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return "", ErrRecord

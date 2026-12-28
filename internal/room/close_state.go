@@ -18,7 +18,8 @@ func (e Engine) finish(record CloseRecord, cause error) (CloseRecord, error) {
 	if e.State == nil {
 		return record, errors.Join(cause, errors.New("external record store unavailable"))
 	}
-
+	// Every emitted outcome joins an immutable intent, including early HELD.
+	// Null before is an unestablished observation, never a fabricated one.
 	var intentErr error
 	if record.PendingSHA256 == nil {
 		pending := Pending{Schema: PendingSchema, AttemptID: record.AttemptID, DecisionID: record.ID, Key: record.Key, TransactionID: record.TransactionID, Workspace: record.Workspace, Root: record.Request.Root, Repository: record.Request.Repository, Release: record.Release, Before: record.Before, At: record.StartedAt}
@@ -66,6 +67,8 @@ func (e Engine) finish(record CloseRecord, cause error) (CloseRecord, error) {
 	return record, errors.Join(cause, intentErr, decisionErr, ledgerErr, err)
 }
 
+// RecordStore's contract preserves no-replace publication uncertainty. Generic
+// errors are pre-link failures; linked errors must carry PublicationError.
 func publicationStatus(err error) PublicationStatus {
 	if err == nil {
 		return PublicationStatus{Published: true, Durable: true}

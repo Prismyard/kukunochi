@@ -1,3 +1,5 @@
+// Package gitobject reads local Git-format objects without invoking a program,
+// consulting configuration, following alternates, or acquiring mutation locks.
 package gitobject
 
 import (
@@ -57,6 +59,13 @@ type Store struct {
 	closeErr error
 }
 
+// The limits count resident payload bytes, not object-reading working memory or
+// map/list overhead. They are process-wide, so opening concurrent Stores cannot
+// multiply either allowance. Delta entries belong to one Store and are removed
+// at Close; only immutable parsed indexes can be reused by another Store.
+// Index eviction bounds memo ownership; live Stores can still pin their required
+// index metadata. Returned objects and temporary decode/copy buffers are not
+// retained cache bytes and keep the existing per-object bound.
 const deltaCacheBytes = 64 << 20
 const indexCacheBytes = 64 << 20
 
@@ -326,6 +335,9 @@ func Open(directory string) (*Store, error) {
 	return s, nil
 }
 
+// Close rechecks every held pack's physical identity before releasing it.
+// Callers must propagate this error: successful reads alone do not establish
+// source stability for the Store's lifetime. It waits for active Reads.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -349,7 +361,7 @@ func sameFile(a, b os.FileInfo) bool {
 }
 
 func (s *Store) openFile(name string) (*os.File, os.FileInfo, error) {
-
+	// Root confines every lookup; reject symlinks at each object-store component.
 	var before os.FileInfo
 	for i := 0; ; {
 		slash := strings.IndexByte(name[i:], '/')
@@ -601,7 +613,7 @@ func (s *Store) read(ctx context.Context, id string, depth int) (Object, error) 
 		if !errors.Is(err, os.ErrNotExist) {
 			return Object{}, err
 		}
-
+		// Loose lookup remains first, even when this id was a REF base earlier.
 		var cached bool
 		if depth == 0 {
 			result, cached = cachedBase(baseKey{store: s, id: id})

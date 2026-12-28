@@ -28,6 +28,8 @@ type ProcessObservation struct {
 	Diagnostics []byte         `json:"diagnostics" nullable:"true"`
 }
 
+// NUL frames are schema, COMPLETE, then zero or more pid/kind/absolute-path
+// triples. A complete scan with positive leases differs from unknown visibility.
 func ParseProcessObservation(raw, diagnostics []byte) ProcessObservation {
 	result := ProcessObservation{Raw: append([]byte{}, raw...), Diagnostics: append([]byte{}, diagnostics...)}
 	if len(diagnostics) != 0 || len(raw) > 1<<20 || !utf8.Valid(raw) || !bytes.HasSuffix(raw, []byte{0}) {

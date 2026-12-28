@@ -14,6 +14,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// ResolveFinish is the pure F1-F7 boundary over explicit decision facts.
 func ResolveFinish(in Inputs, request FinishRequest) Decision {
 	d := Decision{Path: "none", Lines: []LineVerdict{}, Bind: request.Binding}
 	lock, fault := checkedLock(in)
@@ -67,6 +68,9 @@ func ResolveFinish(in Inputs, request FinishRequest) Decision {
 	return d
 }
 
+// AdmitFinish admits only the exact, verified open decision. The caller
+// presents the original immutable profile, not the current profile pointer.
+// A finish-only decision must never be used to start a fresh transaction.
 func AdmitFinish(ctx context.Context, req Request, read RouteReader) (Decision, Held, error) {
 	if req.Operation != "finish" && req.Operation != "withdraw" {
 		return Decision{}, nil, refused("STONES_FINISH_PHASE", "missing finish operation", "withdraw before HOLD or finish after HOLD")
@@ -134,6 +138,9 @@ func checkReplicaIntent(req Request) error {
 	return nil
 }
 
+// Both the independent verifier and the root-pinned file must agree on the
+// entire claim (including fence, phase, node, role and all three evidence
+// digests). ResolveFinish alone deliberately checks a smaller pure projection.
 func checkVerifiedClaim(decisions []DecisionFacts, req Request) error {
 	if duplicateDecisionLine(decisions) {
 		return unknownClaim()
@@ -171,6 +178,7 @@ func resolveRecorded(in Inputs, req Request) (Decision, error) {
 	return d, nil
 }
 
+// Fault is local diagnostic metadata. It is never part of the durable file.
 type openDecisionRecord struct {
 	Schema              string  `json:"schema"`
 	LineID              string  `json:"line_id"`
@@ -191,6 +199,9 @@ func decisionRecord(d DecisionFacts) ([]byte, error) {
 		d.HoldRecordSHA256, d.PlanSHA256, d.QualificationSHA256, d.ResumableByOther, d.Binding})
 }
 
+// ReadDecision reads the current line projection under the admitted row's
+// private directory. A nil result with nil error means absence. This proves
+// local custody only. The RouteReader must independently authenticate it.
 func ReadDecision(row Project, line string) (result *DecisionFacts, err error) {
 	if !validLineID(line) || row.State != "admitted" || row.OwnerUID != uint32(os.Geteuid()) {
 		return nil, unknownClaim()
@@ -273,6 +284,9 @@ func privateStateDir(info os.FileInfo, uid uint32) bool {
 	return info.IsDir() && ok && s.Uid == uid && s.Mode&07777 == 0700
 }
 
+// Transition publishes a verified local open-decision projection. Nil next
+// retires the projection only after the authenticated terminal evidence is
+// durable. No provider call, authority signature or peer wait belongs here.
 func Transition(ctx context.Context, req Request, read RouteReader, next *DecisionFacts) error {
 	return machineFiles().transition(ctx, req, read, next)
 }
@@ -322,6 +336,9 @@ type transitionEvidence struct {
 	Evidence           []byte         `json:"evidence"`
 }
 
+// Key the immutable record by the phase being left. In particular PREPARED
+// cannot be both withdrawn and advanced to HOLD, even across a crash between
+// publishing the evidence and replacing the open projection.
 func historyName(d DecisionFacts, phase string) string {
 	return state.Digest([]byte(d.LineID+"\x00"+d.ClaimID)) + "-" + phase + ".json"
 }
@@ -347,6 +364,9 @@ func (r routeFiles) transition(ctx context.Context, req Request, read RouteReade
 	return r.transitionBound(ctx, req, read, next, "", false)
 }
 
+// ConfirmRelease binds terminal custody to the digest of the exact RELEASE
+// returned to the land caller. When the open decision was already retired,
+// only replay of the immutable transition may satisfy this operation.
 func ConfirmRelease(ctx context.Context, req Request, read RouteReader, digest string, replayOnly bool) error {
 	if !state.Hex(digest, 64) || req.Operation != "finish" || req.Claim.Phase != "RELEASING" {
 		return claimMismatch()

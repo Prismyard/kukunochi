@@ -13,19 +13,35 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// RetainedFold contains ONLY canonical shared records. Origin is the last
+// substantive event of the same intent when Live.Event is hold. No new fold
+// record, terminal vocabulary or serialized request is introduced here.
 type RetainedFold struct {
 	Live   boughpublic.Live
 	Origin boughpublic.Event
 }
 
+// FoldHistory is the read-only store/native owner join for exact retained
+// requests, phase/proof history and completed old generations. Implementations
+// must validate original request custody, the complete canonical event chain,
+// exact generation/project, held predecessor and all native/duty proof joins.
+// A historical result is usable only when its exact operation is complete.
+// It must not reconstruct a new command or accept an arbitrary imported proof.
+// The current public Snapshot API alone cannot supply historical proof payloads.
 type FoldHistory interface {
 	ReadFold(context.Context, boughpublic.Roots, boughpublic.Snapshot, boughpublic.Generation, state.Reference) (RetainedFold, error)
 }
 
+// RetainedFoldVerifier is the read-only native/duty owner, separate from the
+// storage-integrity reader. It validates retained proof payloads and original
+// correlations without preparing, executing or resuming any transaction.
 type RetainedFoldVerifier interface {
 	VerifyRetainedFold(context.Context, RetainedFold) error
 }
 
+// CanonicalFoldHistory consumes the sole shared bounded history reader. A
+// missing proof owner refuses; local record integrity alone is never promoted
+// to evidence that a protected operation or network duty completed.
 type CanonicalFoldHistory struct{ Verifier RetainedFoldVerifier }
 
 func (h CanonicalFoldHistory) ReadFold(ctx context.Context, roots boughpublic.Roots, snapshot boughpublic.Snapshot, key boughpublic.Generation, ref state.Reference) (RetainedFold, error) {
@@ -81,6 +97,8 @@ func (e Engine) validateRetained(current RetainedFold, key boughpublic.Generatio
 	return nil
 }
 
+// Recover resumes this original retained request only. NAME is checked against
+// that original formation, so name reuse cannot redirect recovery to a new one.
 func (e Engine) Recover(ctx context.Context, name string, key boughpublic.Generation, ref state.Reference) (result FoldResult, err error) {
 	result = FoldResult{State: "HELD", Bough: key, Record: referenceText(ref)}
 	if err = e.validate(ctx); err != nil {
@@ -357,6 +375,8 @@ func (e Engine) drive(ctx context.Context, current RetainedFold, ref state.Refer
 	return result, errors.New("fold phase ladder exceeded its bounded length")
 }
 
+// A failed publication retains the last confirmed cursor. It never erases
+// knowledge of an actual native effect or fabricates the next durable phase.
 func (e Engine) step(ctx context.Context, current RetainedFold, ref state.Reference, phase string, proofs []boughpublic.Attachment) (RetainedFold, error) {
 	next, err := e.advance(ctx, current, ref, phase, proofs)
 	if err != nil {

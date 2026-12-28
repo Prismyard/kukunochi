@@ -39,6 +39,8 @@ type AnnexTiming struct {
 	TotalMS     int64   `json:"total_ms"`
 }
 
+// LandingAnnex is the exact Contract G fold record. Room closure and the rest
+// of W6 remain separate consumers; this writer supplies only observed facts.
 type LandingAnnex struct {
 	Schema              string                 `json:"schema"`
 	Authority           bool                   `json:"authority"`
@@ -165,6 +167,9 @@ type pairPointers struct {
 	} `json:"default_target"`
 }
 
+// ReadPredecessorAnnex validates every receipt before interpreting projections,
+// then requires exactly one digest/path/transaction-bound member join. Stages
+// are re-derived from actual operations; a canonical rehashed forgery refuses.
 func ReadPredecessorAnnex(ctx context.Context, reader jj.Reader, directory string, snapshot receipt.RootSnapshot, policy receipt.ValidationPolicy, record *Record) (LandingAnnex, error) {
 	fail := func() (LandingAnnex, error) {
 		return LandingAnnex{}, errors.New("PREDECESSOR: missing, substituted or invalid LANDED evidence")

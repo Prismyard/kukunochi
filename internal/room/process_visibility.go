@@ -27,6 +27,8 @@ const (
 	ProcessNonHolder = "VERIFIED_NON_HOLDER"
 )
 
+// ProcessState keeps observation and identity separate. Only inspection can
+// establish NonHolder. An operator acknowledgment never changes this state.
 type ProcessState struct {
 	PID           int    `json:"pid"`
 	StartTicks    string `json:"start_ticks"`
@@ -69,6 +71,7 @@ func (v *ProcessVisibility) count(category string) {
 	}
 }
 
+// Only fixed categories and counts cross the command's diagnostic boundary.
 func ProcessVisibilityDiagnostics(v ProcessVisibility) []byte {
 	if v.Complete {
 		return nil
@@ -157,6 +160,8 @@ func stableProcess(a, b processIdentity) bool {
 	return a.Start == b.Start && a.Flags == b.Flags && a.UIDs == b.UIDs && terminal(a.State) == terminal(b.State)
 }
 
+// ProcessIdentity is used only to recheck an explicit acknowledgment. It says
+// nothing about whether the process holds the leaf.
 func ProcessIdentity(pid int) (boot, start string, err error) {
 	if pid < 1 {
 		return "", "", errors.New("invalid PID")
@@ -206,6 +211,8 @@ func numericNames(path string) ([]string, error) {
 	return result, nil
 }
 
+// CheckProcessMounts shares the census mountinfo parser and rejects containing
+// or nested FUSE, nested mounts and alternate mounts of the target device.
 func CheckProcessMounts(raw []byte, target string, dev uint64) error {
 	point, err := procview.UniqueFullRootMount(raw, dev)
 	if err != nil {
@@ -230,6 +237,9 @@ func CheckProcessMounts(raw []byte, target string, dev uint64) error {
 	return nil
 }
 
+// observedProcessPath distinguishes real absolute paths from proc's
+// non-filesystem link spellings. Containment is decided before any name-based
+// exclusion: "/memfd:" is also a valid physical directory name.
 func observedProcessPath(value, target string) (string, bool, error) {
 	candidate := strings.TrimSuffix(value, " (deleted)")
 	if utf8.ValidString(candidate) && !strings.ContainsAny(candidate, "\x00\\\n\r") && filepath.IsAbs(candidate) && filepath.Clean(candidate) == candidate {
@@ -241,6 +251,9 @@ func observedProcessPath(value, target string) (string, bool, error) {
 	return "", false, errors.New("malformed path")
 }
 
+// ObserveProcessVisibility observes the current Linux proc domain. uid=-1
+// selects every user; a nonnegative uid selects every task carrying that UID.
+// Completeness is observational and does not prevent a later process race.
 func ObserveProcessVisibility(ctx context.Context, target string, uid int) ProcessVisibility {
 	if ctx == nil {
 		return ProcessVisibility{Problems: []string{"domain"}, Counts: ProcessDiagnosticCounts{Domain: 1}}
@@ -648,6 +661,7 @@ collectTasks:
 	return out
 }
 
+// ProcessVisibilityFrame buffers the decision before emitting its first byte.
 func ProcessVisibilityFrame(v ProcessVisibility) []byte {
 	var b strings.Builder
 	status := "UNKNOWN"

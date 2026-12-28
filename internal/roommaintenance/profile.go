@@ -22,6 +22,9 @@ type profileGeneration struct {
 
 func (g profileGeneration) File() *os.File { return g.file }
 
+// RunConfigurationHeld is the portable creation adapter. Admission and physical
+// default checks remain the caller's responsibility immediately before this call.
+// It borrows the profile's generation lease and acquires only the registrar lock.
 func RunConfigurationHeld(ctx context.Context, configuration settings.Configuration, reader jj.Reader, store *receipt.Store, native ...LandedRecovery) (Report, error) {
 	o := Report{Schema: "kuku.room-maintenance.v1", State: "DISABLED", Rows: []Row{}}
 	d := configuration.View()

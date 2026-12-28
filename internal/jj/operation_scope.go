@@ -22,15 +22,22 @@ var (
 	ErrGovernedRefMoved = errors.New("landing governed reference changed")
 )
 
+// LandingRefs names exact protected revisions and the caller's registered room.
+// Capture also governs local trunk, trunk@git, main, main@git, default, and the local/Git
+// bookmarks and workspaces attached to these revisions or either room's target.
+// Callers must include every admitted carrier, not just the candidate.
 type LandingRefs struct {
 	Candidate       string
 	Carriers        []string
 	CallerWorkspace string
 	Primary         string
-
+	// Nil retains the legacy main-inclusive capture; explicit false omits it.
 	HistoricalMain *bool
 }
 
+// LandingScope is an immutable operation-pinned observation. It is a prerequisite
+// for a native landing transaction, not a transaction or authority to mutate.
+// It does not check files, configuration, receipts, or landing eligibility.
 type LandingScope struct {
 	operation string
 	candidate string
@@ -54,11 +61,14 @@ func (s *LandingScope) primaryName() string {
 	return s.primary
 }
 
+// A bounded history never turns missing evidence into permission. A caller that
+// exceeds this window must capture a new scope and repeat qualification.
 const scopeOperationLimit = 1024
 
 const scopeOperationsTemplate = `"{\"id\":" ++ json(id) ++ ",\"parents\":" ++ json(parents.map(|p| p.id())) ++ "}\n"`
 const scopeWorkspacesTemplate = `"{\"name\":" ++ json(name) ++ ",\"target\":" ++ json(target.commit_id()) ++ "}\n"`
 
+// Workspace membership is filled from the operation-pinned registry after decoding.
 const scopeCommitsTemplate = `"{\"id\":" ++ json(commit_id) ++ ",\"bookmarks\":" ++ json(local_bookmarks.map(|b| b.name())) ++ ",\"workspaces\":" ++ "[]" ++ "}\n"`
 
 type scopeQuery interface {
@@ -92,10 +102,14 @@ type scopeView struct {
 	Bookmarks  map[string]scopeBookmark
 }
 
+// CaptureLandingScope reads only exact operation views with working-copy
+// snapshotting and divergent-operation reconciliation disabled.
 func (r Reader) CaptureLandingScope(ctx context.Context, root string, refs LandingRefs) (*LandingScope, error) {
 	return captureLandingScope(ctx, r, root, refs)
 }
 
+// CaptureLandingScopeAt derives a fresh private scope from a retained operation.
+// No serialized reference projection is accepted as a constructor input.
 func (r Reader) CaptureLandingScopeAt(ctx context.Context, root string, refs LandingRefs, operation string) (*LandingScope, error) {
 	if !scopeHex(operation, 128) {
 		return nil, fmt.Errorf("%w: invalid retained operation", ErrScopeEvidence)
@@ -112,6 +126,8 @@ type LandingScopeEvidence struct {
 	AncestrySHA256   string          `json:"ancestry_sha256"`
 }
 
+// Evidence is detached canonical data; only CaptureLandingScopeAt can recreate
+// the private scope, after independently reading the retained operation.
 func (s *LandingScope) Evidence() (LandingScopeEvidence, error) {
 	if s == nil || !scopeHex(s.operation, 128) || !scopeHex(s.ancestry, 64) {
 		return LandingScopeEvidence{}, ErrScopeEvidence
@@ -130,6 +146,8 @@ func scopeDigest(raw []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// CanonicalScopeProjection checks the complete closed scopeView shape, including
+// map values, without treating it as a captured scope.
 func CanonicalScopeProjection(raw []byte) ([]byte, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -241,6 +259,11 @@ func scopeRefsValid(root string, refs LandingRefs) bool {
 	return true
 }
 
+// RecheckLandingScope accepts unrelated operation-log movement. Every new
+// operation view must retain the captured governed projection, so moving an
+// owned ref away and then restoring it cannot pass an endpoint-only comparison.
+// Unknown lineage, truncated history, read errors and malformed rows refuse.
+// The returned operation is a sampled head, not exclusion of a later writer.
 func (r Reader) RecheckLandingScope(ctx context.Context, s *LandingScope) (string, error) {
 	return recheckLandingScope(ctx, r, s)
 }
@@ -455,6 +478,9 @@ func (s *LandingScope) readView(ctx context.Context, q scopeQuery, op string, di
 	return v, nil
 }
 
+// Every template emits one flat JSON object per line. Check duplicate, missing,
+// unknown and null fields before typed decoding; encoding/json alone would
+// silently accept duplicate keys and null booleans/strings.
 func scopeRows[T any](raw []byte, required, optional []string) ([]T, error) {
 	rows := []T{}
 	if len(raw) == 0 {

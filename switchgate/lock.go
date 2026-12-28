@@ -139,6 +139,7 @@ func decodeShape(raw []byte, value any) error {
 	return nil
 }
 
+// decodeLock is private: ReadLock is the sole public lock decoder.
 func decodeLock(raw []byte) (Lock, string, error) {
 	var lock Lock
 	if len(raw) == 0 || len(raw) > MaxLockBytes {
@@ -157,6 +158,8 @@ func decodeLock(raw []byte) (Lock, string, error) {
 	return lock, state.Digest(raw), nil
 }
 
+// ValidateLock checks the closed schema and cross-row rules without I/O. Actual
+// tool custody is checked by ReadLock; provider availability remains a fact.
 func ValidateLock(lock Lock) error {
 	raw, err := state.Encode(lock)
 	if err != nil || len(raw) > MaxLockBytes {

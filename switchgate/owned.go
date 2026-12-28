@@ -19,6 +19,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// O_PATH permits a descriptor-relative lstat without opening a FIFO or device.
+// The value is per system: see sysport.OpenPathOnly.
 const pathOnly = sysport.OpenPathOnly
 
 type ownedReader struct {
@@ -49,6 +51,8 @@ func openedFile(dir *os.File, name string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), name), nil
 }
 
+// ReadOwned reads one basename through a retained directory. Ownership is
+// explicit, so root locks and user-owned receipts use the same closed reader.
 func ReadOwned(dir *os.File, name string, max int64, wantUID uint32) ([]byte, error) {
 	reader := standardOwnedReader()
 	return reader.read(dir, name, max, wantUID)
@@ -161,6 +165,7 @@ func sameSnapshot(a, b os.FileInfo) bool {
 		x.Gid == y.Gid && x.Nlink == y.Nlink && x.Size == y.Size && sysport.Mtim(x) == sysport.Mtim(y) && sysport.Ctim(x) == sysport.Ctim(y)
 }
 
+// openRootOwned walks every ancestor without following links. It creates none.
 func openRootOwned(path string, searchable bool) (*os.File, error) {
 	if path != "/" && !cleanAbsolute(path) {
 		return nil, invalid("CUSTODY_DIR")
@@ -230,11 +235,13 @@ func toolCustody(tool Tool, uid uint32, openDir func(string, bool) (*os.File, er
 	return nil
 }
 
+// ReadLock is the sole public lock decoder. There is no production path override.
 func ReadLock() (lock Lock, digest string, err error) {
 	r := lockReader{statPath: os.Lstat, openDir: openRootOwned, owned: standardOwnedReader(), checkTool: checkToolCustody}
 	return r.read(sysport.PhysicalSystemPath("/etc/kukunochi/stones.json"), 0)
 }
 
+// lockReader is a private disposable-fixture seam, not a production selector.
 type lockReader struct {
 	statPath  func(string) (os.FileInfo, error)
 	openDir   func(string, bool) (*os.File, error)
@@ -324,6 +331,8 @@ func parentCustody(info os.FileInfo, uid uint32) bool {
 	return ok && stat.Uid == uid && stat.Mode&0022 == 0 && stat.Mode&0001 != 0
 }
 
+// routeFiles is private so a public caller cannot relocate the switch,
+// substitute a pin result or supply its own machine trust root.
 type routeFiles struct {
 	varRoot  string
 	uid, gid uint32
@@ -331,6 +340,8 @@ type routeFiles struct {
 	lock     func() (Lock, string, error)
 }
 
+// ReadLock checks tool custody. Admission also needs the current digest of
+// the named provider bytes. Stream from a retained descriptor, never exec.
 func (r routeFiles) providerPin(ctx context.Context, tool Tool) (pin PinResult) {
 	bad := PinResult{State: "CUSTODY"}
 	dir, err := r.open(filepath.Dir(tool.Path), false)
@@ -412,6 +423,8 @@ type networkIntent struct {
 	Nonce                    string `json:"nonce"`
 }
 
+// Pin the held and named directory around the whole read. A replacement
+// during the nested intent lookup cannot substitute a different generation.
 func (r routeFiles) withRecords(path, fault string, read func(*os.File) error) (err error) {
 	dir, err := r.open(path, true)
 	if err != nil {
@@ -441,6 +454,9 @@ func (r routeFiles) withRecords(path, fault string, read func(*os.File) error) (
 	return nil
 }
 
+// Both fresh route admission and network initiation require the exact
+// generation completion followed by the applicable disable barriers. A
+// recorded HOLD follows the independently verified finish path instead.
 func (r routeFiles) checkBarriers(generation uint64, digest, project string) error {
 	const fault = "GENERATION_COMPLETION_INVALID"
 	path := filepath.Join(r.varRoot, "stones-switch")

@@ -12,6 +12,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// gitControlFile reads one Git-generated marker without following symlinks,
+// accepting Git's ordinary modes while rejecting unsafe ownership and writes.
 func gitControlFile(dir, name string) (string, error) {
 	root, _, err := state.OpenReadRoot(dir)
 	if err != nil {
@@ -113,6 +115,8 @@ func gitMarkerTarget(dir string) (string, error) {
 	return gitPath(dir, strings.TrimPrefix(line, "gitdir: "))
 }
 
+// gitWorktreeCommon validates a linked worktree's physical metadata directory,
+// its common repository binding, and its backlink to this exact worktree.
 func gitWorktreeCommon(worktree, gitdir string) (string, error) {
 	root, info, err := state.OpenReadRoot(gitdir)
 	if err != nil {

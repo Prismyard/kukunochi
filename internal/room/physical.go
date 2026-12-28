@@ -17,6 +17,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// Reclaim deliberately rejects gitlinks. Landing's rawtree checker has a
+// different contract and is not changed by reclaim's payload-removal rules.
 type Tracked struct {
 	Mode string `json:"mode"`
 	Blob string `json:"blob"`
@@ -69,6 +71,8 @@ func validateTracked(expected map[string]Tracked) error {
 	return nil
 }
 
+// sameMetadata includes ctime so restored mtime and inode-preserving metadata
+// rewrites do not pass a sampled identity check. No stat result replaces bytes.
 func sameMetadata(a, b os.FileInfo) bool {
 	if a == nil || b == nil || !os.SameFile(a, b) || a.Size() != b.Size() || a.Mode() != b.Mode() || !a.ModTime().Equal(b.ModTime()) {
 		return false
@@ -218,6 +222,9 @@ func InspectPhysical(path string, expected map[string]Tracked, bare bool) (Physi
 	return result, nil
 }
 
+// PhysicalInventory is read-only and bounded; exceeding either bound yields
+// UNKNOWN, never a truncated or zero inventory. Ignored/special entries remain
+// visible evidence. No sparse operation or automatic snapshot is reachable.
 func PhysicalInventory(path string, maxEntries int, maxBytes int64) (string, error) {
 	root, before, err := physicalRoot(path)
 	if err != nil {

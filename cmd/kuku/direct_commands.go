@@ -49,6 +49,9 @@ func reportDirectCustodyRefusal(diag io.Writer, err error) int {
 	return 1
 }
 
+// Direct children have no serialized primary claim. Admit only observation
+// forms whose full option/configuration effects the existing mandatory guard
+// can verify. Neither an optional guide rail nor --override grants a move.
 func directPublicObservation(kind, repository string, args []string) bool {
 	if kind != "git" && kind != "jj" {
 		return false
@@ -168,8 +171,7 @@ func runDirectCommand(ctx context.Context, args []string, out, diag io.Writer) i
 				fmt.Fprintf(diag, "kuku: %s: %q\nfix: %s\n", pErr.Code, pErr.Message, pErr.Fix)
 				return 1
 			}
-			fmt.Fprintf(diag, "kuku: PROJECT_CONFIG_REFUSED: %q\n", err.Error())
-			return 1
+			return writeRefusal(diag, "PROJECT_CONFIG_REFUSED", err, "run kuku init here or pass --profile FILE@SHA256")
 		}
 		args = append([]string{args[0], "--profile", ref}, args[1:]...)
 	}
@@ -212,8 +214,7 @@ func runDirectCommand(ctx context.Context, args []string, out, diag io.Writer) i
 	if !legacyHouse {
 		executionPath, err := c.ExecutionPath()
 		if err != nil {
-			fmt.Fprintf(diag, "kuku: PROFILE_REFUSED: %q\n", err.Error())
-			return 1
+			return writeRefusal(diag, "PROFILE_REFUSED", err, "pass a valid immutable --profile FILE@SHA256 or rerun kuku init")
 		}
 		environment = []string{"PATH=" + executionPath, "HOME=" + d.ConfigHome, "LC_ALL=C", "TZ=UTC"}
 	}
@@ -228,8 +229,7 @@ func runDirectCommand(ctx context.Context, args []string, out, diag io.Writer) i
 			err = errors.New("direct command lacks a verified read-only form or serialized protected-line admission")
 		}
 		if err != nil {
-			fmt.Fprintf(diag, "kuku: BOUGH_SCOPE_UNVERIFIED: %q\n", err.Error())
-			return 1
+			return writeRefusal(diag, "BOUGH_SCOPE_UNVERIFIED", err, "run a verified read-only command, use kuku land/bough for protected moves, or pass --override REASON for an audited direct command")
 		}
 	}
 	verify := func() error {
@@ -285,8 +285,7 @@ func runDirectCommand(ctx context.Context, args []string, out, diag io.Writer) i
 	if err == nil && scope.legacy && !version {
 		legacyTarget, err = commandguard.ObservePublicTarget(ctx, q, args[0], tool)
 		if err != nil {
-			fmt.Fprintf(diag, "kuku: BOUGH_SCOPE_UNVERIFIED: %q\n", err.Error())
-			return 1
+			return writeRefusal(diag, "BOUGH_SCOPE_UNVERIFIED", err, "run from the configured repository and check kuku doctor")
 		}
 	}
 	if err == nil {
@@ -325,8 +324,7 @@ func runDirectCommand(ctx context.Context, args []string, out, diag io.Writer) i
 
 	if !scope.legacy && !override && !version {
 		if _, err := commandguard.CheckOverride(ctx, q, args[0], tool); err != nil {
-			fmt.Fprintf(diag, "kuku: BOUGH_SCOPE_UNVERIFIED: %q\n", err.Error())
-			return 1
+			return writeRefusal(diag, "BOUGH_SCOPE_UNVERIFIED", err, "use kuku land/bough for protected moves or pass --override REASON for an audited direct command")
 		}
 	}
 	recheckScope := func() error {
@@ -349,8 +347,7 @@ func runDirectCommand(ctx context.Context, args []string, out, diag io.Writer) i
 		return nil
 	}
 	if err := recheckScope(); err != nil {
-		fmt.Fprintf(diag, "kuku: BOUGH_SCOPE_UNVERIFIED: %q\n", err.Error())
-		return 1
+		return writeRefusal(diag, "BOUGH_SCOPE_UNVERIFIED", err, "inspect kuku doctor and retry once the repository and setup state are stable")
 	}
 	child := exec.CommandContext(ctx, tool, args[start:]...)
 	child.Dir = cwd
@@ -385,7 +382,7 @@ func runDirectCommand(ctx context.Context, args []string, out, diag io.Writer) i
 			if len(reason) > 4096 {
 				reason = reason[:4096]
 			}
-			fmt.Fprintf(diag, "kuku: OVERRIDE_PRELAUNCH_REFUSED: %q\n", reason)
+			fmt.Fprintf(diag, "kuku: OVERRIDE_PRELAUNCH_REFUSED: %q\nfix: restore private state custody and verify the selected tools and scope before retrying; the command was not launched\n", reason)
 		}
 		exit, signal, phase := commandExit(child, runErr)
 		if e = attempt.finish(child, runErr); e != nil {

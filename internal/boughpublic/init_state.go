@@ -2,6 +2,8 @@ package boughpublic
 
 import "errors"
 
+// InitState describes the currently observable public initialization bytes.
+// Retry authority and the original setup intent belong to the setup journal.
 type InitState string
 
 const (
@@ -13,11 +15,17 @@ const (
 	InitOther                InitState = "OTHER"
 )
 
+// ClassifyInit observes existing custody without publishing or repairing it.
+// InitLegacyOnly recognizes the earlier pool layout without interpreting its
+// records. A fault always returns InitOther. InitNone alone cannot establish
+// freshness.
 func ClassifyInit(roots Roots) (InitState, error) {
 	state, _, err := captureInit(roots)
 	return state, err
 }
 
+// ConfirmInitOrigin returns the captured initial checkpoint for the journal's
+// exact original genesis. Setup owns retry chronology and duty decisions.
 func ConfirmInitOrigin(roots Roots, original Genesis) (Checkpoint, error) {
 	state, checkpoint, err := captureInit(roots)
 	if err != nil {

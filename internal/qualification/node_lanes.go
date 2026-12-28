@@ -19,6 +19,11 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// NodeLane holds one process-wide node slot and a shared lock on the exact
+// legacy exclusive lock. The caller keeps its separately opened, initially
+// unlocked lock FD alive and must not reuse its open description concurrently.
+// This protects cooperating runners; it cannot keep a child alive or kill a
+// surviving child after the owner dies. The supervisor must fence descendants.
 type NodeLane struct {
 	mu         sync.Mutex
 	global     *os.File
@@ -117,6 +122,8 @@ func flockLane(ctx context.Context, f *os.File, how int) error {
 	}
 }
 
+// laneFlockState verifies the actual open description using Linux fdinfo. It
+// does not acquire or convert the lock and fails closed if procfs is absent.
 func laneFlockState(f *os.File, mode string) error {
 	raw, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", f.Fd()))
 	if err != nil || len(raw) > 1<<20 {
@@ -382,10 +389,16 @@ func (n *NodeLane) readManifest(count int) (laneManifest, error) {
 	return m, nil
 }
 
+// AcquireNodeLane reserves one of count node-wide slots. The legacy lock FD is
+// borrowed, must be independently opened for this call, and stays caller-owned.
+// Count changes or a partial preexisting pool refuse; they are never reset.
 func AcquireNodeLane(ctx context.Context, lock *os.File, lockPath string, count int) (*NodeLane, error) {
 	return AcquireNodeLaneLimit(ctx, lock, lockPath, count, count)
 }
 
+// AcquireNodeLaneLimit validates the entire fixed-size pool on every sample.
+// A smaller active budget borrows only its leading slots. Never reinitialize
+// the pool, replace a slot, or take a spare when the active slots are busy.
 func AcquireNodeLaneLimit(ctx context.Context, lock *os.File, lockPath string, count, active int) (_ *NodeLane, err error) {
 	if ctx == nil || lock == nil || active < 1 || active > count || count < 1 || count > maxNodeLanes || !filepath.IsAbs(lockPath) || filepath.Clean(lockPath) != lockPath || lockPath == "/" {
 		return nil, errors.New("invalid node lane request")

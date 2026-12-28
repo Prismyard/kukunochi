@@ -28,6 +28,11 @@ func (w *processStreamWriter) Write(raw []byte) (int, error) {
 	return n, err
 }
 
+// RunProcessTo streams stdout without a total-byte ceiling. OutputLimit bounds
+// stderr only. The destination must not block indefinitely; writes cannot be
+// interrupted by context cancellation. No stdout bytes are retained in Result.
+// Output drain is bounded independently of exit status. This is not a process
+// group or sandbox. The direct child is the only process owned here.
 func RunProcessTo(ctx context.Context, spec ProcessSpec, stdout io.Writer) ProcessResult {
 	defer timing.Start(ctx, processTimingLabel(spec.Path))()
 	if stdout == nil {

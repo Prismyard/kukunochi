@@ -22,6 +22,8 @@ import (
 const descendantSupervisorArg = "--kuku-internal-descendant-supervisor-v1"
 const descendantRequestLimit = 2 << 20
 
+// supervisorProcRoot is the proc filesystem the supervisor's census reads.
+// Tests point it at a prepared tree; it is always /proc in production.
 var supervisorProcRoot = "/proc"
 
 type descendantRequest struct {
@@ -53,6 +55,8 @@ func containedProcessCommand(ctx context.Context, spec ProcessSpec) (*exec.Cmd, 
 	return descendantSupervisorCommand(ctx, descendantRequest{Path: spec.Path, Args: spec.Args, Dir: spec.Dir, Env: spec.Env}, spec.ExtraFiles)
 }
 
+// SupervisedCommandResult separates a shell exit, a proved failure to start,
+// the cleanup owner's disposition, and the parent-side stream copies.
 type SupervisedCommandResult struct {
 	Exit       int
 	StartErr   error
@@ -60,6 +64,10 @@ type SupervisedCommandResult struct {
 	CaptureErr error
 }
 
+// StartSupervisedCommand establishes the private descendant owner before it
+// forks target. The target must specify its path, argv and environment. The
+// owner controls process attributes and cancellation. Stop closes its lifetime
+// pipe, and the result arrives after it exits and the stream copies settle.
 func StartSupervisedCommand(target *exec.Cmd) (stop func(), finished <-chan SupervisedCommandResult, err error) {
 	if target == nil || !filepath.IsAbs(target.Path) || len(target.Args) == 0 || target.Args[0] == "" || target.Env == nil {
 		return nil, nil, errors.New("supervised command requires an absolute path, explicit argv0 and environment")
@@ -149,6 +157,9 @@ func (c *linuxProcessContainment) Started() {
 	}()
 }
 
+// Result reads the disposition the supervisor wrote before it exited. Any
+// failure, its own or the supervisor's, comes with Exit -1, never 0, and keeps
+// the supervisor's wait error.
 func (c *linuxProcessContainment) Result(waitErr error, exit *exec.ExitError) (int, error) {
 	if exit != nil {
 		waitErr = errors.Join(waitErr, exit)
@@ -192,6 +203,8 @@ func (c *linuxProcessContainment) Close() {
 	}
 }
 
+// This private re-exec runs before application main. It changes subreaper state
+// only in the disposable supervisor, never in the receiver or a shared daemon.
 func init() {
 	if len(os.Args) < 2 || os.Args[1] != descendantSupervisorArg {
 		return
@@ -330,6 +343,12 @@ func runDescendantSupervisor(args []string) (result descendantResult) {
 	return result
 }
 
+// supervisorChildren is a strict census of this process's direct children: it
+// lists every thread and reads every thread's children file. Every failure
+// counts, whether listing, reading (a missing file included) or parsing, and
+// so does a listing with no thread. The first failure is returned together
+// with the pids of every file that was read and parsed in full. A file that is
+// not a list of pids above 1 contributes no pid at all.
 func supervisorChildren() ([]int, error) {
 	var failure error
 	fail := func(err error) {
@@ -373,6 +392,9 @@ func supervisorChildren() ([]int, error) {
 	return pids, failure
 }
 
+// supervisorReapDescendants returns only when wait4 reports ECHILD, when this
+// process has no child left. It returns the first custody failure seen on the
+// way, or nil.
 func supervisorReapDescendants() error {
 	var custodyErr error
 	for !supervisorReapRound(&custodyErr) {
@@ -380,6 +402,12 @@ func supervisorReapDescendants() error {
 	return custodyErr
 }
 
+// supervisorReapRound reaps every exited child, then SIGKILLs every child that
+// one census found, and reports whether no child is left. The first failure
+// stays in *custodyErr for good: a later clean census cannot show that nothing
+// escaped the failed one. A census failure still signals the children it did
+// find and never ends custody: only ECHILD does, so the supervisor and its
+// retained descriptors stay until every child is gone.
 func supervisorReapRound(custodyErr *error) bool {
 	remember := func(err error) {
 		if *custodyErr == nil {

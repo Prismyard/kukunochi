@@ -1,3 +1,5 @@
+// Package timing provides bounded, opt-in attribution for fixture drivers.
+// It never reads environment, writes files, or changes a guard result.
 package timing
 
 import (
@@ -11,6 +13,8 @@ const maxLabels = 64
 
 type contextKey struct{}
 
+// Sample durations are inclusive. Parallel child totals must not be added to
+// their parent span or mistaken for critical-path wall time.
 type Sample struct {
 	Label            string `json:"label"`
 	Calls            uint64 `json:"calls"`
@@ -30,6 +34,8 @@ type Recorder struct {
 	dropped uint64
 }
 
+// Attach is used by the fixture executable, not the production CLI. The
+// recorder retains only fixed call-site labels and aggregate durations.
 func Attach(ctx context.Context) (context.Context, *Recorder) {
 	r := &Recorder{samples: make(map[string]Sample)}
 	return context.WithValue(ctx, contextKey{}, r), r

@@ -29,6 +29,9 @@ const (
 	OpQuery  Operation = "query"
 )
 
+// Request has no executable, check, receipt-root, or arbitrary argument fields.
+// A query deliberately needs only the durable request ID and authorization
+// binding, so an interrupted author can recover without retaining the bundle.
 type Request struct {
 	Version      int       `json:"version"`
 	Operation    Operation `json:"operation"`
@@ -55,12 +58,18 @@ const (
 	blockedRoute = "LOCAL_OPERATOR_RECONCILE"
 )
 
+// Blocked is the transient answer to a submit that the designated line cannot take now, because another request on
+// it ended UNCERTAIN. The hold is evaluated before admission, so the answer is generic: it binds the caller's own
+// request and names neither the blocking request nor how many there are. It is exclusive with a Result and with an
+// absence, belongs to no journal record, and is neither a refusal nor a landing: the same submit may be repeated
+// once the host operator has reconciled the blocker. The blocker appears only on the host's local operator surface.
 type Blocked struct {
 	Code    string `json:"code"`
 	Request string `json:"request"`
 	Route   string `json:"route"`
 }
 
+// NewBlocked answers the submit of request.
 func NewBlocked(request string) Blocked {
 	return Blocked{Code: blockedCode, Request: request, Route: blockedRoute}
 }
@@ -75,6 +84,8 @@ func (b Blocked) validate() error {
 	return nil
 }
 
+// NewSubmission chooses a deterministic request ID. Operators may instead
+// retain their own validated stable ID; the host detects reuse for other bytes.
 func NewSubmission(actor, repository, line, candidate, expected string, bundle []byte) (Submission, error) {
 	digest := sha256.Sum256(bundle)
 	s := Submission{Actor: actor, Repository: repository, Line: line, Candidate: candidate, Expected: expected, BundleSize: int64(len(bundle)), BundleSHA256: hex.EncodeToString(digest[:])}
@@ -132,6 +143,9 @@ func validateBinding(id, actor, repository, line string) error {
 	return nil
 }
 
+// validLine is the single Stones line grammar. Kuku's portable bookmark
+// grammar excludes remote and shell-shaped names; the additional rules are
+// the relevant git-check-ref-format restrictions for refs/heads/<line>.
 func validLine(line string) bool {
 	if !kukupolicy.ValidBookmark(line) || strings.Contains(line, "..") {
 		return false
@@ -144,6 +158,8 @@ func validLine(line string) bool {
 	return true
 }
 
+// portableToken excludes paths, flags, whitespace, Unicode confusables, shell
+// syntax, and control bytes. A leading alphanumeric is mandatory.
 func portableToken(value string, max int) bool {
 	if len(value) == 0 || len(value) > max {
 		return false
@@ -160,6 +176,8 @@ func portableToken(value string, max int) bool {
 	return value != "." && value != ".."
 }
 
+// EncodeRequest validates the complete bundle before emitting any frame bytes.
+// Exactly one frame occupies a connection; trailing bytes always refuse.
 func EncodeRequest(w io.Writer, request Request, bundle io.Reader) error {
 	if err := request.Validate(); err != nil {
 		return err
@@ -206,6 +224,8 @@ func DecodeRequest(r io.Reader) (Request, []byte, error) {
 	return request, body, nil
 }
 
+// DecodeRequestHeader consumes exactly the bounded frame header. A receiver
+// can authorize its validated binding before requesting any body bytes.
 func DecodeRequestHeader(r io.Reader) (Request, error) {
 	header, err := readFrame(r, MaxHeaderSize)
 	if err != nil {
@@ -221,6 +241,8 @@ func DecodeRequestHeader(r io.Reader) (Request, error) {
 	return request, nil
 }
 
+// DecodeRequestBody checks the remaining stream against the validated request,
+// including exact length, digest, and the absence of any trailing data.
 func DecodeRequestBody(r io.Reader, request Request) ([]byte, error) {
 	if err := request.Validate(); err != nil {
 		return nil, err
@@ -279,6 +301,8 @@ func (r Response) Validate() error {
 	return nil
 }
 
+// ValidateFor prevents a valid response for another author, repository, line,
+// request, or submit payload from being mistaken for this operation's result.
 func (r Response) ValidateFor(request Request) error {
 	if err := request.Validate(); err != nil {
 		return err

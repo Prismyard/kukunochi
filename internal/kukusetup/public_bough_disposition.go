@@ -17,6 +17,8 @@ import (
 	"github.com/prismyard/kukunochi/switchgate"
 )
 
+// PublicBoughDispositionKind selects the primary gate's reservation path. Only
+// an observed PublicBoughDisposition, rather than a kind alone, supplies facts.
 type PublicBoughDispositionKind string
 
 const (
@@ -26,12 +28,15 @@ const (
 	PublicBoughHeld         PublicBoughDispositionKind = "HELD"
 )
 
+// PublicBoughHold preserves the exact failed observation for reporting.
 type PublicBoughHold struct {
 	Reason string
 	Path   string
 	Check  string
 }
 
+// PublicBoughDisposition is sealed by this package. Its zero value is invalid;
+// observing it grants no setup, repair, enrollment, or public-store authority.
 type PublicBoughDisposition struct {
 	kind PublicBoughDispositionKind
 	hold PublicBoughHold
@@ -49,6 +54,7 @@ func (d PublicBoughDisposition) Valid() bool {
 	return false
 }
 
+// Hold returns a copy, so callers cannot change a sealed disposition.
 func (d PublicBoughDisposition) Hold() (PublicBoughHold, bool) {
 	return d.hold, d.Valid() && d.kind == PublicBoughHeld
 }
@@ -320,6 +326,8 @@ func observePublicBoughDisposition(ctx context.Context, cfg settings.Configurati
 	}
 }
 
+// The baseline remains a note, never a selector for the admitted configuration.
+// Reuse its sole decoder and fence the exact named snapshot before and after it.
 func publicDispositionBaseline(view *publicDispositionState, d settings.DTO) (kukustate.CurrentProfile, func() error, error) {
 	currentPath := filepath.Join(d.Roots.State, "current-profile")
 	fail := func(check string, cause error) error {
@@ -394,6 +402,8 @@ func publicDispositionWitness(ctx context.Context, path, repositorySHA256 string
 
 var publicDispositionNames = [...]string{publicAttemptName, "public-bough-init.v1.json", "public-bough-anchor.v1.json"}
 
+// A retained State view fences both positive and negative name observations.
+// It reads no Bough record and keeps the shared journal parser unchanged.
 type publicDispositionState struct {
 	root    *os.Root
 	path    string

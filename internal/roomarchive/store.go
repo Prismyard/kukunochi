@@ -16,25 +16,57 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Store is the minimal durable archive boundary imported by room lifecycle callers.
+// Every implementation MUST be safe for concurrent use.
 type Store interface {
+	// Ingest writes rec durably and idempotently keyed by (rec.Key.Kind, rec.Key.CanonicalKey).
+	//   - New key: commits row, persists durably, returns Ack (AlreadyPresent=false).
+	//   - Existing key with identical ContentSHA256 and exact Payload bytes:
+	//     returns the existing durable Ack (AlreadyPresent=true, err=nil).
+	//   - Existing key with different ContentSHA256 or different Payload bytes:
+	//     FAILS CLOSED with *ConflictError (wrapping ErrArchiveConflict), records the conflict,
+	//     and NEVER overwrites the existing committed record.
 	Ingest(ctx context.Context, rec Record) (Ack, error)
 
+	// Lookup reads one record by exact Key. Implementations MUST recompute
+	// state.Digest(rec.Payload) and return ErrArchiveCorrupt if it differs from stored ContentSHA256.
 	Lookup(ctx context.Context, key Key) (Record, Ack, bool, error)
 
+	// Backlog returns bounded accounting of acknowledged-unpruned and conflicted records
+	// (clamped to 1..10000; limit <= 0 uses DefaultBacklogLimit = 256).
 	Backlog(ctx context.Context, limit int) (BacklogStatus, error)
 
+	// Verify re-reads the committed row for ack.Key in a fresh read and proves:
+	//   1. Row exists with seq == ack.Sequence;
+	//   2. Stored content_sha256 == ack.ContentSHA256;
+	//   3. state.Digest(stored.Payload) == ack.ContentSHA256 (exact byte round-trip);
+	//   4. Indexed key columns agree with ack.Key.
+	// Callers MUST obtain Verify(ctx, ack) == nil BEFORE unlinking any on-disk file.
 	Verify(ctx context.Context, ack Ack) error
 
+	// RecordPrune appends an idempotent audit row after a verified file is unlinked.
+	// Failure to log a prune never invalidates the archived record.
 	RecordPrune(ctx context.Context, proof PruneProof) error
 
 	Close() error
 }
 
+// DurablePruneStore distinguishes real durable storage backends from in-memory
+// test doubles. Reconcilers MUST refuse to prune any on-disk historical file
+// unless the Store implements DurablePruneStore and Durable() returns true.
 type DurablePruneStore interface {
 	Store
 	Durable() bool
 }
 
+// DurableRemoteCustodySink is a Store backed by a genuinely durable remote
+// custody sink capable of binding its own canonical remote endpoint and
+// returning an independent post-crash durability acceptance for a sealed Epoch.
+//
+// In-memory doubles (MemoryStore) and plain sqlstore.Store instances (including
+// BackendLibSQL mirrors and local BackendSQLite stores) MUST NOT implement
+// DurableRemoteCustodySink; strict local epoch compaction fails closed unless a
+// real verified remote custody provider satisfies this interface.
 type DurableRemoteCustodySink interface {
 	Store
 	Durable() bool
@@ -42,26 +74,58 @@ type DurableRemoteCustodySink interface {
 	ConfirmDurableEpochCustody(ctx context.Context, epochID string, epochDigest string, recordCount int64) (RemoteCustodyAcceptance, error)
 }
 
+// EpochSource reads a sealed Epoch and its exact committed local rows (with
+// recomputed local payload digests) so VerifyEpochRemote can verify both
+// independent remote durability acceptance and every individual row against a
+// distinct DurableRemoteCustodySink.
 type EpochSource interface {
 	ReadSealedEpoch(ctx context.Context, epochID string) (Epoch, []EpochRow, error)
 }
 
+// RemoteEpochVerifier optionally confirms an epoch's durable remote custody
+// against a distinct DurableRemoteCustodySink (proving independent remote
+// durability acceptance plus defense-in-depth per-record read-back), returning
+// a package-sealed VerifiedRemoteProof on success.
 type RemoteEpochVerifier interface {
 	VerifyEpochRemote(ctx context.Context, epoch Epoch, remote Store) (VerifiedRemoteProof, error)
 }
 
+// EpochStore is the fail-closed epoch sealing and remote-receipt verification hook.
+// When strict total local cap is enabled, local epoch compaction MUST fail closed
+// with ErrRemoteReceiptRequired unless a live source-minted VerifiedRemoteProof
+// (from VerifyEpochRemote) AND matching persisted RemoteReceipt prove exact
+// remote custody of the sealed Epoch.
 type EpochStore interface {
 	EpochSource
 
+	// SealEpoch deterministically seals committed rows in (lastSealedSeq, upToSeq] as an immutable Epoch.
 	SealEpoch(ctx context.Context, upToSeq int64) (Epoch, error)
 
+	// RecordRemoteReceipt durably and idempotently persists the RemoteReceipt carried by
+	// a live source-minted VerifiedRemoteProof for a sealed Epoch.
+	// Refuses zero/forged/unverified proofs (ErrRemoteReceiptRequired), mismatched Epoch
+	// bounds/RootSHA256 (ErrEpochInvalid), and conflicting receipts (*ConflictError).
 	RecordRemoteReceipt(ctx context.Context, proof VerifiedRemoteProof) error
 
+	// VerifyRemoteReceipt re-reads both the epoch and persisted remote receipt in a fresh read
+	// and proves exact equality on (EpochID, SeqFrom, SeqTo, RecordCount, RootSHA256) and ReceiptSHA256.
+	// Persisted receipt inspection is for audit/provenance only and NEVER by itself licenses
+	// local epoch compaction; CompactSealedEpoch requires a live VerifiedRemoteProof.
 	VerifyRemoteReceipt(ctx context.Context, epochID string) (Epoch, RemoteReceipt, error)
 
+	// CompactSealedEpoch removes old immutable local payload rows for a sealed epoch ONLY when:
+	//   1. strictLocalCap == true;
+	//   2. proof is a live source-minted VerifiedRemoteProof bound to epochID and matching the
+	//      sealed Epoch's exact (EpochID, SeqFrom, SeqTo, RecordCount, RootSHA256); AND
+	//   3. A persisted RemoteReceipt matching both the sealed Epoch and proof exists.
+	// Otherwise it FAILS CLOSED with ErrRemoteReceiptRequired and deletes ZERO rows.
+	// archive_epochs (marked state='compacted') and archive_remote_receipts are retained permanently
+	// so provenance remains auditable.
 	CompactSealedEpoch(ctx context.Context, epochID string, proof VerifiedRemoteProof, strictLocalCap bool) error
 }
 
+// PlanBacklog combines store-level backlog accounting with on-disk pending items
+// into one bounded BacklogStatus without mutating any live files.
 func PlanBacklog(storeStatus BacklogStatus, pending []BacklogItem, limit int) BacklogStatus {
 	limit = ClampBacklogLimit(limit)
 	out := BacklogStatus{
@@ -189,10 +253,14 @@ func equalSeal(a, b [32]byte) bool {
 	return diff == 0
 }
 
+// Valid reports whether p is a genuine, source-minted VerifiedRemoteProof whose
+// internal witness seal and embedded commitment metadata verify cleanly.
 func (p VerifiedRemoteProof) Valid() bool {
 	return p.ValidateForEpoch(p.epoch) == nil
 }
 
+// Receipt returns a copy of the verified RemoteReceipt carried by p, or the zero
+// value if p is unminted or invalid.
 func (p VerifiedRemoteProof) Receipt() RemoteReceipt {
 	if !p.Valid() {
 		return RemoteReceipt{}
@@ -200,6 +268,8 @@ func (p VerifiedRemoteProof) Receipt() RemoteReceipt {
 	return p.receipt
 }
 
+// Epoch returns a copy of the sealed Epoch bound to p, or the zero value if p
+// is unminted or invalid.
 func (p VerifiedRemoteProof) Epoch() Epoch {
 	if !p.Valid() {
 		return Epoch{}
@@ -207,6 +277,8 @@ func (p VerifiedRemoteProof) Epoch() Epoch {
 	return p.epoch
 }
 
+// RemoteEndpoint returns the canonical remote custody endpoint owned by the
+// verified DurableRemoteCustodySink, or empty string if p is unminted or invalid.
 func (p VerifiedRemoteProof) RemoteEndpoint() string {
 	if !p.Valid() {
 		return ""
@@ -214,6 +286,8 @@ func (p VerifiedRemoteProof) RemoteEndpoint() string {
 	return p.receipt.RemoteEndpoint
 }
 
+// DurableCommitRef returns the provider durability token returned by
+// ConfirmDurableEpochCustody, or empty string if p is unminted or invalid.
 func (p VerifiedRemoteProof) DurableCommitRef() string {
 	if !p.Valid() {
 		return ""
@@ -221,6 +295,8 @@ func (p VerifiedRemoteProof) DurableCommitRef() string {
 	return p.acceptance.DurableCommitRef
 }
 
+// CustodyAcceptance returns a copy of the provider RemoteCustodyAcceptance
+// bound to p, or the zero value if p is unminted or invalid.
 func (p VerifiedRemoteProof) CustodyAcceptance() RemoteCustodyAcceptance {
 	if !p.Valid() {
 		return RemoteCustodyAcceptance{}
@@ -228,6 +304,9 @@ func (p VerifiedRemoteProof) CustodyAcceptance() RemoteCustodyAcceptance {
 	return p.acceptance
 }
 
+// ValidateForEpoch proves that p was minted by VerifyEpochRemote in this process
+// and binds the exact (EpochID, SeqFrom, SeqTo, RecordCount, RootSHA256) of epoch
+// together with a valid provider RemoteCustodyAcceptance and canonical sink endpoint.
 func (p VerifiedRemoteProof) ValidateForEpoch(epoch Epoch) error {
 	if !p.minted {
 		return fmt.Errorf("%w: unverified or forged remote proof handle", ErrRemoteReceiptRequired)
@@ -275,6 +354,9 @@ func (p VerifiedRemoteProof) ValidateForEpoch(epoch Epoch) error {
 	return nil
 }
 
+// MatchesPersistedReceipt verifies that p is a valid live proof and agrees with
+// a persisted RemoteReceipt on exact epoch commitment, remote endpoint, and
+// provider durable commit reference.
 func (p VerifiedRemoteProof) MatchesPersistedReceipt(persisted RemoteReceipt) error {
 	if err := p.ValidateForEpoch(p.epoch); err != nil {
 		return err
@@ -324,6 +406,25 @@ func isSameStoreInstance(local EpochSource, remote Store) bool {
 	}
 }
 
+// VerifyEpochRemote establishes positive durable remote custody for a sealed
+// local Epoch before minting a package-sealed VerifiedRemoteProof:
+//
+//  1. remoteStore MUST be distinct from localStore, implement
+//     DurableRemoteCustodySink, report Durable()==true, NEVER use
+//     BackendMemory, and return a non-empty canonical sanitized endpoint from
+//     RemoteCustodyEndpoint() (if localStore configures a non-empty expected
+//     RemoteEndpoint, exact equality is enforced).
+//  2. remoteSink.ConfirmDurableEpochCustody must return an independent
+//     RemoteCustodyAcceptance whose Endpoint, EpochID, EpochDigest,
+//     RecordCount, DurableCommitRef, and ConfirmedAtUTC all verify and match.
+//  3. As defense-in-depth on top of ConfirmDurableEpochCustody, every sealed
+//     local Epoch record is read back via remoteSink.Lookup + state.Digest +
+//     remoteSink.Verify (rejecting BackendMemory records and any missing or
+//     mismatched payload).
+//
+// Any non-durable, memory-backed, unconfigured, missing, partial, corrupted,
+// unconfirmed, or self-referential remote fails closed and never mints a
+// VerifiedRemoteProof.
 func VerifyEpochRemote(ctx context.Context, localStore EpochSource, remoteStore Store, epochID string) (VerifiedRemoteProof, error) {
 	if err := ctx.Err(); err != nil {
 		return VerifiedRemoteProof{}, err

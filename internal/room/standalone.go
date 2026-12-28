@@ -37,6 +37,7 @@ type Standalone struct {
 	mu            sync.Mutex
 	profile       StandaloneProfile
 	roots         []inspectedRoot
+	worktreeRoot  *os.Root
 	lastRoot      string
 	ended         bool
 	processPermit bool
@@ -142,6 +143,7 @@ func (b *Standalone) end() error {
 		err = errors.Join(err, r.root.Close())
 	}
 	b.roots = nil
+	b.worktreeRoot = nil
 	b.leaves = nil
 	b.ended = err == nil
 	return err
@@ -162,6 +164,9 @@ func (b *Standalone) recheckRoots() error {
 		if err != nil || !sameMetadata(r.info, held) || !sameMetadata(held, info) {
 			return errors.New("inspection ancestry/metadata changed")
 		}
+	}
+	if b.worktreeRoot != nil {
+		return requireNoWorktreePolicy(b.worktreeRoot)
 	}
 	return nil
 }

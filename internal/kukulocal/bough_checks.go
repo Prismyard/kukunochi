@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/prismyard/kukunochi/internal/bundle"
+	"github.com/prismyard/kukunochi/internal/checkuser"
 	"github.com/prismyard/kukunochi/internal/kukucheck"
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/land"
@@ -31,10 +32,16 @@ var (
 	ErrBoughChecksFailed = errors.New("BOUGH_CHECKS_FAILED")
 )
 
+// BoughCheckTree identifies one immutable committed input. ManifestSHA256 is
+// PortableTree.Digest(), which binds the commit as well as its tree contents.
 type BoughCheckTree struct {
 	Commit, Tree, ManifestSHA256 string
 }
 
+// BoughCheckRequest is an in-process execution request, not a wall or formation
+// record. The consumer supplies verified wall sets and every captured comparison
+// base relevant to this operation. Changed paths are derived here, never trusted
+// as caller metadata. Fold supplies the exact composed Candidate for all checks.
 type BoughCheckRequest struct {
 	Bases     []*bundle.PortableTree
 	Candidate *bundle.PortableTree
@@ -42,6 +49,10 @@ type BoughCheckRequest struct {
 	WallSets  [][]string
 }
 
+// BoughCheckRun retains exact inputs and fresh results, including partial/red
+// results on failure. Only a nil RunBoughChecks error means every selected check
+// passed. ProfileSHA256 binds settings; CheckProfileSHA256 binds plan.Profile
+// only and does not replace the consumer's complete formation-policy binding.
 type BoughCheckRun struct {
 	Bases                             []BoughCheckTree
 	Candidate                         BoughCheckTree
@@ -52,6 +63,12 @@ type BoughCheckRun struct {
 	ChecksOmitted                     []receipt.LocalCheckOmitted `json:",omitempty"`
 }
 
+// RunBoughChecks runs the complete wall/path-policy union through kuku's normal
+// committed-check executor, without green reuse, repository mutation or receipt
+// publication. The consumer owns admission, formation/profile binding and the
+// transaction's final generation/tip recheck. These same-UID private copies are
+// not a sandbox: process-group cleanup does not contain detached descendants,
+// and neither the copies nor proxy-off variables enforce zero network.
 func RunBoughChecks(ctx context.Context, cfg settings.Configuration, req BoughCheckRequest, streams guardruntime.Streams) (run BoughCheckRun, err error) {
 	refuse := func(message string) (BoughCheckRun, error) {
 		return run, fmt.Errorf("%w: %s", ErrBoughCheckInput, message)
@@ -70,11 +87,9 @@ func RunBoughChecks(ctx context.Context, cfg settings.Configuration, req BoughCh
 		return refuse("portable checks require the explicit local project qualification policy")
 	}
 	if d.Qualification.Qualification.CheckUser != nil {
-		return run, fmt.Errorf("%w: %w", ErrBoughCheckInput, &kukupolicy.Error{
-			Code:    "CHECK_USER_UNAVAILABLE",
-			Message: "check_user is not available in this release",
-			Fix:     "remove check_user from the selected profile (or remove [check_user] from kuku.toml and re-run kuku init); dedicated check-user execution is not available in this release",
-		})
+		if _, cuErr := checkuser.ReconcileCheckUser(nil, d.Qualification.Qualification.CheckUser); cuErr != nil {
+			return run, fmt.Errorf("%w: %w", ErrBoughCheckInput, cuErr)
+		}
 	}
 	if len(req.Bases) < 1 || len(req.Bases) > MaxBoughCheckBases || len(req.WallSets) < 1 || len(req.WallSets) > MaxBoughCheckWalls {
 		return refuse("comparison bases or wall groups are missing or exceed their bounds")
@@ -86,7 +101,7 @@ func RunBoughChecks(ctx context.Context, cfg settings.Configuration, req BoughCh
 	checkUserTrees := make([]*bundle.PortableTree, 0, len(req.Bases)+1)
 	checkUserTrees = append(checkUserTrees, req.Bases...)
 	checkUserTrees = append(checkUserTrees, req.Candidate)
-	if err := kukucheck.RefuseCommittedCheckUser(checkUserTrees...); err != nil {
+	if _, err := kukucheck.ReconcileCommittedCheckUser(d.Qualification.Qualification.CheckUser, checkUserTrees...); err != nil {
 		return run, fmt.Errorf("%w: %w", ErrBoughCheckInput, err)
 	}
 	run.Candidate, run.ProfileSHA256 = identity, cfg.Digest()

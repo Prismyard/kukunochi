@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/prismyard/kukunochi/internal/kukutrain/journal"
 	"github.com/prismyard/kukunochi/internal/profile"
 	"github.com/prismyard/kukunochi/internal/receipt"
 	"github.com/prismyard/kukunochi/internal/state"
@@ -28,6 +29,9 @@ type LocalCheckOmitted = receipt.LocalCheckOmitted
 
 type localGenerationFileKey struct{}
 
+// LocalGenerationFile is borrowed only for source-owned child inheritance.
+// The transaction owns its close; a child cannot outlive the held flock merely
+// because the parent died while waiting for its graph-writing command.
 func LocalGenerationFile(ctx context.Context) (*os.File, error) {
 	file, ok := ctx.Value(localGenerationFileKey{}).(*os.File)
 	if !ok || file == nil {
@@ -65,7 +69,17 @@ type LocalResult struct {
 	TerminalPublished bool              `json:"terminal_published"`
 }
 
+// TrainFence authenticates a retained width-one plan under an actual
+// generation acquisition. Its caller still has to pass normal admission.
+type TrainFence func(context.Context, *receipt.GenerationLease, LocalRequest, LocalObservation, string, receipt.RootSnapshot) error
+
+// LocalTransaction is the non-projecting, profile-bound effect path. Callbacks
+// are source-owned process boundaries, never caller-supplied evidence. Check
+// must execute this invocation in committed private trees and verify them
+// afterwards; its complete selected list is bound into the intent.
 type LocalTransaction struct {
+	Train            TrainFence
+	TrainPlan        string
 	Repository       string
 	ReceiptRoot      string
 	PrimaryReference string
@@ -77,13 +91,17 @@ type LocalTransaction struct {
 	Move             func(context.Context, string, string) error
 	VerifyHistory    func(context.Context, LocalRequest, LocalObservation, LocalObservation, bool) error
 	Predecessor      func(context.Context, LocalRequest, LocalObservation, receipt.RootSnapshot) (string, error)
-
+	// Prepare may construct a forward rollback commit only after the held
+	// receipt scan is clear. It may populate Candidate, not alter the contract.
 	Prepare func(context.Context, LocalRequest) (LocalRequest, error)
-
+	// Discard may remove what Prepare constructed when the transaction then
+	// refuses without publishing an intent, so no record names the candidate.
+	// It runs inside the same lock. Its outcome never changes the refusal.
 	Discard func(context.Context, LocalRequest)
 	Now     func() time.Time
 }
 
+// publishLocalRecord is the single publication call for a local intent.
 var publishLocalRecord = func(store *state.Store, name string, raw []byte) error {
 	return store.Publish(name, raw)
 }
@@ -135,6 +153,8 @@ func localRequestValid(r LocalRequest, preparing bool) bool {
 	return true
 }
 
+// localExpected names the first exact-tip condition that fails, with the
+// observed values, so a refusal says which of them to correct.
 func localExpected(o LocalObservation, r LocalRequest) error {
 	if err := receipt.ValidateLocalObservation(o); err != nil {
 		return localFailure(err.Error())
@@ -159,6 +179,9 @@ func localExpected(o LocalObservation, r LocalRequest) error {
 	return nil
 }
 
+// localTipFailure names how the protected line differs from the expected tip.
+// It reads only the two observed references, so the early advisory read and
+// the authoritative observation under the lock refuse in the same words.
 func localTipFailure(o LocalObservation, r LocalRequest) error {
 	switch {
 	case o.Primary == r.Expected && o.Git == r.Expected:
@@ -173,6 +196,10 @@ func localTipFailure(o LocalObservation, r LocalRequest) error {
 	return localFailureWithFix("colocated Git reference is at "+o.Git+" while the protected line is at the expected tip "+r.Expected+"; nothing was moved", "bring the protected bookmark and its colocated Git reference back into agreement, then retry")
 }
 
+// LocalStaleTip is an advisory early answer to the commonest refusal, a tip
+// that moved since the caller read it. It decides nothing a landing relies on:
+// Run observes and compares again under the lock. A nil result means only that
+// the two references matched the expected tip at the observed operation.
 func LocalStaleTip(observed LocalObservation, request LocalRequest) error {
 	if !state.Hex(observed.Primary, 40) || !state.Hex(observed.Git, 40) || !state.Hex(request.Expected, 40) {
 		return localFailure("local protected line could not be compared with the expected tip")
@@ -188,6 +215,8 @@ func (t LocalTransaction) policy() receipt.ValidationPolicy {
 	return receipt.ValidationPolicy{ReceiptRoot: t.ReceiptRoot, RepositoryRoot: t.Repository, PrimaryReference: t.PrimaryReference, HistoricalMain: t.HistoricalMain}
 }
 
+// Preflight observes retained evidence only. It creates no root or lock and
+// cannot substitute for Run's fresh held scan.
 func (t LocalTransaction) Preflight(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -203,13 +232,51 @@ func (t LocalTransaction) Preflight(ctx context.Context) error {
 	return nil
 }
 
+type localLandWaitKey struct{}
+
+const MaxLocalLandWait = 5 * time.Minute
+
+// WithLocalLandWait selects a lock budget for primary local land. The default
+// is a single nonblocking attempt. The pinned request is never replayed.
+func WithLocalLandWait(ctx context.Context, bound time.Duration) context.Context {
+	return context.WithValue(ctx, localLandWaitKey{}, bound)
+}
+
+func acquireLocalGeneration(ctx context.Context, lock *receipt.Store, bound time.Duration) (func() error, error) {
+	if bound == 0 {
+		return lock.Acquire(ctx)
+	}
+	unlock, err := lock.AcquireWithin(ctx, bound)
+	if errors.Is(err, receipt.ErrLockHeld) {
+		return nil, errors.Join(err, localFailureWithFix("generation lock wait timed out after "+bound.String()+" before landing",
+			"inspect the active landing and current tip with kuku status before choosing the next candidate"))
+	}
+	return unlock, err
+}
+
+// TrainTransaction binds exactly one receipt name to a durable plan. No
+// matching tip, timestamp, actor or earlier request can stand in for it.
+func TrainTransaction(plan string) string {
+	if !state.Hex(plan, 64) {
+		return ""
+	}
+	return string(receipt.FamilyLocalRef) + "-" + state.Digest([]byte("kuku.train-transaction.v1\x00" + plan))[:32]
+}
+
 func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result LocalResult, err error) {
 	result = LocalResult{State: "REFUSED_BEFORE_MUTATION", Projection: "none", Candidate: request.Candidate}
 	if ctx == nil || t.Observe == nil || t.Check == nil || t.Recheck == nil || t.Move == nil || t.VerifyHistory == nil || !localAbsolute(t.Repository) || profile.IsReservedRepository(t.Repository) || !localAbsolute(t.ReceiptRoot) || !state.Hex(t.SettingsSHA256, 64) || !localRequestValid(request, t.Prepare != nil) {
 		return result, localFailure("local transaction binding or request is incomplete")
 	}
+	if (t.Train == nil && t.TrainPlan != "") || (t.Train != nil && TrainTransaction(t.TrainPlan) == "") {
+		return result, localFailure("missing or unexpected train plan")
+	}
 	if _, e := profile.ProtectedReference(t.PrimaryReference); e != nil {
 		return result, localFailure(e.Error())
+	}
+	bound, wait := ctx.Value(localLandWaitKey{}).(time.Duration)
+	if wait && (bound <= 0 || bound > MaxLocalLandWait || request.QualifyOnly || request.RollbackOf != "" || t.Prepare != nil) {
+		return result, localFailure("a bounded generation lock wait requires an ordinary primary landing")
 	}
 	if t.Repository == t.ReceiptRoot || strings.HasPrefix(t.ReceiptRoot, t.Repository+"/") || strings.HasPrefix(t.Repository, t.ReceiptRoot+"/") {
 		return result, localFailure("local receipt custody overlaps the source repository")
@@ -225,11 +292,16 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 		return result, err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	unlock, err := lock.Acquire(ctx)
+	unlock, err := acquireLocalGeneration(ctx, lock, bound)
 	if err != nil {
 		return result, err
 	}
-	defer func() { err = errors.Join(err, unlock()) }()
+	defer func() {
+		if unlock != nil {
+			err = errors.Join(err, unlock())
+		}
+	}()
+	unheld := ctx
 	heldFile, err := lock.HeldFile()
 	if err != nil {
 		return result, err
@@ -237,6 +309,26 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 	ctx = context.WithValue(ctx, localGenerationFileKey{}, heldFile)
 	ctx, err = withLocalGenerationLease(ctx, lock)
 	if err != nil {
+		return result, err
+	}
+	if wait {
+
+		if err = errors.Join(t.Recheck(ctx), ctx.Err(), lock.Recheck()); err != nil {
+			return result, err
+		}
+	}
+
+	clear := func() error {
+		if t.Train != nil {
+			return nil
+		}
+		held, e := LocalGenerationLease(ctx)
+		if e != nil {
+			return e
+		}
+		return journal.CheckClear(held, t.ReceiptRoot)
+	}
+	if err = clear(); err != nil {
 		return result, err
 	}
 	if err = state.ReconcilePending(t.ReceiptRoot); err != nil {
@@ -251,6 +343,9 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 	var pairMemo receipt.PairMemo
 	var retainedSnapshot receipt.RootSnapshot
 	scan := func(except string) error {
+		if err := clear(); err != nil {
+			return err
+		}
 		if err := lock.Recheck(); err != nil {
 			return err
 		}
@@ -347,7 +442,54 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 		}
 	}
 	result.Before, result.After = before, &before
-	checks, err := t.Check(ctx, request, before)
+	var checks []LocalCheckResult
+	if t.Train == nil {
+		checks, err = t.Check(ctx, request, before)
+	} else {
+
+		if wait || t.Prepare != nil || request.RollbackOf != "" || request.QualifyOnly || t.Predecessor == nil || len(before.CandidateParents) != 1 || before.CandidateParents[0] != request.Expected {
+			return result, localFailure("train requires an exact direct child of the current primary")
+		}
+		predecessor, e := t.Predecessor(ctx, request, before, retainedSnapshot)
+		if e != nil {
+			return result, e
+		}
+		held, e := LocalGenerationLease(ctx)
+		if e != nil {
+			return result, e
+		}
+		if e = t.Train(ctx, held, request, before, predecessor, retainedSnapshot); e != nil {
+			return result, e
+		}
+		prior := retainedSnapshot
+		e = unlock()
+		unlock = nil
+		if e != nil {
+			return result, e
+		}
+		checks, err = t.Check(unheld, request, before)
+		if err != nil {
+			return result, err
+		}
+		unlock, err = lock.Acquire(unheld)
+		if err != nil {
+			return result, err
+		}
+		heldFile, err = lock.HeldFile()
+		if err != nil {
+			return result, err
+		}
+		ctx, err = withLocalGenerationLease(context.WithValue(unheld, localGenerationFileKey{}, heldFile), lock)
+		if err != nil {
+			return result, err
+		}
+		if err = scan(""); err != nil {
+			return result, err
+		}
+		if !reflect.DeepEqual(prior, retainedSnapshot) {
+			return result, localFailure("receipt history changed while train checks ran")
+		}
+	}
 	if err != nil {
 		return result, err
 	}
@@ -378,11 +520,15 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 			return result, err
 		}
 	}
-	var nonce [16]byte
-	if _, err = rand.Read(nonce[:]); err != nil {
-		return result, err
+	if t.Train != nil {
+		result.TransactionID = TrainTransaction(t.TrainPlan)
+	} else {
+		var nonce [16]byte
+		if _, err = rand.Read(nonce[:]); err != nil {
+			return result, err
+		}
+		result.TransactionID = string(receipt.FamilyLocalRef) + "-" + hex.EncodeToString(nonce[:])
 	}
-	result.TransactionID = string(receipt.FamilyLocalRef) + "-" + hex.EncodeToString(nonce[:])
 	result.IntentPath = filepath.Join(t.ReceiptRoot, result.TransactionID+".intent.json")
 	result.TerminalPath = filepath.Join(t.ReceiptRoot, result.TransactionID+".terminal.json")
 	omittedChecks, err := receipt.MergeLocalOmissions(request.OmissionsStatus, request.CommittedPolicySHA256, request.ChecksOmitted, checks)
@@ -405,6 +551,15 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 		}
 		if current != previous {
 			return localFailure("the completed receipt predecessor changed before the local effect")
+		}
+		if t.Train != nil {
+			held, e := LocalGenerationLease(ctx)
+			if e != nil {
+				return e
+			}
+			if e = t.Train(ctx, held, request, qualified, previous, retainedSnapshot); e != nil {
+				return e
+			}
 		}
 		return receipt.ValidateLocalPredecessor(intent, retainedSnapshot, t.policy())
 	}
@@ -591,7 +746,8 @@ func (t LocalTransaction) Run(ctx context.Context, request LocalRequest) (result
 				return err
 			}
 			if err := publishLocalRecord(store, result.TransactionID+".intent.json", intentRaw); err != nil {
-
+				// A publication that linked nothing leaves no intent behind and
+				// is an ordinary refusal. Only a linked or unprovable name holds.
 				var publication *state.PublicationError
 				_, named := os.Lstat(result.IntentPath)
 				if errors.As(err, &publication) && publication.Published || !errors.Is(named, os.ErrNotExist) {

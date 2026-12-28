@@ -535,7 +535,7 @@ func (o *PublicBoughObservation) physicalClean(ctx context.Context, operation st
 	if facts.Tree != treeID {
 		return errors.Join(errors.New("recorded workspace tree does not match its operation-pinned target"), err)
 	}
-	if _, err = rawtree.Check(ctx, rawtree.Options{GitDir: filepath.Join(d.Roots.Repository, ".git"), Commit: room.Target, Workspace: *room.Root, ExcludeRoots: []string{".jj", ".git"}, Environment: o.binding.Reader.Env, SparsePaths: facts.Patterns}); err != nil {
+	if err = checkBoughWorkspace(ctx, filepath.Join(d.Roots.Repository, ".git"), *room.Root, room.Target, facts.Patterns, o.binding.Reader.Env); err != nil {
 		return err
 	}
 	after, err := o.binding.Reader.RoomWorkingCopy(ctx, *room.Root, operation)
@@ -544,6 +544,16 @@ func (o *PublicBoughObservation) physicalClean(ctx context.Context, operation st
 	}
 	return nil
 }
+
+func checkBoughWorkspace(ctx context.Context, gitDir, workspace, commit string, patterns, env []string) error {
+	_, err := rawtree.Check(ctx, rawtree.Options{
+		GitDir: gitDir, Commit: commit, Workspace: workspace,
+		ExcludeRoots: []string{".jj", ".git"}, Environment: env,
+		SparsePaths: patterns, AllowTrackedIgnoreExtras: false,
+	})
+	return err
+}
+
 func (o *PublicBoughObservation) paired(ctx context.Context, operation, name string) (string, error) {
 	root := o.configuration.View().Roots.Repository
 	local, err := o.resolve(ctx, root, operation, "bookmarks(exact:"+strconv.Quote(name)+")")
@@ -699,6 +709,22 @@ func (o *PublicBoughObservation) Check(ctx context.Context, row boughpublic.Live
 	return result, nil
 }
 
+func (o *PublicBoughObservation) preflightFoldDefault(ctx context.Context, operation string, rooms []jj.RegisteredRoom) error {
+	for _, room := range rooms {
+		if room.Name != "default" || room.Root == nil || *room.Root != o.configuration.View().Roots.Repository {
+			continue
+		}
+		if *room.Root == o.caller {
+			return nil
+		}
+		if err := o.physicalClean(ctx, operation, room); err != nil {
+			return fmt.Errorf("could not verify a clean default workspace before fold reservation: %w. If a service writes here, move its output outside registered workspaces", err)
+		}
+		return nil
+	}
+	return errors.New("registered default workspace unavailable before fold reservation")
+}
+
 func (o *PublicBoughObservation) Capture(ctx context.Context, s boughpublic.Snapshot, row boughpublic.Live) (result PublicBoughFoldObservation, err error) {
 	ctx, err = o.Context(ctx)
 	if err != nil {
@@ -749,6 +775,9 @@ func (o *PublicBoughObservation) Capture(ctx context.Context, s boughpublic.Snap
 		return result, err
 	}
 	if err = o.scopes(ctx, current, row, main, head); err != nil {
+		return result, err
+	}
+	if err = o.preflightFoldDefault(ctx, op, rooms); err != nil {
 		return result, err
 	}
 	if err = o.finish(ctx, op, rooms, current, row); err != nil {
@@ -866,6 +895,11 @@ func (o *PublicBoughObservation) Recheck(ctx context.Context, s boughpublic.Snap
 	}
 	if err = o.scopes(ctx, current, row, scopeMain, scopeHead); err != nil {
 		return false, err
+	}
+	if phase == "begin" {
+		if err = o.preflightFoldDefault(ctx, op, rooms); err != nil {
+			return false, err
+		}
 	}
 	if err = o.finish(ctx, op, rooms, current, row); err != nil {
 		return false, err

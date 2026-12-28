@@ -7,10 +7,18 @@ import (
 	"io"
 )
 
+// machoHeaderSize is the size of mach_header_64.
 const machoHeaderSize = 32
 
+// machoImagePage is the step used to look for the in-memory Mach-O header.
+// Segments start on page boundaries; 4 KiB divides both the 4 KiB (amd64)
+// and 16 KiB (arm64) macOS page sizes.
 const machoImagePage = 4096
 
+// machoRunningText finds, inside the opened executable r of the given size,
+// the file range holding the __TEXT segment of the slice built for cpu. The
+// range starts at the slice's Mach-O header, because the macOS loader maps
+// __TEXT from file offset 0 of the slice.
 func machoRunningText(r io.ReaderAt, size int64, cpu macho.Cpu) (offset, length, headerLength int64, err error) {
 	sr := io.NewSectionReader(r, 0, size)
 	var file *macho.File
@@ -48,6 +56,11 @@ func machoRunningText(r io.ReaderAt, size int64, cpu macho.Cpu) (offset, length,
 	return offset, int64(text.Filesz), headerLength, nil
 }
 
+// compareRunningText checks that the bytes of the file range [offset,
+// offset+length) are the bytes mapped in this process at the image that
+// contains the code address pc. The first headerLength bytes (Mach-O header
+// and load commands) locate the image. mem(delta, n) returns n mapped bytes
+// starting delta bytes from pc.
 func compareRunningText(r io.ReaderAt, offset, length, headerLength int64, pc uintptr, mem func(delta int64, n int) []byte) error {
 	if headerLength < machoHeaderSize || headerLength > length {
 		return errors.New("running executable header is malformed")

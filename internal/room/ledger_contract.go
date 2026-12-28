@@ -9,6 +9,8 @@ import (
 
 const LedgerSchema = "bifrost.guard-room-ledger.v1"
 
+// LedgerRecord is the producer's exact ledger shape. A row identifies a
+// decision; its digest and repeated fields still require the closure join.
 type LedgerRecord = roomLedger
 
 func ReadLedgerRecord(raw []byte) (LedgerRecord, error) {

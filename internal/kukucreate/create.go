@@ -27,6 +27,7 @@ type Request struct {
 	Wall               []byte
 }
 
+// LOCAL_FORMATION_VALID means local integrity only, never signed authority.
 type Result struct {
 	Schema  string                 `json:"schema"`
 	State   string                 `json:"state"`
@@ -38,6 +39,7 @@ type Result struct {
 	Profile string                 `json:"profile"`
 }
 
+// Engine has no caller-provided approval, native effect or duty callback.
 type Engine struct {
 	configuration settings.Configuration
 	roots         boughpublic.Roots
@@ -102,6 +104,8 @@ func (e *Engine) check(ctx context.Context, capture *kukulocal.PublicBoughCreate
 	return err
 }
 
+// Create checks the existing committed main before reserving anything. The
+// serialized repeat must still see those exact inputs before Begin can run.
 func (e *Engine) Create(ctx context.Context, request Request, streams guardruntime.Streams) (result Result, err error) {
 	if err = e.ready(ctx); err != nil {
 		return result, err
@@ -290,6 +294,14 @@ func (e *Engine) advance(ctx context.Context, held boughpublic.Held, result Resu
 	return result, row, err
 }
 
+// initiate admits the exact durable reserved request once, under the held
+// acquisition, before it writes the initiation. A refusal before the write
+// leaves the request reserved; if its recorded operation changed, that
+// reservation stays held (the v0.1.0 W2 ceiling: recovery requires the
+// original operation and no create cancellation is wired). After the write,
+// every refusal, error or cancellation is a held initiation (the v0.1.0 W1
+// ceiling): nothing here withdraws, retries or cancels it, and only retained
+// native chronology may advance it.
 func (e *Engine) initiate(ctx context.Context, store *receipt.Store, held *receipt.GenerationLease, result Result, intent boughpublic.Intent) (Result, error) {
 	raw, err := state.Encode(intent)
 	if err != nil {

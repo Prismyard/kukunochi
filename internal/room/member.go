@@ -11,6 +11,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// MemberSample contains observed materialization facts, without interpreting a
+// fleet annex or granting a close. The fleet consumer applies its own gates.
 type MemberSample struct {
 	At                                                               time.Time
 	Operation, Workspace, Root, Repository                           string
@@ -23,6 +25,8 @@ type MemberSample struct {
 	Physical                                                         Physical
 }
 
+// ReadMaterializationDocument retains actual bytes and custody independently of
+// the caller's digest. A wrong digest can then hold its named room only.
 func ReadMaterializationDocument(path string) (CardEvidence, error) {
 	if !canonicalPath(path) {
 		return CardEvidence{}, errors.New("noncanonical document")
@@ -43,6 +47,9 @@ func ReadMaterializationDocument(path string) (CardEvidence, error) {
 	return CardEvidence{Reference: state.Reference{Path: path, SHA256: state.Digest(raw)}, Raw: raw, Identity: identity}, nil
 }
 
+// ObserveMember shares the standalone observer's pinned tools, descriptor
+// custody, raw Git tree and physical comparison. Invalid per-room facts remain
+// absent facts, so one bad card/release/target does not erase fleet accounting.
 func (b *Standalone) ObserveMember(ctx context.Context, name, head, candidate string, landing bool) (sample MemberSample, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -181,6 +188,13 @@ func (b *Standalone) ObserveMember(ctx context.Context, name, head, candidate st
 		return sample, errors.Join(err, errors.New("member operation window changed"))
 	}
 	if err = b.bindAnchor(ctx); err != nil {
+		return sample, err
+	}
+
+	if err = b.recheckLeaves(); err != nil {
+		return sample, err
+	}
+	if err = b.recheckRoots(); err != nil {
 		return sample, err
 	}
 	b.lastRoot, b.ended = rootPath, false

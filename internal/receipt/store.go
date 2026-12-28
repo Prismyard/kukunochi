@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/prismyard/kukunochi/internal/generationlock"
 	"github.com/prismyard/kukunochi/internal/sysport"
@@ -25,6 +26,9 @@ var (
 	ErrLockMissing = errors.New("receipt operation lacks the held generation lock")
 )
 
+// PublicationError never means that an already linked receipt was undone.
+// Published is true once the no-overwrite final link succeeded, even if a
+// subsequent cleanup, identity check, or directory sync failed.
 type PublicationError struct {
 	Name      string
 	Published bool
@@ -57,6 +61,9 @@ func identityOf(info os.FileInfo) (storeIdentity, bool) {
 	return storeIdentity{uint64(stat.Dev), stat.Ino, uint32(stat.Mode), sysport.IdentityNlink(info.IsDir(), uint64(stat.Nlink)), stat.Uid}, true
 }
 
+// Store owns the real root descriptor, not its pathname. The cooperative flock
+// is shared with the zsh guard. Identity checks are sampled checks, not exclusion
+// of an uncooperative same-account writer or an atomic repository transaction.
 type Store struct {
 	mu                   sync.Mutex
 	path                 string
@@ -69,13 +76,17 @@ type Store struct {
 	closed               bool
 	existingOnly         bool
 	existingLockIdentity storeIdentity
-
+	// ObserveAcquisition is optional display metadata, called only after the
+	// kernel flock and identity checks succeed. Its cleanup runs while held,
+	// including on failure, and never replaces the actual unlock/close.
 	ObserveAcquisition func(context.Context) (func() error, error)
 	observationRelease func() error
-
+	// Narrow filesystem failure seam; production always uses syncStoreDirectory.
 	syncDirectory func(*os.Root) error
 }
 
+// GenerationLease is a sampled capability for an already-held acquisition.
+// It never acquires recursively, and cannot survive release/reacquisition.
 type GenerationLease struct {
 	store        *Store
 	generation   uint64
@@ -92,6 +103,8 @@ func (s *Store) HeldLease() (*GenerationLease, error) {
 	return &GenerationLease{store: s, generation: s.generation}, nil
 }
 
+// BoundTo reports association with a specific Store. Call Recheck to verify
+// the acquisition is still held.
 func (l *GenerationLease) BoundTo(s *Store) bool {
 	return l != nil && s != nil && l.store == s && l.existing == nil && l.existingRoot == ""
 }
@@ -100,6 +113,8 @@ func (l *GenerationLease) existingOnly() bool {
 	return l != nil && l.store == nil && l.generation == 0 && l.existing != nil && l.existingRoot != ""
 }
 
+// BoundToRoot reports association with the exact canonical path used at
+// acquisition. Call Recheck to verify the acquisition and path are still valid.
 func (l *GenerationLease) BoundToRoot(path string) bool {
 	if l == nil || path == "" {
 		return false
@@ -126,10 +141,16 @@ func (l *GenerationLease) Recheck() error {
 	return s.recheckLocked()
 }
 
+// OpenStore creates a missing final directory and retains the caller-owned
+// root with mode 0700, as ensure_receipt_root does. Every path component is
+// opened without following symlinks; lexical aliases and filesystem aliases
+// through symlink ancestry refuse.
 func OpenStore(path string) (*Store, error) {
 	return openStore(path, true)
 }
 
+// OpenExistingStore never initializes or repairs receipt custody. Its original
+// lock identity remains pinned across every acquisition for this lifetime.
 func OpenExistingStore(path string) (*Store, error) { return openStore(path, false) }
 
 func openStore(path string, create bool) (*Store, error) {
@@ -205,7 +226,16 @@ func openStore(path string, create bool) (*Store, error) {
 
 func (s *Store) Root() string { return s.path }
 
+// Acquire is deliberately nonblocking, matching flock -n in the retained
+// guard. A context does not introduce an implicit wait or retry policy.
 func (s *Store) Acquire(ctx context.Context) (func() error, error) {
+	return s.AcquireWithin(ctx, 0)
+}
+
+// AcquireWithin optionally waits on another holder of this generation lock.
+// Use a dedicated Store for a bounded wait. The same Store cannot be acquired
+// recursively and its other methods serialize with acquisition.
+func (s *Store) AcquireWithin(ctx context.Context, bound time.Duration) (func() error, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -220,8 +250,11 @@ func (s *Store) Acquire(ctx context.Context) (func() error, error) {
 	if err := s.checkRootLocked(); err != nil {
 		return nil, err
 	}
-	lock, created, info, err := generationlock.AcquireFile(s.root, !s.existingOnly)
+	lock, created, info, err := generationlock.AcquireFileWithin(ctx, s.root, !s.existingOnly, bound)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if errors.Is(err, generationlock.ErrHeld) {
 			return nil, ErrLockHeld
 		}
@@ -311,6 +344,9 @@ func (s *Store) releaseLocked() error {
 	return errors.Join(observationErr, unlockErr, lock.Close())
 }
 
+// HeldFile returns a borrowed descriptor for a child that must retain the
+// generation lease through exec. The store must stay open and locked until
+// the child is started; callers must not close or unlock this borrowed file.
 func (s *Store) HeldFile() (*os.File, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -324,6 +360,11 @@ func (s *Store) HeldFile() (*os.File, error) {
 	return s.lock, nil
 }
 
+// ConfirmContainedChildExit clears the borrowed-child latch for the currently
+// held lock descriptor after a PID-namespace-contained child has exited and
+// been reaped, allowing releaseLocked() to issue LOCK_UN before Close() so an
+// unrelated sibling goroutine's concurrent fork/exec cannot transiently keep
+// the flock held. Uncontained callers and error/timeout paths never call this.
 func (s *Store) ConfirmContainedChildExit(file *os.File) {
 	if s == nil || file == nil {
 		return
@@ -382,6 +423,8 @@ func (s *Store) recheckLocked() error {
 	return nil
 }
 
+// Publish keeps data byte-identical. JSON/schema policy belongs to the caller.
+// Only direct intent/terminal names are accepted; no receipt replaces another.
 func (s *Store) Publish(name string, data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -476,6 +519,10 @@ func sameStoreFile(root *os.Root, name string, file *os.File) bool {
 	return err == nil && openErr == nil && named.Mode().IsRegular() && opened.Mode().IsRegular() && os.SameFile(named, opened)
 }
 
+// ReadRecord samples one exact evidence name through the held descriptor, with
+// the same no-follow and stability checks as Snapshot. Initial absence retains
+// os.ErrNotExist; an observed replacement or unsafe entry never means absence.
+// The generation lock and root identity are checked on both sides of the read.
 func (s *Store) ReadRecord(name string) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -492,10 +539,14 @@ func (s *Store) ReadRecord(name string) ([]byte, error) {
 	return raw, err
 }
 
+// Snapshot reads every recognized evidence suffix through the held descriptor.
+// The existing family validators retain JSON acceptance policy. Two inventories
+// and per-file pathname/descriptor samples detect observed concurrent changes;
+// this does not claim an atomic filesystem snapshot.
 func (s *Store) Snapshot() (RootSnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	snapshot := RootSnapshot{Root: s.path, State: PairHold}
+	snapshot := RootSnapshot{Root: s.path, State: PairHold, fullRoot: true}
 	fail := func(err error) (RootSnapshot, error) {
 		snapshot.scanErr = err
 		return snapshot, err
@@ -531,6 +582,11 @@ func (s *Store) Snapshot() (RootSnapshot, error) {
 	return snapshot, nil
 }
 
+// ConfirmDurableRecords closes publication uncertainty for already-linked
+// receipt evidence. The caller must hold the generation lease. A successful
+// return proves every named record kept its exact immutable identity and bytes
+// across a successful receipt-root directory sync. Visibility alone is not
+// sufficient because Publish marks PublicationError.Published before fsync.
 func (s *Store) ConfirmDurableRecords(records map[string][]byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -587,7 +643,7 @@ func (s *Store) readStoreRecord(name string) ([]byte, error) {
 	}
 	defer file.Close()
 	opened, err := file.Stat()
-	if err != nil || !stableRecordSample(before, opened) {
+	if err != nil || !stableRecordSample(before, opened) || !localEvidenceSingleLink(name, opened) {
 		return nil, fmt.Errorf("%w: %s changed while opening", ErrReceiptRecordUnsafe, name)
 	}
 	raw, err := io.ReadAll(file)

@@ -10,10 +10,14 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Recheck checks the machine barrier used by pre-enrollment host discovery.
 func (g *NetworkGuard) Recheck(ctx context.Context) error {
 	return g.recheck(ctx, "")
 }
 
+// RecheckProject additionally checks the barrier for the exact repository
+// identity from the admitted project. A missing or invalid identity refuses
+// rather than silently substituting a machine-only check.
 func (g *NetworkGuard) RecheckProject(ctx context.Context, repositoryIdentitySHA256 string) error {
 	if !state.Hex(repositoryIdentitySHA256, 64) || repositoryIdentitySHA256 == ZeroSHA256 {
 		return invalid("INTENT_INVALID")

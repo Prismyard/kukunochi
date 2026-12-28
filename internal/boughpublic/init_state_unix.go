@@ -81,6 +81,8 @@ func initNamePresent(d *censusDirectory, name string) (bool, error) {
 	return err == nil, err
 }
 
+// Earlier kuku uses one private directory per Bough ID. Its creation census
+// admits at most 1024 pool names, including its optional cooperative lock.
 const legacyPoolLimit = 1024
 
 func (p *initObservation) inspectLegacyPool(pool *censusDirectory) (InitState, error) {
@@ -247,7 +249,8 @@ func (p *initObservation) inspect(r Roots) (InitState, error) {
 			return InitOther, err
 		}
 	}
-
+	// Use Initialize's framing and canonical index codec. The size limit is
+	// the exact two-frame batch, independent of the current history size.
 	var b batch
 	genesis := b.push(raw)
 	initial := Index{Genesis: genesis, Live: []Row{}, Schema: schema("index")}

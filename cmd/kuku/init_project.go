@@ -42,6 +42,9 @@ func inheritProjectSettings(request *kukusetup.Request, config kukuproject.Confi
 	if !seen["--home"] {
 		request.Home = local.Home
 	}
+	if !seen["--line"] && config.Line != "" {
+		request.PrimaryLine = config.Line
+	}
 	if !seen["--jj"] {
 		request.JJ = local.JJ
 	}
@@ -185,6 +188,52 @@ func (e initRemedyError) Error() string  { return e.message }
 func (e initRemedyError) Remedy() string { return e.fix }
 func (e initRemedyError) Unwrap() error  { return e.cause }
 
+// gitOnlyInitRefusal refines a failed discovery only. It must never redirect
+// an explicit location, cross a nested workspace or choose a backend.
+func gitOnlyInitRefusal(requested string, cause error) error {
+	dir := requested
+	var err error
+	if dir == "" {
+		dir, err = os.Getwd()
+	} else {
+		dir, err = initPath(dir, false)
+	}
+	if err != nil {
+		return cause
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return cause
+	}
+	for ; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(filepath.Join(dir, ".jj")); !errors.Is(err, os.ErrNotExist) {
+			return cause
+		}
+		git := filepath.Join(dir, ".git")
+		meta, err := os.Lstat(git)
+		if requested == "" && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || !meta.IsDir() {
+			return cause
+		}
+
+		for _, name := range []string{"HEAD", "config", "objects", "refs"} {
+			info, err := os.Lstat(filepath.Join(git, name))
+			directory := name == "objects" || name == "refs"
+			if err != nil || directory && !info.IsDir() || !directory && !info.Mode().IsRegular() {
+				return cause
+			}
+		}
+		return initRemedyError{
+			message: fmt.Sprintf("Git checkout %q has no colocated jj workspace", dir),
+			fix:     "for jj mode, run jj git init --colocate . from that checkout root, then rerun kuku init there",
+			cause:   cause,
+		}
+	}
+	return cause
+}
+
 func initializeProject(ctx context.Context, request *kukusetup.Request, command string, seen map[string]bool, scanner *bufio.Scanner, terminal bool, diag io.Writer) (kukusetup.Result, error) {
 	var result kukusetup.Result
 	if seen["--check-user"] || request.CheckUser != nil {
@@ -195,7 +244,7 @@ func initializeProject(ctx context.Context, request *kukusetup.Request, command 
 	}
 	workspace, repository, err := initProjectLocation(request.Repository)
 	if err != nil {
-		return result, err
+		return result, gitOnlyInitRefusal(request.Repository, err)
 	}
 	request.Repository = repository
 	request.CheckWorkspace = workspace
@@ -337,6 +386,8 @@ func initializeProject(ctx context.Context, request *kukusetup.Request, command 
 	return result, retainProjectSetup(workspace, repository, original, raw, rewrite, result, err, *request)
 }
 
+// Preserve the setup result independently of whether its project settings could
+// be saved. The renderer still obtains main-line disposition from setup custody.
 type retainedPublicBoughHold struct {
 	cause          error
 	held           *kukusetup.ErrPublicBoughsHeld
@@ -404,6 +455,8 @@ func retainProjectSetup(workspace, repository string, original, raw []byte, rewr
 	return nil
 }
 
+// These literal checks can be returned with a nonzero Result only after Run
+// durably writes current-profile. The early/ambiguous checks are not admitted.
 func projectPersistenceHold(held *kukusetup.ErrPublicBoughsHeld) bool {
 	if held == nil {
 		return false
@@ -451,6 +504,8 @@ func projectPersistenceHold(held *kukusetup.ErrPublicBoughsHeld) bool {
 	return false
 }
 
+// verifyProjectPersistence is observational. A returned frozen profile can be
+// an early journal report, so neither a typed hold nor a valid ref is enough.
 func verifyProjectPersistence(workspace, repository string, raw []byte, request kukusetup.Request, result kukusetup.Result, setupErr error) error {
 	if setupErr != nil {
 		var held *kukusetup.ErrPublicBoughsHeld
@@ -478,7 +533,11 @@ func verifyProjectPersistence(workspace, repository string, raw []byte, request 
 		return err
 	}
 	d := configuration.View()
-	if d.Schema != settings.PortableSchema || d.Policy != "wild" || d.Mode() != settings.LandingLocal || !d.RequireLocalHistory || d.StonesMode() != settings.StonesOff || d.Roots.Repository != repository || d.ConfigHome != request.Home || d.RepositoryIdentity == nil || d.ConfigHomeIdentity == nil || d.Lines().Primary != "main" || d.Lines().BoughPrefix != "bough/" || d.ObservesHistoricalMain() || ref.Path != filepath.Join(d.Roots.State, "profiles", ref.SHA256+".json") {
+	wantPrimary := request.PrimaryLine
+	if wantPrimary == "" {
+		wantPrimary = "main"
+	}
+	if d.Schema != settings.PortableSchema || d.Policy != "wild" || d.Mode() != settings.LandingLocal || !d.RequireLocalHistory || d.StonesMode() != settings.StonesOff || d.Roots.Repository != repository || d.ConfigHome != request.Home || d.RepositoryIdentity == nil || d.ConfigHomeIdentity == nil || d.Lines().Primary != wantPrimary || d.Lines().BoughPrefix != "bough/" || d.ObservesHistoricalMain() || ref.Path != filepath.Join(d.Roots.State, "profiles", ref.SHA256+".json") {
 		return errors.New("setup profile does not match the requested local project and execution home")
 	}
 	if err := settings.VerifyRepositoryIdentity(repository, *d.RepositoryIdentity); err != nil {

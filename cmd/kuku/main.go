@@ -1,3 +1,4 @@
+// kuku checks exact committed trees and exposes profile-bound guard operations.
 package main
 
 import (
@@ -16,10 +17,11 @@ import (
 	"github.com/prismyard/kukunochi/internal/kukucheck"
 	"github.com/prismyard/kukunochi/internal/kukulocal"
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
+	"github.com/prismyard/kukunochi/internal/rescue"
 )
 
 const usage = `Usage:
-  kuku init [--repo DIR] [--home DIR] [--jj FILE] [--check COMMAND | --check-tool FILE [--check-arg ARG ...]] [--green-reuse | --no-green-reuse] [--jj-guards | --no-jj-guards] [--direct-mode routed|shim] [--isolation off|env|unshare|bwrap] [--check-user NAME] [--git FILE] [--allow-boughs-held] [--json]
+  kuku init [--repo DIR] [--home DIR] [--line NAME] [--jj FILE] [--check COMMAND | --check-tool FILE [--check-arg ARG ...]] [--green-reuse | --no-green-reuse] [--jj-guards | --no-jj-guards] [--direct-mode routed|shim] [--isolation off|env|unshare|bwrap] [--check-user NAME] [--git FILE] [--allow-boughs-held] [--json]
   kuku check [--git-dir DIR] [--commit COMMIT] [--base BASE] [--profile FILE@SHA256] [--compare-check TREE@SHA256] [--policy FILE@SHA256] [--isolation off|env|unshare|bwrap] [--json]
   kuku check --bough NAME [--commit COMMIT] [--base TIP] [--profile PROFILE] [--json]
   kuku land [COMMIT_OR_JJ_NAME] --bough NAME --expected FULL_BOUGH_HEAD [--actor NAME] [--review-approval REF] [--profile PROFILE] [--json]
@@ -30,7 +32,20 @@ const usage = `Usage:
   kuku bough fold NAME [--expected BOUGH_TIP] [--expected-main MAIN_TIP] [--profile PROFILE] [--json]
   kuku bough retire NAME --expected BOUGH_TIP [--cascade FORMATION_SHA256] [--profile PROFILE] [--json]
   kuku bough recover NAME --record RECORD [--profile PROFILE] [--json]
-  kuku land [COMMIT_OR_JJ_NAME] [--expected BASE_OR_JJ_NAME] [--profile FILE@SHA256] [--actor NAME] [--review-approval REF] [--check EXTRA ...] [--compare-check TREE@SHA256] [--json]
+  kuku rescue capture PATH --profile FILE@SHA256
+  kuku rescue verify PIN --profile FILE@SHA256 [--json]
+  kuku rescue copy-out PIN --name NAME --profile FILE@SHA256 [--json]
+  kuku rescue erase PIN --confirm PIN --profile FILE@SHA256 [--json]
+  kuku rescue open-leaf PIN --from-export NAME --name LEAF --accept-jj-retention PIN --profile FILE@SHA256 [--json]
+  kuku rescue request PIN --profile FILE@SHA256
+  kuku rescue repair PIN --grant SHA256 --confirm PIN --profile FILE@SHA256 [--json]
+  kuku rescue history PIN --profile FILE@SHA256 [--json]
+  kuku settle --profile FILE@SHA256 --transaction ID --intent-sha SHA256 --terminal-sha SHA256
+  kuku train FIRST [SECOND] --expected BASE --key ID --profile FILE@SHA256 [--actor NAME] [--width 1] [--copy-second-onto FIRST]
+  kuku train status --ticket SHA256 --profile FILE@SHA256
+  kuku train recover --ticket SHA256 --head SHA256 --profile FILE@SHA256
+  kuku train export --ticket SHA256 --profile FILE@SHA256
+  kuku land [COMMIT_OR_JJ_NAME] [--wait[=DURATION]] [--expected BASE_OR_JJ_NAME] [--profile FILE@SHA256] [--actor NAME] [--review-approval REF] [--check EXTRA ...] [--compare-check TREE@SHA256] [--json]
   kuku qualify [--profile FILE@SHA256] [--expected TIP_OR_JJ_NAME] [--actor NAME] [--check EXTRA ...] [--json]
   kuku config export
   kuku config import FILE
@@ -44,7 +59,7 @@ const usage = `Usage:
   kuku doctor --cargo-root DIR [--proxy-sha256 HEX --closure-sha256 HEX] [--json]
   kuku status [--profile FILE@SHA256] [--json]
   kuku version [--json] [--buildinfo FILE@SHA256]
-  kuku verify-release --dir DIR --pubkey HEX_OR_FILE [--tag TAG] [--json]
+  kuku verify-release --dir DIR --pubkey HEX_OR_FILE [--second-key FINGERPRINT_OR_FILE] [--tag TAG] [--json]
   kuku scan --detect [--json]
   kuku scan --init-config FILE [--config FILE | --preset recommended|strict|offline] [--scanners LIST] [--human-review=true|false] [--api-verify=true|false] [--json]
   kuku scan [--dir DIR] [--config FILE | --preset recommended|strict|offline] [--scanners LIST] [--human-review=true|false] [--api-verify=true|false] [--out FILE] [--json]
@@ -52,10 +67,21 @@ const usage = `Usage:
   kuku check-user render-units --user NAME --caller-group GROUP --home DIR --runner FILE [--group GROUP] [--socket PATH] [--setuid-socket PATH] [--setuid-check ID ...] [--memory-max LIMIT] [--runtime-max DURATION] [--json]
   ` + receiptExportSynopsis + `
   ` + receiptVerifySynopsis + `
+  ` + receiptKeygenSynopsis + `
+  ` + receiptSignSynopsis + `
   kuku help [COMMAND [SUBCOMMAND ...]]
   kuku help exits
 
 Advanced:
+  kuku local-git review --setup FILE@SHA256
+  kuku local-git init --setup FILE@SHA256 --git-sha256 HEX --generation HEX
+  kuku local-git status --profile FILE@SHA256
+  kuku local-git check --profile FILE@SHA256 --actor NAME --expected BASE --candidate COMMIT [--restore GOOD]
+  kuku local-git land --profile FILE@SHA256 --actor NAME --expected BASE --candidate COMMIT
+  kuku local-git rollback --profile FILE@SHA256 --actor NAME --expected BASE --candidate COMMIT --restore GOOD
+  kuku local-git receipt --profile FILE@SHA256 --request ID
+  kuku local-git verify --profile FILE@SHA256 --receipt FILE@SHA256 --actor NAME --expected BASE --candidate COMMIT --tree TREE [--restore GOOD]
+  kuku local-git reconcile --profile FILE@SHA256 --request ID --operator NAME [--abandon]
   kuku jj [--profile FILE@SHA256] [--override REASON] -- ARGV
   kuku git [--profile FILE@SHA256] [--override REASON] -- ARGV
   kuku shim install [--dir DIR] [--json]
@@ -131,6 +157,9 @@ func main() {
 	os.Exit(runInvocation(ctx, os.Args[0], os.Args[1:], os.Stdout, os.Stderr))
 }
 
+// commandContext is cancelled by an interrupt or termination signal. Because
+// this process handles those signals itself, its guard-owned children leave
+// the foreground process group and stop by this context alone.
 func commandContext() (context.Context, context.CancelFunc) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	return helpers.WithOwnProcessGroup(ctx), stop
@@ -146,8 +175,17 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if args[0] == "help" {
 		return invalidHelp(stderr, args)
 	}
+	if args[0] == "rescue" {
+		return rescue.RunLocal(ctx, args, out, stderr)
+	}
+	if args[0] == "train" || args[0] == "settle" {
+		return runTrainCommand(ctx, args, out, stderr)
+	}
 	if args[0] == "next" {
 		return runNext(ctx, args[1:], out, stderr)
+	}
+	if args[0] == "local-git" {
+		return runLocalGit(ctx, args[1:], out, stderr)
 	}
 	if args[0] == "stones" {
 		return runStones(ctx, args[1:], out, stderr)
@@ -294,6 +332,13 @@ func usageRefusal(stderr io.Writer, message, fix string) int {
 		return reportWriteFailure(stderr, err)
 	}
 	return 64
+}
+
+func writeRefusal(stderr io.Writer, code string, err error, fix string) int {
+	if _, writeErr := fmt.Fprintf(stderr, "kuku: %s: %q\nfix: %s\n", code, err.Error(), fix); writeErr != nil {
+		return reportWriteFailure(stderr, writeErr)
+	}
+	return 1
 }
 
 func reportWriteFailure(stderr io.Writer, err error) int {

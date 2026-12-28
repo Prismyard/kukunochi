@@ -7,6 +7,8 @@ import (
 	"reflect"
 )
 
+// ProcessBoundary is an in-process source port. It is not imported evidence;
+// its owner must verify the exact invocation and result before returning.
 type ProcessBoundary interface {
 	RunProcess(context.Context, ProcessSpec) ProcessResult
 }
@@ -30,6 +32,9 @@ func HasProcessBoundary(ctx context.Context) bool {
 	return ctx != nil && ctx.Value(processBoundaryKey{}) != nil
 }
 
+// VerifyOffNativeFD is only a preflight of the source-owned acquisition. It
+// proves neither execution nor containment; the native owner must still verify
+// its sealed per-invocation completion after descendant teardown.
 func VerifyOffNativeFD(ctx context.Context, file *os.File) error {
 	b := processBoundary(ctx)
 	v, ok := b.(interface {

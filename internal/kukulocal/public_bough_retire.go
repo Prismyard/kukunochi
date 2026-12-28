@@ -130,6 +130,8 @@ func (o *PublicBoughObservation) retireCapture(ctx context.Context, snapshot bou
 	return capture, o.ready(ctx)
 }
 
+// CaptureRetire authenticates the original complete predecessor without
+// holding the repository receipt lease: fold verification itself acquires it.
 func (o *PublicBoughObservation) CaptureRetire(ctx context.Context, snapshot boughpublic.Snapshot, row boughpublic.Live, head string) (*PublicBoughRetireAdmission, error) {
 	ctx, err := o.Context(ctx)
 	if err != nil {
@@ -169,6 +171,8 @@ func (o *PublicBoughObservation) CaptureRetire(ctx context.Context, snapshot bou
 	return admission, nil
 }
 
+// RecheckRetire must not reacquire a receipt lease. Match the exact current
+// frame and retain the authenticated primary/Bough chronology and fold pair.
 func (o *PublicBoughObservation) RecheckRetire(ctx context.Context, snapshot boughpublic.Snapshot, row boughpublic.Live, admission *PublicBoughRetireAdmission) error {
 	ctx, err := o.Context(ctx)
 	if err != nil {
@@ -277,6 +281,8 @@ func retireHas(e boughpublic.Event, kind string, raw []byte) bool {
 
 var publicRetireConsumed sync.Map
 
+// DeletePreparedPublicBough consumes a capability after durable initiation.
+// Failure after this point never authorizes another native launch.
 func (o *PublicBoughObservation) DeletePreparedPublicBough(ctx context.Context, p *PublicBoughRetirePreparation, row boughpublic.Live, store *receipt.Store) error {
 	ctx, err := o.Context(ctx)
 	if err != nil {
@@ -328,6 +334,9 @@ func (o *PublicBoughObservation) DeletePreparedPublicBough(ctx context.Context, 
 	return errors.Join(err, p.lease.Recheck())
 }
 
+// PublicBoughRetireEvidence verifies the exact anchored intent and native
+// operation. Only terminal verification is historical; it never asserts what
+// the physical Git refs held in the past or inspects a replacement by name.
 func (o *PublicBoughObservation) PublicBoughRetireEvidence(ctx context.Context, row boughpublic.Live, origin boughpublic.Event) ([]byte, []byte, error) {
 	ctx, err := o.Context(ctx)
 	if err != nil {

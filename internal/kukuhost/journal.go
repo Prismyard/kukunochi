@@ -33,6 +33,10 @@ const (
 	phaseTerminal journalPhase = "terminal"
 )
 
+// A record carries the wire Result and, beside it, the host-local facts reconciliation needs. The repository
+// identity and the fence flag belong to the intent, the identity and the operator to a RECONCILED terminal, and no
+// other record carries any of them. The version follows the content: 1 for every shape that existed before
+// reconciliation, 2 for the shapes that carry any of these fields or recovery evidence.
 type journalRecord struct {
 	Version            int    `json:"version"`
 	Result             Result `json:"result"`
@@ -107,6 +111,8 @@ func openJournal(path string) (journal, error) {
 	return journal{path: path, identity: info}, nil
 }
 
+// Inspect the final name relative to its already configured private parent.
+// Only a missing child of that physical parent proves an absent journal.
 func existingJournal(path string) (j journal, err error) {
 	parentPath := filepath.Dir(path)
 	parent, before, err := state.OpenReadRoot(parentPath)
@@ -153,12 +159,16 @@ func syncJournalParent(parent *os.Root) error {
 	return errors.Join(dir.Sync(), dir.Close())
 }
 
+// Cooperating host invocations lock the directory inode itself. Opening "."
+// for each transaction gives flock independent ownership across goroutines,
+// Service handles and processes. A process exit releases the descriptor.
 type lockedJournal struct {
 	root   *os.Root
 	dir    *os.File
 	store  *state.Store
 	locked bool
-
+	// keepLock is set when a ref mover could not be confirmed gone: it may still hold this lock through its
+	// inherited copy of the descriptor, so close must not unlock through ours.
 	keepLock bool
 }
 
@@ -194,7 +204,8 @@ func (j journal) lock(ctx context.Context) (*lockedJournal, error) {
 	}
 	if err == nil {
 		tx.locked = true
-
+		// Join both independently obtained roots to the configured name again
+		// after waiting. Keep this descriptor for every replace and fsync.
 		var named os.FileInfo
 		var check *os.Root
 		check, named, err = state.OpenReadRoot(j.path)
@@ -372,6 +383,9 @@ func (tx *lockedJournal) readHash(hash, wantID string) (Result, error) {
 	return latest, nil
 }
 
+// scanHold rejects new progress on the designated line while any other request is
+// UNCERTAIN, with a *LineBlocked that names the first blocker for the host's own use.
+// A damaged history is a hard error naming it, never a hold.
 func (tx *lockedJournal) scanHold(excludeHash string) error {
 	ids, err := tx.uncertainRequests(excludeHash)
 	if err != nil {
@@ -383,6 +397,9 @@ func (tx *lockedJournal) scanHold(excludeHash string) error {
 	return nil
 }
 
+// uncertainRequests verifies all retained request histories in this journal, except
+// excludeHash, and returns the request IDs whose latest state is UNCERTAIN in hash order.
+// Every history is read before anything is reported.
 func (tx *lockedJournal) uncertainRequests(excludeHash string) ([]string, error) {
 	if err := tx.store.Recheck(); err != nil {
 		return nil, err
@@ -430,6 +447,12 @@ func (tx *lockedJournal) uncertainRequests(excludeHash string) ([]string, error)
 	return uncertain, nil
 }
 
+// Only one writer owns this private staging name. A crash may leave it before
+// linking (one link, no published state) or between Link and Remove (two links of
+// ONE inode: the pending name and the published phase). The second case is accepted
+// only with an exact public sibling, the same rule the state package applies to its
+// own pending publications; the pending name is then removed and the sibling
+// confirmed. Anything else stays unsafe. It never authorizes a ref operation.
 func (tx *lockedJournal) discardPending() error {
 	info, err := tx.root.Lstat(pendingName)
 	if errors.Is(err, os.ErrNotExist) {
@@ -468,6 +491,9 @@ func (tx *lockedJournal) discardPending() error {
 	return tx.verifyHealed(sibling)
 }
 
+// healLinkedPending is the lock-time half of the cure. It resolves ONLY the shape a publisher death between Link
+// and Remove leaves behind: a regular pending name with two links, one of which is an exact public phase record.
+// Every other pending oddity is left exactly as it was: reads do not depend on it, and write still refuses it.
 func (tx *lockedJournal) healLinkedPending() error {
 	info, err := tx.root.Lstat(pendingName)
 	if errors.Is(err, os.ErrNotExist) {
@@ -487,6 +513,10 @@ func (tx *lockedJournal) healLinkedPending() error {
 	return tx.discardPending()
 }
 
+// exactPhaseSibling names the one directory entry that is the same file as the
+// pending name and is itself a well-formed, private, published phase record. It
+// returns "" (and no error) when there is no such entry, or when the entry's
+// identity or multiplicity is unsafe; only I/O failures are errors.
 func (tx *lockedJournal) exactPhaseSibling(pending os.FileInfo) (string, error) {
 	dir, err := tx.root.Open(".")
 	if err != nil {
@@ -525,6 +555,11 @@ func (tx *lockedJournal) exactPhaseSibling(pending os.FileInfo) (string, error) 
 	return sibling, nil
 }
 
+// verifyHealed reads the sibling back once its second link is gone (state.Read needs one link), with the same
+// reader every query uses: canonical bytes, version, the phase and the request hash that the file's NAME claims,
+// a valid result, and a durable directory entry. The pending name is gone either way. A sibling whose record does
+// not match its name is an error naming the file, never a heal: the damaged phase stays where it is, and every
+// verified read of it fails loudly.
 func (tx *lockedJournal) verifyHealed(name string) error {
 	hash, phase, ok := parsePhaseName(name)
 	if !ok {
@@ -540,10 +575,15 @@ func (tx *lockedJournal) verifyHealed(name string) error {
 	return nil
 }
 
+// Publish each phase atomically as a new 0444 no-overwrite record using hard
+// link creation, preserving full request chronology without silent replacement.
 func (tx *lockedJournal) write(result Result) error {
 	return tx.writeRecord(journalRecord{Result: result})
 }
 
+// writeRecord publishes one phase record. The version follows the record's content, and a record whose own shape the
+// reader would refuse (the result, and the host-local fields for its phase) is refused here first. The rules that bind
+// one record to another (a RECONCILED terminal to its intent, say) live in readHash and in Reconcile's guards.
 func (tx *lockedJournal) writeRecord(record journalRecord) error {
 	result := record.Result
 	if err := result.Validate(); err != nil {

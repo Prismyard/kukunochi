@@ -25,6 +25,8 @@ const versionBinaryLimit = 256 << 20
 const versionBuildInfoLimit = 2 << 20
 
 var (
+	// buildChannel and publicSourceCommit may be injected at link time for
+	// public release builds without embedding a private-repository sourceCommit.
 	buildChannel       string
 	publicSourceCommit string
 )
@@ -469,6 +471,9 @@ func isDevelopmentVersionReport(r versionReport) bool {
 	return (r.BuildChannel == "" || r.BuildChannel == "development") && r.PublicSourceCommit == "" && r.SourceCommit == "" && r.BuildInfo.Status == "unavailable" && len(r.Problems) == 0
 }
 
+// unstampedVersion is the source default for version. Release builds stamp
+// their number with -X main.version; a build that kept the default has no
+// release number to report.
 const unstampedVersion = "0.1.0"
 
 func writeVersionText(out io.Writer, r versionReport) error {

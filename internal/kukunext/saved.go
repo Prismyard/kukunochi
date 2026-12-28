@@ -15,6 +15,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// Revision deliberately omits free-form reasons, caller paths and room names.
 type Revision struct {
 	Number              int    `json:"revision"`
 	State               string `json:"state"`
@@ -33,6 +34,8 @@ type SavedChecks struct {
 	Observation    string `json:"observation"`
 }
 
+// Flag apparent duplicate completions and success after cancellation. This is
+// a diagnostic, deliberately independent of any reconciliation authority.
 func possibleSuccessor(before, after string) bool {
 	switch before {
 	case "QUALIFYING":
@@ -183,6 +186,8 @@ func inspectRow(row *ExplanationRow, ticket qualification.QueueEntry, p *plan.Pl
 	return nil
 }
 
+// DecodeRecord checks the canonical projection and its digest. Read only the
+// fields that can be compared to this train without reopening a repository.
 type savedScope struct {
 	Workspaces map[string]string
 	Commits    map[string]savedCommit
@@ -240,6 +245,8 @@ func savedScopeMatches(room string, q qualification.RecordInput, v plan.View) bo
 	return true
 }
 
+// Compare declarations already present in detached bytes. Do not follow any
+// paths, fetch artifacts or runner leases, or construct an admission handle.
 func inspectExecution(row *ExplanationRow, rec *qualification.Record, q qualification.RecordInput, v plan.View, selection plan.CheckSelection) error {
 	if !savedScopeMatches("train-"+row.ID, q, v) {
 		return errors.New("qualification scope differs from plan operation, room, carriers or physical base")
@@ -312,7 +319,7 @@ func inspectExecution(row *ExplanationRow, rec *qualification.Record, q qualific
 		return errors.New("reported lease differs from the train bundle or unit")
 	}
 	if rec.Schema() == qualification.RecordSchemaV4 {
-
+		// DecodeRecord has already checked the exact v4 envelope.
 		var header struct {
 			DeliberateRed bool `json:"deliberate_red"`
 		}

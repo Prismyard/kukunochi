@@ -1,3 +1,5 @@
+// Package kukustate keeps local setup observations. These are notes, not
+// admission evidence or authority to choose a profile for a command.
 package kukustate
 
 import (
@@ -12,6 +14,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// SourceTools preserves the complete setup preview for a later refresh prompt.
+// These observations do not authorize commands or replace immutable settings.
 type SourceTools struct {
 	JJ               settings.Tool  `json:"jj"`
 	Git              settings.Tool  `json:"git"`
@@ -52,6 +56,8 @@ func (r CurrentProfile) validate() error {
 	return err
 }
 
+// ReadCurrentProfile never creates state. It checks bounded, duplicate-free
+// JSON and verifies the profile bytes independently of this mutable note.
 func ReadCurrentProfile(directory string) (CurrentProfile, error) {
 	var record CurrentProfile
 	store, err := state.OpenExistingWriter(directory, nil)
@@ -91,6 +97,8 @@ func ReadCurrentProfile(directory string) (CurrentProfile, error) {
 	return record, errors.Join(record.validate(), store.Recheck())
 }
 
+// WriteCurrentProfile atomically updates one bounded setup note. The caller
+// serializes setup for this repository with the existing setup receipt lock.
 func WriteCurrentProfile(directory, profileReference, initMain string, operation ...string) (err error) {
 	initOperation := ""
 	if len(operation) == 1 {

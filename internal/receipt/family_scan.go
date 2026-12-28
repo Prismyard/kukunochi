@@ -12,6 +12,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// PairState is the closed audit_receipt_pair_state vocabulary. It describes
+// one sampled local receipt root; it never grants authority to mutate it.
 type PairState string
 
 const (
@@ -22,6 +24,8 @@ const (
 	PairUnreadable      PairState = "UNREADABLE"
 )
 
+// Family is a filename/schema family recognized by the source guard. Trunk
+// generation has three schema versions but remains one transaction family.
 type Family string
 
 const (
@@ -33,6 +37,7 @@ const (
 	FamilyLocalRef          Family = "kuku-local-ref"
 )
 
+// RecordKind identifies one half of a receipt pair.
 type RecordKind string
 
 const (
@@ -40,23 +45,35 @@ const (
 	TerminalRecord RecordKind = "terminal"
 )
 
+// RootRecord is one direct, regular, no-follow file sampled through the held
+// receipt-root descriptor. Raw is exact: pair digests bind these bytes, not a
+// decoded or re-encoded value.
 type RootRecord struct {
 	Name string
 	Raw  []byte
 }
 
+// RootSnapshot is a descriptor-rooted inventory. Records contains only names
+// ending in .intent.json or .terminal.json; unrelated root entries are
+// deliberately ignored, as they are by the source guard's qualified globs.
 type RootSnapshot struct {
-	Root    string
-	State   PairState
-	Records []RootRecord
-	scanErr error
+	// Set only by readers that sampled the whole directory. Validation
+	// of an isolated pair cannot assert absence from the full root.
+	fullRoot bool
+	Root     string
+	State    PairState
+	Records  []RootRecord
+	scanErr  error
 }
 
+// Pair groups the two exact files whose basename is their transaction ID.
+// Classification does not imply either record is valid.
 type Pair struct {
 	Family      Family
 	Transaction string
 	Intent      RootRecord
 	Terminal    RootRecord
+	Settlement  RootRecord
 }
 
 var (
@@ -65,8 +82,15 @@ var (
 	ErrReceiptInventory      = errors.New("receipt evidence inventory is not a recognized complete pair set")
 )
 
+// ReadRootSnapshot samples root without creating it and without following a
+// root or evidence-file symlink. A zero maxRecordBytes means no policy cap;
+// a positive cap fails closed before allocating beyond that many bytes.
+//
+// Root replacement between lstat and open is detected by comparing the path
+// observation with the opened descriptor. The descriptor remains held while
+// every evidence file is opened relative to it.
 func ReadRootSnapshot(root string, maxRecordBytes int64) (RootSnapshot, error) {
-	snapshot := RootSnapshot{Root: root}
+	snapshot := RootSnapshot{Root: root, fullRoot: true}
 	info, err := os.Lstat(root)
 	if errors.Is(err, os.ErrNotExist) {
 		snapshot.State = PairNoLocalEvidence
@@ -126,6 +150,8 @@ func ReadRootSnapshot(root string, maxRecordBytes int64) (RootSnapshot, error) {
 	return snapshot, nil
 }
 
+// EvidenceName classifies direct receipt-root entries using the source guard's
+// evidence globs. Matching a name does not validate its type or contents.
 func EvidenceName(name string) bool {
 	return strings.HasSuffix(name, ".intent.json") || strings.HasSuffix(name, ".terminal.json")
 }
@@ -142,7 +168,7 @@ func readRootRecord(rootFD int, name string, maxRecordBytes int64) ([]byte, erro
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil || !info.Mode().IsRegular() || !localEvidenceSingleLink(name, info) {
 		return nil, fmt.Errorf("%w: %s", ErrReceiptRecordUnsafe, name)
 	}
 	if maxRecordBytes > 0 && info.Size() > maxRecordBytes {
@@ -166,6 +192,19 @@ func readRootRecord(rootFD int, name string, maxRecordBytes int64) ([]byte, erro
 	return raw, nil
 }
 
+// A local publication interrupted between link and unlink leaves the final
+// name and a temporary alias. Stable link counts across samples alone would
+// accept that incomplete publication. Apply the same rule to the original
+// local records and to any settlement, without changing other families.
+func localEvidenceSingleLink(name string, info os.FileInfo) bool {
+	family, _, _, _ := classifyRecordName(name)
+	if family != FamilyLocalRef {
+		return true
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Nlink == 1
+}
+
 func stableRecordSample(before, after os.FileInfo) bool {
 	if before == nil || after == nil || !before.Mode().IsRegular() || !after.Mode().IsRegular() ||
 		!os.SameFile(before, after) || before.Size() != after.Size() || before.Mode() != after.Mode() ||
@@ -183,16 +222,20 @@ func stableRecordSample(before, after os.FileInfo) bool {
 		sysport.Ctim(beforeStat).Sec == sysport.Ctim(afterStat).Sec && sysport.Ctim(beforeStat).Nsec == sysport.Ctim(afterStat).Nsec
 }
 
+// ClassifyPairs enforces the complete recognized root-level filename set,
+// refuses orphan terminals and unresolved intents, and returns deterministic
+// transaction order. It does not parse JSON or validate pair relations.
 func ClassifyPairs(snapshot RootSnapshot) ([]Pair, error) {
 	if snapshot.State == PairNoLocalEvidence && len(snapshot.Records) == 0 {
 		return nil, nil
 	}
 	type halves struct {
-		family   Family
-		intent   RootRecord
-		terminal RootRecord
-		hasI     bool
-		hasT     bool
+		family     Family
+		intent     RootRecord
+		terminal   RootRecord
+		settlement RootRecord
+		hasI       bool
+		hasT       bool
 	}
 	byTransaction := make(map[string]halves)
 	for _, record := range snapshot.Records {
@@ -206,6 +249,11 @@ func ClassifyPairs(snapshot RootSnapshot) ([]Pair, error) {
 		}
 		entry.family = family
 		switch kind {
+		case settlementRecord:
+			if entry.settlement.Name != "" {
+				return nil, fmt.Errorf("%w: duplicate settlement", ErrReceiptInventory)
+			}
+			entry.settlement = record
 		case IntentRecord:
 			if entry.hasI {
 				return nil, fmt.Errorf("%w: duplicate intent %q", ErrReceiptInventory, record.Name)
@@ -234,7 +282,7 @@ func ClassifyPairs(snapshot RootSnapshot) ([]Pair, error) {
 			Family:      entry.family,
 			Transaction: transaction,
 			Intent:      entry.intent,
-			Terminal:    entry.terminal,
+			Terminal:    entry.terminal, Settlement: entry.settlement,
 		})
 	}
 	return pairs, nil
@@ -249,6 +297,12 @@ func classifyRecordName(name string) (Family, string, RecordKind, bool) {
 		return "", "", "", false
 	}
 	transaction := strings.TrimSuffix(name, suffix)
+	if kind == TerminalRecord && strings.HasPrefix(transaction, settlementPrefix) {
+		id := string(FamilyLocalRef) + "-" + strings.TrimPrefix(transaction, settlementPrefix)
+		if localTransactionID(id) {
+			return FamilyLocalRef, id, settlementRecord, true
+		}
+	}
 	for _, candidate := range []Family{
 		FamilyDefaultDetach,
 		FamilyArchiveDetach,
@@ -260,6 +314,9 @@ func classifyRecordName(name string) (Family, string, RecordKind, bool) {
 		if strings.HasPrefix(transaction, string(candidate)+"-") {
 			return candidate, transaction, kind, true
 		}
+	}
+	if installedEvidence != nil && transaction == installedEvidence.transaction() {
+		return installedEvidence.family(), transaction, kind, true
 	}
 	return "", "", "", false
 }

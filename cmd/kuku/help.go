@@ -13,6 +13,8 @@ func writeHelp(out, diag io.Writer, text string) int {
 	return 0
 }
 
+// Only intercept command help, never arguments forwarded to jj/git after --
+// or values supplied to options such as --check-arg.
 func requestedHelp(args []string) (string, bool) {
 	if len(args) == 0 {
 		return "", false
@@ -42,7 +44,7 @@ func requestedHelp(args []string) (string, bool) {
 		return commandHelp(route[0]), true
 	}
 	switch route[0] {
-	case "config", "next", "branch", "workset", "leaf", "bough", "stones", "shim", "check-user", "receipt":
+	case "rescue", "local-git", "train", "config", "next", "branch", "workset", "leaf", "bough", "stones", "shim", "check-user", "receipt":
 	default:
 		return "", false
 	}
@@ -75,8 +77,22 @@ for the new schema with both code names in one result. Both command spellings
 accept these options. Legacy output stays available through 0.5.
 `
 
+// requestedHelp supplies the literal command's synopsis and exit codes.
 func nestedHelp(command, verb string) string {
 	switch command {
+	case "rescue":
+		return rescueGuide(verb)
+	case "local-git":
+		return localGitGuide
+	case "train":
+		switch verb {
+		case "status":
+			return "\nRead the ticket as JSON without moving the line. Status exits 0 even on\nPLANNED, QUEUED or HOLD. Inspect each step before deciding what to do.\n"
+		case "export":
+			return "\nWrite the ticket evidence as unsigned JSON to standard output.\nCheck the recorded outcome before treating a step as landed.\n"
+		case "recover":
+			return "\nWait until the original process has stopped. Use ticket_id and head_sha256\nfrom the latest status as --ticket and --head. Recovery records a proven\noutcome without replaying a move. An uncertain copy or move stays held.\nExit 0 can record a refusal. Read the outcome of each step.\n"
+		}
 	case "workset", "branch":
 		switch verb {
 		case "list":
@@ -103,9 +119,13 @@ func nestedHelp(command, verb string) string {
 	case "receipt":
 		switch verb {
 		case "export":
-			return "\nConvert a local receipt or Bough land record to unsigned, path-free JSON.\nUse --state-dir for the Bough anchor directory. By default the receipt goes\nto stdout. With --out, --json prints a summary and the file holds the receipt.\n\n" + receiptLocationsNote
+			return "\nConvert a local receipt or Bough land record to unsigned, path-free JSON.\nUse --state-dir for the Bough anchor directory. By default the receipt goes\nto stdout. With --out, --json prints a summary and the file holds the receipt.\nUse a fresh --out path. With --sign the signature file FILE.sig.json is written beside --out.\nBoth names must be unused.\n\n" + receiptLocationsNote + "\n" + receiptSigningNote
 		case "verify":
-			return "\nCheck an unsigned portable receipt offline against your expectations. Repeat\n--require-member for each required commit. Add --exact-members to reject extras.\n--forbid-omitted rejects skipped checks and missing or nonempty omission lists.\n"
+			return "\nCheck an unsigned portable receipt offline against your expectations. Repeat\n--require-member for each required commit. Add --exact-members to reject extras.\n--forbid-omitted rejects skipped checks and missing or nonempty omission lists.\nWith --pubkey the receipt must carry a valid signature under that key: there is\nno fallback to an unsigned result. --signature names the signature file when it\nis not FILE.sig.json.\n\n" + receiptSigningNote
+		case "keygen":
+			return "\nMake a new receipt key of the suite you name and seal it under a passphrase.\nStandard input must hold the passphrase twice, one line each. The public key\nfile and its fingerprint are what a reader of your receipts needs.\n\n" + receiptSigningNote
+		case "sign":
+			return "\nSign an exported receipt with your receipt key. The command needs only the\nexported file and the key, so it runs on a machine that never ran the checks.\n\n" + receiptSigningNote
 		}
 	}
 	return ""
@@ -122,15 +142,24 @@ func usageLines(route string) string {
 	return result.String()
 }
 
+// The exit number is meaningful only in the context of the selected operation.
 func exitHelp(command string) string {
 	var meaning string
 	switch command {
+	case "rescue":
+		meaning = "0 completed, 1 refused or uncertain, 4 unsupported platform. Inspect retained records before any further action."
 	case "init":
 		meaning = "0 completed (or main ready with --allow-boughs-held), 2 main ready while Boughs held, 1 refused or failed."
 	case "check":
 		meaning = "0 green, 1 red, 4 unavailable, 130 interrupted. A Bough refusal exits 1."
 	case "land", "rollback", "qualify":
-		meaning = "0 completed, 1 refused or incomplete. Inspect the receipt before retrying."
+		meaning = "0 completed, 1 refused or incomplete, 4 report write failure. Inspect the receipt before retrying."
+	case "local-git":
+		meaning = "0 completed, 1 refused, 2 blocked or unresolved, 3 reconciled, 4 deferred, uncertain or report incomplete."
+	case "train":
+		meaning = "0 landed, report written or recovery recorded, 1 refused or incomplete, 4 report write failure. Inspect the ticket before any further action."
+	case "settle":
+		meaning = "0 reobserved, 1 refused or held, 4 report write failure. Inspect the linked record before any further action."
 	case "stones":
 		meaning = "0 completed, 1 refused, 2 BLOCKED, 3 RECONCILED, 4 off, unavailable or UNCERTAIN."
 	case "scan":
@@ -138,7 +167,7 @@ func exitHelp(command string) string {
 	case "version":
 		meaning = "0 report complete, 4 requested identity unavailable."
 	case "verify-release":
-		meaning = "0 verified, 1 verification failed."
+		meaning = "0 verified, 1 verification failed, 4 the two-signature check is unavailable in this build."
 	case "doctor", "status":
 		meaning = "0 healthy, 1 problem or unavailable observation."
 	case "jj", "git", "shim":
@@ -150,7 +179,7 @@ func exitHelp(command string) string {
 	case "check-user":
 		meaning = "0 audit PASS or units rendered, 1 audit FAIL."
 	case "receipt":
-		meaning = "0 exported or verified, 1 export refusal or verification failed."
+		meaning = "0 exported, signed or verified, 1 refusal or verification failed, 4 receipt signatures are unavailable in this build."
 	default:
 		meaning = "0 completed, 1 refused or failed."
 	}
@@ -192,6 +221,9 @@ var commands = []struct{ name, summary string }{
 	{"init", "Set up a project"},
 	{"check", "Run checks without moving the protected line"},
 	{"land", "Check and land an exact commit"},
+	{"rescue", "Save one file privately or recover it with explicit consent"},
+	{"settle", "Reobserve one uncertain primary move without replay"},
+	{"train", "Check and land one or two exact local commits in order"},
 	{"rollback", "Restore an earlier tree with a new commit"},
 	{"qualify", "Check an externally moved protected tip"},
 	{"status", "Inspect the protected tip and finished change"},
@@ -201,12 +233,13 @@ var commands = []struct{ name, summary string }{
 	{"branch", "Alias for workset"},
 	{"leaf", "Open, inspect or close a workspace"},
 	{"bough", "Manage project Boughs and inspect their state"},
-	{"receipt", "Export or verify a portable receipt"},
+	{"receipt", "Export, sign or verify a portable receipt"},
 	{"check-user", "Audit an account or preview service units"},
 	{"stones", "Submit to or query the designated Stones host"},
 	{"next", "Explain, preview and replay evidence offline"},
 	{"jj", "Run a guarded jj command"},
 	{"git", "Run a guarded Git command"},
+	{"local-git", "Check and advance a separate local bare Git line"},
 	{"shim", "Manage optional jj and Git command wrappers"},
 	{"scan", "Scan for secrets before publication"},
 	{"verify-release", "Verify a release offline"},
@@ -222,6 +255,8 @@ func overview() string {
 	return s.String()
 }
 
+// Only the explicit help command reaches here. Suggest the longest valid
+// topic, so an extra word never falls through to command dispatch.
 func invalidHelp(diag io.Writer, args []string) int {
 
 	for n := min(len(args)-1, 4); n >= 2; n-- {
@@ -249,6 +284,15 @@ func commandHelp(command string) string {
 	result.WriteString("Usage:\n")
 	result.WriteString(usageLines(command))
 	switch command {
+	case "rescue":
+		result.WriteString(rescueGuide(""))
+	case "local-git":
+		result.WriteString(localGitGuide)
+	case "train":
+		result.WriteString("\nLocal jj only, width 1. Use full commit IDs. SECOND must directly follow FIRST.\nFor disjoint siblings only, explicitly authorize a detached copy with\n--copy-second-onto FIRST. A first landing stands if the second stops.\nKeep the printed ticket. Status is read-only. Export writes unsigned JSON.\nUse a pinned Git tool and a local files-backend primary reflog (up to 8 MiB).\nAn interrupted or held ticket cannot restart. Inspect train status first.\nAfter the original process has stopped, train recover takes ticket_id and\nhead_sha256 as --ticket and --head. It only closes a proven outcome.\nExit 0 means recovery recorded. Read each step for landing or refusal.\nAn uncertain copy or move stays held. Never replay it.\n")
+	case "settle":
+		result.WriteString("\nInspect both retained files first. Bind their exact digests and transaction.\nOnly a proven ordinary local move can gain a linked REOBSERVED record.\nUncertainty stays held. Older clients continue to hold this history.\n")
+
 	case "next":
 		result.WriteString("\nOffline, advisory reports. Start with kuku next example > queue.json and\nkuku next explain --input queue.json. Use --queue on a private queue copy.\nUse --last N or --train ID on either saved queue command.\nCapture reads a contiguous supplied range. --include-paths reveals project paths.\nStack compares inclusive line ranges. Isolate prints one request at a time\n(default 16 trials, 600000 ms). Simulate models prefixes at widths 1,2,4.\nNo checks, moves or network calls. Attest emits an unsigned in-toto statement.\nVerify and compare exit 1 on mismatch. Neither authenticates a builder.\nOther reports exit 0 even if the report describes a hold or failed check.\n")
 	case "bough":
@@ -260,10 +304,11 @@ func commandHelp(command string) string {
 		result.WriteString("For the separate wall policy see kuku help bough.\n")
 		result.WriteString("--profile uses the local repository's frozen PATH and tool pins.\n--compare-check TREE@SHA256 compares a previous CHECK_IDENTITY for the same\ntree. Differences are diagnostic only. The check runs again.\n")
 	case "init":
-		result.WriteString("\n--repo selects the project; --home selects kuku's private settings folder.\n--jj selects Jujutsu. --check gives the check command; --check-tool and\nrepeatable --check-arg give it as explicit arguments. --green-reuse allows\nreuse of exact green results; --no-green-reuse disables it. --jj-guards enables\nexplicitly routed guards; --no-jj-guards disables those optional rails.\n--git selects the Git executable used to verify physical protected refs.\n--allow-boughs-held exits 0 instead of 2 when main is ready while Boughs stay held.\nOnly the portable command, line and choices enter project kuku.toml; resolved\ntool paths, hashes, execution home and trust remain private to this machine.\nBoth kuku check (when the base has no .kuku/policy.json) and kuku land use\nthe consented local profile created by kuku init.\n--check-user is not available in this release and is refused.\n--json writes machine-readable output.\n")
+		result.WriteString("\n--repo selects the project; --home selects kuku's private settings folder.\n--line selects the protected primary bookmark name (default: main; e.g. trunk or master).\n--jj selects Jujutsu. --check gives the check command; --check-tool and\nrepeatable --check-arg give it as explicit arguments. --green-reuse allows\nreuse of exact green results; --no-green-reuse disables it. --jj-guards enables\nexplicitly routed guards; --no-jj-guards disables those optional rails.\n--git selects the Git executable used to verify physical protected refs.\n--allow-boughs-held exits 0 instead of 2 when main is ready while Boughs stay held.\nOnly the portable command, line and choices enter project kuku.toml; resolved\ntool paths, hashes, execution home and trust remain private to this machine.\nBoth kuku check (when the base has no .kuku/policy.json) and kuku land use\nthe consented local profile created by kuku init.\n--check-user is not available in this release and is refused.\n--json writes machine-readable output.\n")
 	case "land", "rollback", "qualify":
 		result.WriteString("\n--profile selects an immutable FILE@SHA256 settings generation.\nWith a native local-byte-pin profile, land defaults to @- onto main and JJ names\nare resolved once, shown, and pinned. Signed profiles require full commit IDs\nand an explicit --profile for every command. Project kuku.toml supplies native\nsettings when --profile is omitted. --actor labels the operation. Repeat\n--check to add checks. --json preserves the full transaction report.\nChecks use the project's isolation policy. The default is off.\n")
 		if command == "land" {
+			result.WriteString("--wait allows 30s for the native primary generation lock. Use --wait=2m to choose a positive duration up to 5m. Receipt holds still refuse.\n")
 			result.WriteString("For exact Bough heads and recovery see kuku help bough.\n")
 			result.WriteString("Local land requires the configured checks to cover the committed check list\nwhen present. --compare-check TREE@SHA256 reports drift from a previous local\nCHECK_IDENTITY on the same tree. Comparison never authorizes a move.\n")
 		}
@@ -318,7 +363,7 @@ Omit both destination flags to choose trunk. An empty --bough or
 	case "jj", "git":
 		result.WriteString("\nPut tool arguments after --. An override records a reason and cannot authorize a protected move.\n")
 	case "verify-release":
-		result.WriteString("\nOffline verification of a packaged Kukunochi release directory.\nVerifies SHA256SUMS.sig.json with the trusted Ed25519 public key (64 lowercase\nhex characters or file path), checks every file listed in SHA256SUMS, and\ncross-checks BUILDINFO.json source_commit when present. Exit 0 if verified.\n")
+		result.WriteString("\nOffline verification of a packaged Kukunochi release directory.\nVerifies SHA256SUMS.sig.json with the trusted Ed25519 public key (64 lowercase\nhex characters or file path), checks every file listed in SHA256SUMS, and\ncross-checks BUILDINFO.json source_commit when present. Exit 0 if verified.\n\nWith --second-key (the second key's 64-character fingerprint, or its public key\nfile) the release must also carry SHA256SUMS.hybrid.sig.json, and the Ed25519\nsignature and the ML-DSA signature must both verify under the two trusted keys.\nThere is no fallback to one signature. Without --second-key one signature is\nchecked, as before.\n\nA RELEASE_KEYS.json that SHA256SUMS does not list is refused with or without\n--second-key: no signature covers it. Take a second key from the publisher's\nannouncement, not from a release; a listed RELEASE_KEYS.json is a cross-check.\n\nThe fingerprint of a second key is the SHA-256 of its one-line public key\nfile, the final line feed included: sha256sum prints it.\n")
 	case "scan":
 		result.WriteString("\nPre-publication secret and leak scanner gate using external adapters\n(kingfisher, betterleaks, titus, gitleaks, trufflehog) plus an optional\nopt-in built-in scanner (off by default). Run --detect to see installed\nscanners and install hints, or --init-config FILE to write a starter policy.\nHuman review defaults ON (exit 2). Keep the report digest for review. Turn it\noff with --human-review=false. Live API verification is opt-in (--api-verify).\n")
 	case "check-user":
@@ -335,8 +380,29 @@ Verify checks the digest, path hygiene and your expectations offline.
 A matching digest cannot authenticate the author of an unsigned receipt.
 
 `)
+		result.WriteString(receiptSigningNote + "\n")
 		result.WriteString(receiptLocationsNote)
 	}
 	result.WriteString("\n" + exitHelp(command))
 	return result.String()
+}
+
+func rescueGuide(verb string) string {
+	const common = "\nLinux, local jj only. Use the profile from kuku init with Stones off.\nPass the pinned --profile last, before optional --json. Capture, verify\nand copy-out require clear local receipts and no unresolved train records.\nKeep the capture pin private. A refusal never clears a hold. On\nRESCUE_RECHECK_REQUIRED preserve the evidence and inspect it. Do not retry.\n"
+	var b strings.Builder
+	b.WriteString(common)
+	add := func(name, text string) {
+		if verb == "" || verb == name {
+			b.WriteString(text)
+		}
+	}
+	add("capture", "\nCapture one present regular file up to 64 MiB by checkout-relative path.\nKeep the printed pin. No automatic expiry. Capture omits --json.\n")
+	add("verify", "\nVerify the saved bytes and binding even if the original has changed.\n")
+	add("copy-out", "\nCopy into a fresh rescue/export-NAME/files directory under private profile\nstate. The file is private (0600), even if the original was executable.\n")
+	add("open-leaf", "\nUse an unchanged copy-out to open a new leaf. Repeat the pin to consent.\nJJ may retain these bytes permanently. The default checkout stays unchanged.\n")
+	add("request", "\nRun outside all repositories. The committed repair owner must already be\ntrusted by your account. Print the custody digest for the grant issuer.\nThis issues no grant. Keep the result private. Request omits --json.\n")
+	add("repair", "\nRun outside all repositories with no holders. Repair restores a committed\nfile or removes a captured extra. A missing or changed file refuses. Use\n--grant with the SHA-256 of the independently authorized grant.json. The\ncustody digest from request cannot authorize repair. Repeat the capture pin\nafter --confirm. Signed permission and a complete process check are required.\n")
+	add("history", "\nShow whether open-leaf or repair has a linked outcome. An unfinished\noperation needs inspection even if the checkout looks clean.\n")
+	add("erase", "\nErase only the named capture. Exports, leaves and history remain.\nThis cannot securely wipe storage.\n")
+	return b.String()
 }

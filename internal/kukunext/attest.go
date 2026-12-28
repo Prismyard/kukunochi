@@ -20,6 +20,8 @@ const (
 	AttestationType          = "https://in-toto.io/Statement/v1"
 	AttestationPredicateType = "https://github.com/prismyard/kukunochi/attestations/build/v1"
 
+	// AttestationScope describes a successful VerifyAttestation. It belongs in
+	// the caller's report, outside the unsigned Statement v1 wire format.
 	AttestationScope = "The artifact bytes, exact manifest bytes and declared recipe match the unsigned statement. Export completeness, payload files, license compliance, SLSA provenance and publisher authority are unverified."
 
 	attestDocumentLimit = 64 << 10
@@ -27,6 +29,9 @@ const (
 	attestArtifactLimit = 512 << 20
 )
 
+// AttestationRecipe is supplied independently by the caller. The public
+// identifiers, platform and input digests are declarations. The package
+// never runs a builder, authenticates identities or fetches evidence URIs.
 type AttestationRecipe struct {
 	ArtifactName          string   `json:"artifact_name"`
 	Platform              string   `json:"platform"`
@@ -57,6 +62,7 @@ type AttestationPredicate struct {
 	Evidence              []string `json:"evidence,omitempty"`
 }
 
+// Attestation is an unsigned in-toto Statement v1 with one binary subject.
 type Attestation struct {
 	Type          string               `json:"_type"`
 	Subject       []AttestationSubject `json:"subject"`
@@ -64,6 +70,8 @@ type Attestation struct {
 	Predicate     AttestationPredicate `json:"predicate"`
 }
 
+// AttestationComparison keeps independent build observations distinct even
+// when the two claimed artifact digests agree.
 type AttestationComparison struct {
 	Match              bool     `json:"match"`
 	SameArtifactDigest bool     `json:"same_artifact_digest"`
@@ -76,10 +84,14 @@ func attestSHA256(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
+// Attest hashes the original source or package manifest, including whitespace
+// and any release_files. The manifest checks constrain declared mappings only.
+// The caller supplies the artifact name and platform as recipe labels.
 func Attest(artifact, manifest, recipe []byte) (Attestation, error) {
 	return AttestReader(attestBytes(artifact), manifest, recipe)
 }
 
+// Avoid hashing a byte slice already known to exceed the stream limit.
 func attestBytes(artifact []byte) io.Reader {
 	if len(artifact) > attestArtifactLimit {
 		return nil
@@ -87,6 +99,9 @@ func attestBytes(artifact []byte) io.Reader {
 	return bytes.NewReader(artifact)
 }
 
+// AttestReader validates the recipe and manifest before reading the artifact.
+// The stream must contain 1 byte through 512 MiB. An oversized stream consumes
+// at most one extra byte. The caller retains responsibility for closing it.
 func AttestReader(artifact io.Reader, manifest, recipe []byte) (Attestation, error) {
 	var r AttestationRecipe
 	if !attestDecode(recipe, attestDocumentLimit, &r) || !r.valid() {
@@ -122,10 +137,14 @@ func AttestReader(artifact io.Reader, manifest, recipe []byte) (Attestation, err
 	}, nil
 }
 
+// VerifyAttestation checks the closed Kukunochi profile of Statement v1
+// against the supplied bytes and expected recipe. See AttestationScope.
 func VerifyAttestation(statement, artifact, manifest, recipe []byte) error {
 	return VerifyAttestationReader(statement, attestBytes(artifact), manifest, recipe)
 }
 
+// VerifyAttestationReader validates all three records before reading the
+// artifact under the same bound as AttestReader. See AttestationScope.
 func VerifyAttestationReader(statement []byte, artifact io.Reader, manifest, recipe []byte) error {
 	got, err := readAttestation(statement)
 	if err != nil {
@@ -141,6 +160,8 @@ func VerifyAttestationReader(statement []byte, artifact io.Reader, manifest, rec
 	return nil
 }
 
+// CompareAttestations compares claims only. Independently verify both
+// statements against their own artifacts before relying on the comparison.
 func CompareAttestations(left, right []byte) (AttestationComparison, error) {
 	a, err := readAttestation(left)
 	if err != nil {
@@ -289,11 +310,15 @@ func attestPath(s string) bool {
 	return true
 }
 
+// Exact-byte assets are exported under public names. This mapping is shared
+// by convention with cmd/kuku-release's assetPaths. The public binary must
+// not depend on the private exporter.
 func attestAssetSource(dest string) string {
 	switch dest {
-	case "LICENSE", "NOTICE", "CONTRIBUTING.md", "CREDITS.md", "NEXT.md", "README.md",
-		"RELEASE_NOTES.md", "SECURITY.md", "STONES.md", "TRUST_ROOT.md",
-		"examples/policy.json", "examples/settings.md":
+	case "LICENSE", "NOTICE", "CONTRIBUTING.md", "CREDITS.md", "MACOS.md", "NEXT.md", "README.md",
+		"RELEASE_NOTES.md", "REPRODUCING.md", "SECURITY.md", "SETUP.md", "STONES.md", "TRUST_ROOT.md",
+		"ci/README.md", "ci/rebuild.sh",
+		"WORKSETS.md", "examples/policy.json", "examples/settings.md", "skills/kuku/SKILL.md":
 		return "release/" + dest
 	case "THIRD_PARTY_NOTICES.md":
 		return "third_party/go-toml-LICENSE.txt"
@@ -326,6 +351,10 @@ func attestPublicGo(dest string) bool {
 	return true
 }
 
+// The one vendored dependency, golang.org/x/sys/unix, is exported as the
+// exact files `go mod vendor` writes: the module list, the module's LICENSE
+// and PATENTS, and the flat unix package directory. The exporter pins the
+// bytes; this mirrors only the admitted paths.
 const attestVendoredUnix = "vendor/golang.org/x/sys/unix/"
 
 func attestVendored(dest string) bool {
@@ -460,6 +489,8 @@ func (m attestManifest) valid() bool {
 	return true
 }
 
+// Reject duplicate keys and case aliases before encoding/json folds them.
+// These three schemas have only string leaves and one mixed-case key.
 func attestDecode(raw []byte, limit int, dst any) bool {
 	if len(raw) == 0 || len(raw) > limit || !utf8.Valid(raw) {
 		return false

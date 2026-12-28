@@ -6,6 +6,9 @@ import (
 	"strings"
 )
 
+// LocalCensusFacts is an in-memory fact projection, not another persisted schema
+// or an authorization decision. kukusetup.SwitchCensus maps these fields into
+// the switch contract.
 type LocalCensusFacts struct {
 	Complete bool
 	Fault    string
@@ -45,6 +48,8 @@ func censusFailure(code string) LocalCensusFacts {
 	return LocalCensusFacts{Fault: code, Boughs: []LocalBoughFacts{}}
 }
 
+// LocalCensus projects only a completed capture; callers cannot construct one
+// from an enrollment label or an observed bookmark spelling.
 func LocalCensus(s Snapshot) LocalCensusFacts {
 	if !s.valid {
 		return censusFailure("NOT_CAPTURED")
@@ -70,6 +75,8 @@ func LocalCensus(s Snapshot) LocalCensusFacts {
 	return result
 }
 
+// ReadCensus preserves the capture's actual fault instead of accidentally
+// projecting every failed read as the zero snapshot's NOT_CAPTURED.
 func ReadCensus(ctx context.Context, roots Roots, evidence DutyVerifier) LocalCensusFacts {
 	snapshot, fault := ReadSnapshot(ctx, roots, evidence)
 	if fault != nil {

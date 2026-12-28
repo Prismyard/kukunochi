@@ -22,6 +22,8 @@ type ReturnRequest struct {
 	LeaseID   string
 }
 
+// Return borrows custody in generation -> registrar order. The caller retains
+// both release functions; no helper can recursively acquire or release them.
 type ReturnGeneration interface {
 	Recheck() error
 	File() *os.File
@@ -41,10 +43,15 @@ type ReturnOutcome struct {
 	Intent, Free, Ledger *state.Reference
 }
 
+// ReturnHeld admits an already clean, full-sparse, empty checkout whose sole
+// parent is on the protected line. No JJ mutation or payload deletion is needed
+// for this fast path. Unsupported cleanup/release cases retain their custody.
 func ReturnHeld(ctx context.Context, cfg Config, request ReturnRequest, c ReturnCapabilities) ReturnOutcome {
 	return returnHeld(ctx, cfg, request, c, false)
 }
 
+// RecoverReturnHeld finishes only this native no-effect reservation or a proven
+// FREE publication tail. It never repeats an unproven shell sync or cleanup.
 func RecoverReturnHeld(ctx context.Context, cfg Config, request ReturnRequest, c ReturnCapabilities) ReturnOutcome {
 	return returnHeld(ctx, cfg, request, c, true)
 }
@@ -138,7 +145,7 @@ func returnHeld(ctx context.Context, cfg Config, request ReturnRequest, c Return
 		return fail("CARD")
 	}
 	creationRaw, err := cards.Read(name+".creation-op", 1<<20)
-	if err != nil || !poolBirthReceipt(creationRaw, name, root, lease.CardSHA256, card.Source) {
+	if err != nil || !poolBirthReceipt(creationRaw, card.Schema, name, root, lease.CardSHA256, card.Source) {
 		return fail("CREATION")
 	}
 	op, err := operation(ctx, cfg)

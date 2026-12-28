@@ -14,6 +14,9 @@ func (r SupervisorResponse) hasCompactFields() bool {
 	return r.State != "" || r.ResultFile != nil || r.LeaseRequest != nil || r.LeaseIntent != nil || r.LeaseTerminal != nil || r.LeaseCleanup != nil || r.SettingsAdmissionIntent != nil || r.SettingsAdmissionTerminal != nil
 }
 
+// CheckTransportRoot reopens the exact physical directory without following
+// symlink components. Host-held descriptors must also be checked by the host;
+// this sampled read is not exclusion against a hostile same-UID writer.
 func CheckTransportRoot(expected TransportRoot, private bool) error {
 	if !expected.Valid() {
 		return ErrTransport

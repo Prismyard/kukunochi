@@ -15,6 +15,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// LocalObserver uses only operation-pinned reads and committed Git objects. It
+// never asks Jujutsu to snapshot, update, or classify caller filesystem bytes.
 type LocalObserver struct {
 	PhysicalGit      func(context.Context) (string, error)
 	Reader           jj.Reader
@@ -37,6 +39,8 @@ func (o LocalObserver) resolve(ctx context.Context, op, rev string) (string, err
 	return value, nil
 }
 
+// ObserveTip reads the pinned protected pair and, when configured, compares
+// the physical Git ref without importing it into Jujutsu.
 func (o LocalObserver) ObserveTip(ctx context.Context) (result LocalObservation, err error) {
 	if _, err := profile.ProtectedReference(o.PrimaryReference); err != nil {
 		return result, err
@@ -148,6 +152,9 @@ func (o LocalObserver) Observe(ctx context.Context, request LocalRequest) (resul
 	return result, nil
 }
 
+// VerifyHistory checks the full bounded operation interval, not only its
+// endpoints. An away-and-back protected-ref movement can never disappear into
+// a matching final observation; unrelated operations remain acceptable.
 func (o LocalObserver) VerifyHistory(ctx context.Context, request LocalRequest, before, after LocalObservation, moved bool) error {
 	steps, err := o.Reader.LocalLandingTransitions(ctx, o.Repository, before.Operation, after.Operation, o.PrimaryReference)
 	if err != nil {

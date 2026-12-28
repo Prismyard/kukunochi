@@ -6,6 +6,8 @@ func Initialize(Roots, Held, Genesis) error {
 	return ErrPublicBoughsUnavailable
 }
 
+// The journal that create, land, fold and retire write runs on Linux and
+// macOS. Other systems refuse here with the same error as Initialize.
 func PrepareCreate(Roots, Snapshot, Generation) (Snapshot, error) {
 	return Snapshot{}, ErrPublicBoughsUnavailable
 }

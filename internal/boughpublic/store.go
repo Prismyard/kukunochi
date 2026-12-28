@@ -158,6 +158,8 @@ func (d *writerDir) read(name string, mode os.FileMode, limit int) (raw []byte, 
 	return raw, nil
 }
 
+// Publish bytes through a synced private temporary inode. An ambiguous link,
+// rename or fsync result is reported to the caller as an incomplete operation.
 func (d *writerDir) publish(name string, raw []byte, mode os.FileMode, replace bool) (err error) {
 	if err = d.recheck(); err != nil {
 		return err
@@ -380,6 +382,8 @@ func (w *writer) matchAnchor(expected string) error {
 	return nil
 }
 
+// Handles are independent files: losing one does not change the pack stamp.
+// Recheck them before consuming a previously captured snapshot for mutation.
 func (w *writer) checkHandles(idx Index) error {
 	if idx.Live == nil || len(idx.Live) > MaxLive {
 		return errors.New("invalid live index")
@@ -491,6 +495,8 @@ func (w *writer) commit(b *batch, index Span, seq uint64, genesisSHA, old string
 	return w.recheck()
 }
 
+// Initialize is entered only by the setup owner after its fresh-history or
+// original-setup recovery checks. It never chooses a project ID on retry.
 func Initialize(r Roots, h Held, g Genesis) (err error) {
 	if err = validateGenesis(g); err != nil {
 		return err
@@ -606,6 +612,7 @@ func Initialize(r Roots, h Held, g Genesis) (err error) {
 const historyAuditBytes = 256 << 20
 const historyAuditFrames = 65536
 
+// A budget stop is an incomplete lookup and cannot certify absence.
 func scanFrames(f *os.File, end uint64, deadline time.Time, visit func(Span, []byte) (bool, error)) error {
 	if end > historyAuditBytes {
 		return &Fault{"INCOMPLETE", "history lookup exceeds byte budget"}
@@ -645,6 +652,8 @@ func scanFrames(f *os.File, end uint64, deadline time.Time, visit func(Span, []b
 	return nil
 }
 
+// withCapturedHistory brackets an off-guard lookup with independent anchor and
+// physical history checks. No result escapes if a descriptor fails to close.
 func withCapturedHistory(r Roots, s Snapshot, inspect func(*os.File) error) (err error) {
 	if !s.valid || s.anchor.RepositorySHA256 != r.RepositorySHA256 || overlap(r.State, r.Boughs) {
 		return errors.New("history lookup requires an exact captured repository")
@@ -693,6 +702,7 @@ func withCapturedHistory(r Roots, s Snapshot, inspect func(*os.File) error) (err
 	return check()
 }
 
+// PrepareCreate performs the historical lookup before repository serialization.
 func PrepareCreate(r Roots, s Snapshot, key Generation) (Snapshot, error) {
 	if !validateKey(key) {
 		return Snapshot{}, errors.New("invalid create preparation")
@@ -714,6 +724,8 @@ func PrepareCreate(r Roots, s Snapshot, key Generation) (Snapshot, error) {
 	return s, nil
 }
 
+// PrepareCreateCancellation verifies the original reservation history outside
+// repository serialization. It grants no authority for cancellation.
 func PrepareCreateCancellation(r Roots, s Snapshot, key Generation, intentSHA256 string) (Snapshot, error) {
 	pos, err := findLive(s, key)
 	if err != nil {
@@ -891,6 +903,8 @@ func Begin(r Roots, h Held, s Snapshot, i Intent, formation, wall []byte) (key G
 	return key, filepath.Join(w.requests.path, name) + "@" + row.Intent.SHA256, nil
 }
 
+// A hold keeps the exact preceding phase. Charge this exceptional lookup to
+// a short explicit budget; exhaustion leaves the original hold in place.
 func (w *writer) origin(v Live, current Span) (Event, error) {
 	if v.Event.Phase != "hold" {
 		return v.Event, nil
@@ -917,6 +931,9 @@ func (w *writer) origin(v Live, current Span) (Event, error) {
 	return result, nil
 }
 
+// Advance publishes metadata for the original request. Proof payloads come
+// from their typed native or D/T2 validator. This is an internal owner join;
+// feeding it unvalidated bytes from a CLI would break the custody contract.
 func Advance(r Roots, h Held, s Snapshot, key Generation, intentSHA string, u PhaseUpdate) (err error) {
 	pos, err := findLive(s, key)
 	if err != nil {
@@ -1029,6 +1046,8 @@ func Advance(r Roots, h Held, s Snapshot, key Generation, intentSHA string, u Ph
 	return w.commit(&b, ix, idx.Sequence, s.anchor.GenesisSHA256, s.anchorSHA256, s.anchor.History)
 }
 
+// replayCancellation checks every committed index and every event for the
+// original generation. A matching tip is insufficient to establish no effect.
 func replayCancellation(history *os.File, s Snapshot, pos int, deadline time.Time) (string, error) {
 	target := s.index.Live[pos]
 	v := s.live[pos]

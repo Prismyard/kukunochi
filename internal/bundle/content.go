@@ -18,6 +18,12 @@ const (
 	maxJSONInspectionRows = 1 << 20
 )
 
+// Content recognition is bounded and does not decrypt, decompress or establish
+// the absence of arbitrary secrets. Every blob is scanned for these explicit
+// private-key, provider-token and URL-password shapes. Complete small UTF-8
+// JSON/JSONL sensitive fields and dotenv-shaped documents receive credential
+// inspection; unrelated JSON prose mentioning assignments is not credential
+// data. Typed MCP environment/argv checks are separate and remain mandatory.
 var secretShapes = []struct {
 	rule    string
 	literal []byte
@@ -29,7 +35,11 @@ var secretShapes = []struct {
 
 var providerTokenShape = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])(?:sk-(?:(?:proj|svcacct)-|ant-(?:api|oat)[0-9]+-)?[A-Za-z0-9_-]{20,}|(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[0-9A-Za-z-]{20,})`)
 
-var providerTokenLiterals = [][]byte{[]byte("sk-"), []byte("gh"), []byte("github_pat_"), []byte("AKIA"), []byte("AIza"), []byte("xox")}
+var providerTokenLiterals = [][]byte{
+	[]byte("sk-"), []byte("ghp_"), []byte("gho_"), []byte("ghu_"), []byte("ghs_"), []byte("ghr_"),
+	[]byte("github_pat_"), []byte("AKIA"), []byte("AIza"), []byte("xox"),
+}
+
 var credentialAssignment = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])(?:["']?)([a-z0-9_.-]*(?:api[_.-]?key|access[_.-]?token|refresh[_.-]?token|client[_.-]?secret|secret[_.-]?key|secret[_.-]?access[_.-]?key|private[_.-]?key|signing[_.-]?key|password|authorization))(?:["']?)[ \t]*[:=][ \t]*("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}\]"']+)`)
 var referenceName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
 
@@ -308,6 +318,8 @@ func inspectJSONCredentials(raw []byte) error {
 	return nil
 }
 
+// validateContent is shared by the Git-object publisher and VerifyTree, which
+// Extract must pass before success. Errors contain only paths and rule names.
 func validateContent(ctx context.Context, entry Entry, input io.Reader) (int64, error) {
 	refuse := func(reason string) (int64, error) {
 		return 0, fmt.Errorf("%w: content %q: %s", ErrBundle, entry.Path, reason)
@@ -388,6 +400,7 @@ func validateContent(ctx context.Context, entry Entry, input io.Reader) (int64, 
 	return count, nil
 }
 
+// validateContentBytes is the zero-copy path for in-memory Git blobs in Build.
 func validateContentBytes(ctx context.Context, entry Entry, raw []byte) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err

@@ -24,6 +24,8 @@ import (
 const publicAttemptName = "public-bough-setup-attempt.v1.json"
 const publicJournalLimit = 256 << 10
 
+// ErrPublicBoughsHeld is a completed reporting result, never permission by
+// itself. Only its positive disposition may supply an empty reservation set.
 type ErrPublicBoughsHeld struct {
 	NoPublicBoughEverCreated bool
 	Path                     string
@@ -344,6 +346,8 @@ func publicMetadataPresent(roots settings.Roots) bool {
 	return false
 }
 
+// A negative result grants nothing. In particular, no missing current-profile
+// is reconstructed merely because its journal can still report a frozen ref.
 func publicSetupPreflight(d settings.DTO, identity settings.RepositoryIdentity) (Result, error) {
 	if !publicMetadataPresent(d.Roots) {
 		return Result{}, nil
@@ -389,6 +393,8 @@ func attemptMatches(a publicAttempt, d settings.DTO, identity settings.Repositor
 	return err == nil && e1 == nil && e2 == nil && a.StateIdentity == si && a.BoughsIdentity == bi && attemptBindingMatches(a, d, identity, state.Digest(raw), main, operation)
 }
 
+// The duty consumer uses only detached binding facts. Store custody belongs
+// to boughpublic's reader and is not reread through this pure helper.
 func attemptBindingMatches(a publicAttempt, d settings.DTO, identity settings.RepositoryIdentity, repositorySHA256, main, operation string) bool {
 	return a.Identity == identity && a.Home == d.ConfigHome && d.ConfigHomeIdentity != nil && a.HomeIdentity == *d.ConfigHomeIdentity && a.Roots == d.Roots && a.Genesis.RepositorySHA256 == repositorySHA256 && a.Genesis.InitMain == main && a.Genesis.InitOperation == operation && a.Genesis.Primary == d.Lines().Primary && a.Genesis.BoughPrefix == d.Lines().BoughPrefix
 }
@@ -507,7 +513,9 @@ func (p *publicSetup) finish(ctx context.Context, d settings.DTO, guard boughpub
 	}
 	witnessCloseFailed := false
 	defer func() {
-
+		// This is a status disposition, not a reusable action permit. A held
+		// intact attempt whose store is still positively NONE cannot have
+		// created a public Bough: creation requires durable done/checkpoint.
 		var held *ErrPublicBoughsHeld
 		var history *switchgate.NeverEnrolledError
 		knownHistory := errors.As(err, &history) && history.Reason == "ENROLLMENT_HISTORY"
@@ -606,6 +614,10 @@ func (p *publicSetup) finish(ctx context.Context, d settings.DTO, guard boughpub
 	return nil
 }
 
+// SwitchCensus maps the local formation reader's census onto the switch
+// contract, field for field. It adds no fact and repairs none: a fault code
+// the contract does not know travels unchanged, and the gate reads it as
+// unverified. Nothing calls it yet; the enrollment cut is its first caller.
 func SwitchCensus(local boughpublic.LocalCensusFacts) *switchgate.LocalCensusFacts {
 	mapped := &switchgate.LocalCensusFacts{Complete: local.Complete, Fault: local.Fault, Boughs: make([]switchgate.LocalBoughFacts, 0, len(local.Boughs))}
 	for _, bough := range local.Boughs {

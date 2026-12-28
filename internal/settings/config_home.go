@@ -10,6 +10,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// ConfigHomeIdentity reuses the physical directory tuple and retains custody
+// facts so even a change between two otherwise admissible modes refuses.
 type ConfigHomeIdentity struct {
 	Directory DirectoryIdentity `json:"directory"`
 	Owner     uint32            `json:"owner"`
@@ -41,6 +43,8 @@ func configHomeFacts(home string, info os.FileInfo) (ConfigHomeIdentity, error) 
 	return ConfigHomeIdentity{Directory: DirectoryIdentity{Path: home, Device: uint64(s.Dev), Inode: s.Ino}, Owner: s.Uid, Group: s.Gid, Mode: uint32(s.Mode) & 07777}, nil
 }
 
+// CaptureConfigHomeIdentity never creates or repairs a home. The existing
+// no-follow ancestor walk and retained descriptor bracket the named read.
 func CaptureConfigHomeIdentity(home string) (pin ConfigHomeIdentity, err error) {
 	if !absolute(home) || !utf8.ValidString(home) || home == "/" {
 		return pin, fmt.Errorf("%w: config_home must be a clean absolute UTF-8 path other than /", ErrConfigHome)
@@ -72,6 +76,8 @@ func CaptureConfigHomeIdentity(home string) (pin ConfigHomeIdentity, err error) 
 	return pin, nil
 }
 
+// VerifyConfigHome requires explicit migration for legacy profiles; neither
+// HOME nor any other ambient variable can fill an omitted setting.
 func VerifyConfigHome(d DTO) error {
 	if d.ConfigHome == "" || d.ConfigHomeIdentity == nil {
 		return fmt.Errorf("%w: CONFIG_HOME_REQUIRED: %s", ErrConfigHome, configHomeMigration)

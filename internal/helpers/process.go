@@ -1,3 +1,6 @@
+// Package helpers contains small process-boundary primitives shared by the
+// native guard.  They deliberately accept an explicit environment and working
+// directory so tests do not need to mutate process-global state.
 package helpers
 
 import (
@@ -18,6 +21,7 @@ import (
 
 const DefaultOutputLimit = 1 << 20
 
+// ProcessSpec is one bounded, non-interactive child process invocation.
 type ProcessSpec struct {
 	Path        string
 	Args        []string
@@ -25,18 +29,43 @@ type ProcessSpec struct {
 	Env         []string
 	Stdin       []byte
 	OutputLimit int
-
+	// ExtraFiles remain open in the child and its descendants across exec. The
+	// caller owns them and must keep them valid until RunProcess returns.
 	ExtraFiles []*os.File
-
+	// ContainDescendants uses a private Linux supervisor which outlives this
+	// receiver long enough to kill and reap the command's descendants. It also
+	// retains ExtraFiles until cleanup completes. Unsupported systems refuse, and
+	// so does a Linux host where the supervisor cannot read every per-thread
+	// /proc children list; either refusal comes before the command starts.
+	// After a cancellation, an output limit or a copy failure while the
+	// supervisor runs, RunProcess waits for that cleanup for at most one fixed
+	// grace. If it is not confirmed by then, RunProcess returns
+	// ErrDescendantCustody while the supervisor goes on reaping, and retaining
+	// ExtraFiles, in the background.
 	ContainDescendants bool
 }
 
+// ErrDescendantCustody reports that RunProcess returned before a contained
+// command's descendant cleanup was confirmed: after cancellation, an output
+// limit or a copy failure, the supervisor did not finish, or the command's
+// output was still held, when the cleanup grace expired. The supervisor was
+// not signalled. It goes on reaping, and retaining ExtraFiles, until no
+// descendant is left.
 var ErrDescendantCustody = errors.New("descendant cleanup unconfirmed")
 
+// descendantCleanupGrace is the one fixed cleanup grace of a contained run.
+// After cancellation, an output limit or a copy failure it bounds both the
+// supervisor's completion and the output drain. Tests shorten it.
 var descendantCleanupGrace = 10 * time.Second
 
+// supervisorStartObserver is nil in production. A test may set it to learn the
+// pid of each descendant supervisor right after the supervisor starts. It only
+// observes: it runs on a goroutine of its own that nothing waits for, and the
+// run reads nothing back from it.
 var supervisorStartObserver func(pid int)
 
+// ProcessResult keeps both byte streams and distinguishes an ordinary child
+// exit from a spawn, wait, context, or output-custody failure.
 type ProcessResult struct {
 	Stdout []byte
 	Stderr []byte
@@ -46,6 +75,20 @@ type ProcessResult struct {
 
 type ownProcessGroupKey struct{}
 
+// WithOwnProcessGroup makes every child that RunProcess and RunProcessTo start
+// under the returned context, or under a context derived from it, the leader
+// of a process group of its own.
+//
+// A terminal interrupt is delivered to the foreground process group. A child
+// outside that group does not receive it and stops only when its context is
+// cancelled, so a caller that has detached its context to finish an effect and
+// its reconciliation keeps its child through the interrupt.
+//
+// Only a process that handles the interrupt itself and cancels this context
+// from its handler may opt in. A process that dies by the signal's default
+// action would leave such a child running with no one to stop it; without
+// this mark the child stays in the foreground group and receives the
+// interrupt together with its parent.
 func WithOwnProcessGroup(ctx context.Context) context.Context {
 	return context.WithValue(ctx, ownProcessGroupKey{}, true)
 }
@@ -56,6 +99,7 @@ func ownsProcessGroup(ctx context.Context) bool {
 }
 
 type boundedBuffer struct {
+	// Do not embed Buffer: its promoted ReaderFrom lets io.Copy bypass Write.
 	buffer   bytes.Buffer
 	limit    int
 	overflow bool
@@ -83,6 +127,28 @@ func (b *boundedBuffer) Write(raw []byte) (int, error) {
 	return b.buffer.Write(raw)
 }
 
+// RunProcess captures bounded stdout and stderr. A non-zero child exit is a
+// normal result with Err nil; callers decide whether that exit is an observed
+// state or a hard refusal. A capture failure cancels the direct child; output
+// drain after process wait is bounded to two seconds. Unless ContainDescendants
+// is selected, this does not own descendants. It imposes no runtime deadline
+// on a quiet child; callers provide one through ctx.
+//
+// With ContainDescendants, a cancellation, an output limit or a copy failure
+// while the supervisor runs ends the supervisor's lifetime and starts one
+// fixed cleanup grace, which then bounds both the supervisor's completion and
+// the output drain. If either is still pending when it expires, the supervisor
+// is not signalled: the output pipes are force-closed and RunProcess returns
+// Exit -1 with an error that matches ErrDescendantCustody, while the
+// supervisor goes on reaping in the background. On this path Err joins every
+// observed cause: the containment or custody failure, the context, the output
+// limit and any copy failure.
+//
+// Without ContainDescendants the child shares this process's group unless ctx
+// carries WithOwnProcessGroup; a contained command always runs in the
+// supervisor's new session, in a process group of its own. It is
+// non-interactive either way and must not expect to read the controlling
+// terminal.
 func RunProcess(ctx context.Context, spec ProcessSpec) ProcessResult {
 	defer timing.Start(ctx, processTimingLabel(spec.Path))()
 	if boundary := processBoundary(ctx); boundary != nil {
@@ -102,7 +168,8 @@ func RunProcess(ctx context.Context, spec ProcessSpec) ProcessResult {
 	exit, err, copyErr := runProcessOutput(childContext, cancel, spec, stdout, stderr)
 	result := ProcessResult{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), Exit: exit}
 	if spec.ContainDescendants {
-
+		// A capture that overflowed reports the limit as its copy error, unless
+		// a forced close discarded that copy's result.
 		var limitErr error
 		if (stdout.overflow || stderr.overflow) && !errors.Is(copyErr, errOutputLimit) {
 			limitErr = errOutputLimit
@@ -129,6 +196,10 @@ func RunProcess(ctx context.Context, spec ProcessSpec) ProcessResult {
 	return result
 }
 
+// Own both output pipes and their terminal copy results. Cmd.Wait intentionally
+// suppresses copy and WaitDelay errors on nonzero exit, so its result alone
+// cannot establish complete capture. Passing *os.File writers also prevents
+// Cmd.Wait from closing these readers before our copies reach EOF.
 func runProcessOutput(ctx context.Context, cancel context.CancelFunc, spec ProcessSpec, stdout, stderr io.Writer) (int, error, error) {
 	outRead, outWrite, err := os.Pipe()
 	if err != nil {
@@ -214,6 +285,21 @@ func runProcessOutput(ctx context.Context, cancel context.CancelFunc, spec Proce
 	return exitCode, runErr, copyErr
 }
 
+// runContainedProcessOutput is runProcessOutput for ContainDescendants. One
+// goroutine owns the supervisor: only it waits for the supervisor, reads its
+// result and closes the containment, and it ends by itself when the supervisor
+// exits. The supervisor exits only after its last descendant is reaped. Unless
+// cleanup starts, its completion is awaited without a bound, and the output
+// drain after it is bounded to two seconds, as on the uncontained path.
+//
+// Cancellation, an output limit and a copy failure each cancel ctx. The first
+// of them to come while the supervisor runs starts cleanup: it closes the
+// lifetime pipe, once, and starts the one cleanup grace, which from then on
+// bounds both the supervisor's completion and the output drain. At its expiry
+// nothing signals or releases the supervisor. The output readers are
+// force-closed and both copies joined, so the caller's writers receive nothing
+// more, and the run returns Exit -1 with ErrDescendantCustody while the owner
+// goroutine keeps waiting.
 func runContainedProcessOutput(ctx context.Context, cancel context.CancelFunc, spec ProcessSpec, outRead, outWrite, errRead, errWrite *os.File, stdout, stderr io.Writer) (int, error, error) {
 	cmd, containment, err := containedProcessCommand(ctx, spec)
 	if err != nil {
@@ -328,6 +414,12 @@ func runContainedProcessOutput(ctx context.Context, cancel context.CancelFunc, s
 	return outcome.exit, outcome.err, copyErr
 }
 
+// processContainment is the receiver's side of a descendant supervisor.
+// Started runs once the supervisor has started. endLifetime closes the
+// supervisor's lifetime pipe, at most once however often it is called. Result
+// reads the supervisor's disposition after it has exited, and Close releases
+// what remains. Once the supervisor has started, only the goroutine that waits
+// for it calls Result and Close.
 type processContainment interface {
 	Started()
 	endLifetime()
@@ -348,6 +440,8 @@ func processTimingLabel(path string) string {
 	}
 }
 
+// EnvValue implements the ordinary last-value environment lookup used by the
+// process boundary while preserving the distinction between unset and empty.
 func EnvValue(env []string, key string) (string, bool) {
 	prefix := key + "="
 	var value string
@@ -361,6 +455,7 @@ func EnvValue(env []string, key string) (string, bool) {
 	return value, found
 }
 
+// LookPath searches one explicit PATH without consulting the parent process.
 func LookPath(pathValue, cwd, name string) (string, bool) {
 	for _, directory := range filepath.SplitList(pathValue) {
 		if directory == "" {

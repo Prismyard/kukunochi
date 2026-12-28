@@ -24,6 +24,9 @@ import (
 	"github.com/prismyard/kukunochi/internal/zshcompat"
 )
 
+// TransactionBackend is the closed effect boundary. Fresh must sample one
+// operation-pinned view; Recheck checks the captured governed scope and retained
+// configuration binding, accepting only unrelated operation-log movement.
 type TransactionBackend interface {
 	Fresh(context.Context, Prepared) (TransactionSnapshot, error)
 	TerminalSnapshot(context.Context, Prepared) (TransactionSnapshot, error)
@@ -38,19 +41,32 @@ type TransactionBackend interface {
 	IntegratedCommits(context.Context, string, string) ([]IntegratedCommit, error)
 }
 
+// transactionProgress is an optional observer supplied by the job adapter.
+// Pre-intent persistence may refuse before any intent/effect. Later failures
+// never replace the transaction's own outcome or interrupt receipt custody.
 type transactionProgress interface {
 	Progress(context.Context, string, string) error
 }
 
+// transactionTerminalObserver has no outcome authority. It runs only after
+// immutable terminal publication, under the original generation lease.
 type transactionTerminalObserver interface {
 	ObserveTerminal(context.Context, TransactionResult)
 }
 
+// HeadCarrierBinding reports the commit a backend bound for one requested head,
+// plus an optional working-copy label observed for it. It is evidence for the
+// pre-intent verification hook only and carries no landing authority.
 type HeadCarrierBinding struct {
 	Commit    string
 	Workspace *string
 }
 
+// PreIntentHeadBinder is an optional backend capability. When a transaction
+// names qualified heads, Run requires it and compares its ordered result with
+// the requested heads before any intent, terminal record, or mutation. It is a
+// pre-intent verification hook only: a successful binding grants no landing
+// authority and never replaces any later check in the transaction.
 type PreIntentHeadBinder interface {
 	BindHeadsBeforeIntent(ctx context.Context, operation string, heads []string) ([]HeadCarrierBinding, error)
 }
@@ -62,13 +78,16 @@ func reportTransactionProgress(ctx context.Context, backend TransactionBackend, 
 	return nil
 }
 
+// TransactionStore is a held-descriptor, no-follow receipt store. Publication
+// is durable and no-clobber. It is not protection from a same-account writer.
 type TransactionStore interface {
 	Root() string
 	Acquire(context.Context) (func() error, error)
 	Recheck() error
 	Publish(string, []byte) error
 	Snapshot() (receipt.RootSnapshot, error)
-
+	// ReadRecord returns os.ErrNotExist only for initial record absence;
+	// identity, stability and unsafe-entry failures remain distinct.
 	ReadRecord(string) ([]byte, error)
 }
 
@@ -112,6 +131,8 @@ const (
 
 type NativeCorrelation struct{ PublicIntentSHA256, Phase string }
 
+// NonProjectingRequest is process-local sealed preparation. Bytes returns the
+// canonical request that the public owner must retain before Execute/Run.
 type NonProjectingRequest struct {
 	raw     string
 	request receipt.NativeRequest
@@ -123,6 +144,11 @@ func (n NonProjectingRequest) TransactionID() string {
 	return receipt.NativeTransactionID(n.request.PublicIntentSHA256, n.request.Phase)
 }
 
+// NonProjectingBackend is a distinct source-owned effect/history join. Admission
+// must verify canonical public custody/phase and policy, including the durable
+// exact request attachment, before every effect. History proves a complete
+// bounded operation DAG and actual request-tagged effect, never equal tips.
+// No concrete CLI or Stones/ON implementation is supplied by this package.
 type NonProjectingBackend interface {
 	AdmitNonProjecting(context.Context, Prepared, NonProjectingRequest) error
 	MoveNonProjecting(context.Context, NonProjectingRequest) error
@@ -183,6 +209,8 @@ func (t Transaction) PrepareNonProjecting(p Prepared, c NativeCorrelation) (NonP
 	return t.RestoreNonProjecting(p, raw)
 }
 
+// RestoreNonProjecting rejoins exact retained bytes, rather than minting a new
+// native identity after interruption. Source admission still runs before effect.
 func (t Transaction) RestoreNonProjecting(p Prepared, raw []byte) (NonProjectingRequest, error) {
 	r, err := receipt.DecodeNativeRequest(raw)
 	if err != nil {
@@ -214,7 +242,8 @@ type IntegratedCommit struct {
 type CheckResult struct {
 	Exit   int
 	Output []byte
-
+	// OutputReader transfers ownership, including when Check returns an error.
+	// It must not be combined with a nonnil Output slice.
 	OutputReader io.ReadCloser
 }
 
@@ -224,12 +253,15 @@ type PhysicalLeg struct {
 }
 
 type TransactionResult struct {
-	State                 string
-	Stage                 string
-	TransactionID         string
-	IntentPath            string
-	TerminalPath          string
-	IntentSHA256          string
+	State         string
+	Stage         string
+	TransactionID string
+	IntentPath    string
+	TerminalPath  string
+	IntentSHA256  string
+	// TerminalSHA256 binds the bytes linked by this run. State describes
+	// the run, which can still fail after those bytes become immutable.
+	TerminalSHA256        string
 	IntentPublished       bool
 	TerminalPublished     bool
 	Before                TransactionSnapshot
@@ -239,6 +271,9 @@ type TransactionResult struct {
 	CheckOutput           []byte
 	UnderLockMilliseconds int64
 	TotalMilliseconds     int64
+	// Largest amount a receipt timestamp was raised after a backward wall
+	// clock step. Local diagnostic only, separate from elapsed time.
+	MaxReceiptTimeAdjustment time.Duration `json:"-"`
 }
 
 type TransactionFailure struct {
@@ -265,24 +300,41 @@ func (e *TransactionFailure) Error() string {
 }
 func (e *TransactionFailure) Unwrap() error { return e.Cause }
 
+// StopsJJ reports whether err carries a refusal after which the transaction
+// runs no further Jujutsu call (bind.Failure for the retained-jj recheck: the
+// selected executable's bytes were just declared untrusted). Abort and hold
+// then take no terminal snapshot and publish no terminal: a qualified intent
+// already published stays the record, an unresolved hard hold.
 func StopsJJ(err error) bool {
 	var stop interface{ StopsJJ() bool }
 	return errors.As(err, &stop) && stop.StopsJJ()
 }
 
+// Transaction preserves the legacy intent/effect/terminal ordering. Heavy
+// qualification belongs before Run; legacy --check commands remain under the
+// cooperative lock until the separate durable-qualification route exists.
 type Transaction struct {
 	Backend TransactionBackend
 	Store   TransactionStore
 	Policy  receipt.ValidationPolicy
 	Node    string
 	Now     func() time.Time
-
+	// CheckOutput is caller-owned aggregate storage for prefixes and raw check
+	// output. Nil retains the byte-buffer compatibility path in the result.
 	CheckOutput io.Writer
-
+	// QualifiedTrainHeads, when nonnil, names the ordered heads that must be
+	// bound by a PreIntentHeadBinder before intent publication. Nil keeps the
+	// single-candidate behavior; a nonnil empty list refuses before the lock.
 	QualifiedTrainHeads []string
-
+	// Zero preserves legacy projection. Public observation requires the explicit
+	// closed PreserveWorkspacesMode plus its exact pre-effect native request.
 	Mode   TransactionMode
 	Native *NonProjectingRequest
+	// IntentSchema and TerminalSchema optionally override the non-projecting
+	// intent/terminal schema pair written by this transaction. When unset,
+	// 0.6.0 defaults to the existing v5 schemas. Mixed or unsupported pairs refuse.
+	IntentSchema   string
+	TerminalSchema string
 }
 
 type transactionRun struct {
@@ -291,6 +343,7 @@ type transactionRun struct {
 	p           Prepared
 	r           TransactionResult
 	qualified   string
+	recordTime  time.Time
 	checks      []generationVerification
 	merge       generationMerge
 	commits     []IntegratedCommit
@@ -331,6 +384,9 @@ func (t Transaction) Run(ctx context.Context, prepared Prepared) (result Transac
 		if _, ok := t.Backend.(NonProjectingBackend); !ok {
 			return result, &TransactionFailure{State: "REFUSED_BEFORE_MUTATION", Cause: errors.New("non-projecting native admission/effect/history owner required")}
 		}
+	}
+	if _, _, err := t.nonProjectingSchemas(); err != nil {
+		return result, &TransactionFailure{State: "REFUSED_BEFORE_MUTATION", Cause: err}
 	}
 	if t.Backend == nil || t.Store == nil || t.Store.Root() == "" {
 		return result, &TransactionFailure{State: "REFUSED_BEFORE_MUTATION", Cause: errors.New("native land transaction boundary unavailable")}
@@ -383,6 +439,12 @@ func (x *transactionRun) run() error {
 	}
 	x.r.Before, x.r.After = before, before
 	if err := x.expected(before, false); err != nil {
+		return x.failure(err)
+	}
+
+	prior := receipt.ProjectionTarget{LocalTrunk: before.Trunk, GitTrunk: before.Git,
+		DefaultParent: x.p.Request.ExpectedDefault, DefaultTarget: before.Default.Target}
+	if err := receipt.CheckGenerationSuccessor(x.t.Policy, prior, !x.nonProjecting(), x.t.QualifiedTrainHeads); err != nil {
 		return x.failure(err)
 	}
 	if x.nonProjecting() {
@@ -463,6 +525,10 @@ func (x *transactionRun) run() error {
 	}).Run(x.ctx)
 }
 
+// bindHeadsBeforeIntent runs the optional pre-intent verification hook. It is a
+// no-op without qualified heads. With them, it fails closed unless the backend
+// binds every requested head, in order, to the same commit. It runs before any
+// intent, terminal record, or mutation and grants no landing authority.
 func (x *transactionRun) bindHeadsBeforeIntent(operation string) error {
 	expected := x.t.QualifiedTrainHeads
 	if len(expected) == 0 {
@@ -546,6 +612,12 @@ func (x *transactionRun) consumeCheckOutput(index int, command string, checked C
 }
 
 func (x *transactionRun) publishIntent(intent []byte) error {
+
+	if !x.nonProjecting() {
+		if err := x.t.Backend.Recheck(x.ctx, "immediately before qualified intent"); err != nil {
+			return err
+		}
+	}
 	if err := reportTransactionProgress(x.ctx, x.t.Backend, "intent", x.r.TransactionID); err != nil {
 		return err
 	}
@@ -577,6 +649,12 @@ func (x *transactionRun) beforeMutation() error {
 	if err := x.scan(x.r.TransactionID); err != nil {
 		return err
 	}
+
+	if !x.nonProjecting() {
+		if err := x.checkProjectionSource("land.pre_move_source"); err != nil {
+			return err
+		}
+	}
 	if err := x.t.Backend.Recheck(x.ctx, "immediately before local trunk mutation"); err != nil {
 		return err
 	}
@@ -598,6 +676,14 @@ func (x *transactionRun) beforeMutation() error {
 		}
 	}
 	return nil
+}
+
+// These two additional checks sample the original physical default, even
+// after the bookmark moves. Attribute them separately from the four legacy
+// walk_ms phases. A clean sample never excludes a later external writer.
+func (x *transactionRun) checkProjectionSource(label string) error {
+	defer timing.Start(x.ctx, label)()
+	return x.t.Backend.CompareDefault(x.ctx, x.p.Request.ExpectedDefault)
 }
 
 func (x *transactionRun) mutate(before TransactionSnapshot) error {
@@ -631,6 +717,15 @@ func (x *transactionRun) mutate(before TransactionSnapshot) error {
 		return x.freshLanded()
 	}
 
+	if err := x.checkProjectionSource("land.pre_projection_source"); err != nil {
+		return err
+	}
+	if err := x.freshExpected(true); err != nil {
+		return err
+	}
+	if err := x.t.Store.Recheck(); err != nil {
+		return err
+	}
 	if err := x.t.Backend.ProjectDefault(x.ctx, before.Default.Target, x.p.Request.Candidate); err != nil {
 		return err
 	}
@@ -818,6 +913,22 @@ func (x *transactionRun) scan(exclude string) error {
 	if err != nil {
 		return err
 	}
+	if x.r.TerminalPublished {
+		// A clear inventory alone cannot prove that our pair survived, or
+		// that another valid pair did not replace it before the final scan.
+		var intent, terminal bool
+		for _, record := range snapshot.Records {
+			switch record.Name {
+			case x.r.TransactionID + ".intent.json":
+				intent = transactionHash(record.Raw) == x.r.IntentSHA256
+			case x.r.TransactionID + ".terminal.json":
+				terminal = transactionHash(record.Raw) == x.r.TerminalSHA256
+			}
+		}
+		if !intent || !terminal {
+			return errors.New("published transaction pair absent or changed")
+		}
+	}
 	if exclude != "" {
 		found := false
 		kept := make([]receipt.RootRecord, 0, len(snapshot.Records))
@@ -913,6 +1024,8 @@ func (x *transactionRun) abortPointers(s TransactionSnapshot) error {
 	return nil
 }
 
+// Only the current pair is considered here: resolving this abort must not
+// promote or dismiss a different pending transaction in the same root.
 func (x *transactionRun) validateOwnPair(proposedTerminal []byte) error {
 	defer timing.Start(x.ctx, "land.own_pair")()
 	if err := x.t.Store.Recheck(); err != nil {
@@ -990,6 +1103,22 @@ func clonePrepared(p Prepared) Prepared {
 }
 
 func (x *transactionRun) nonProjecting() bool { return x.t.Mode == PreserveWorkspacesMode }
+
+func (t Transaction) nonProjectingSchemas() (string, string, error) {
+	if t.Mode != PreserveWorkspacesMode {
+		if t.IntentSchema != "" || t.TerminalSchema != "" {
+			return "", "", errors.New("non-projecting schema override requires preserve_workspaces mode")
+		}
+		return "bifrost.trunk-generation-intent.v4", "bifrost.trunk-generation-receipt.v4", nil
+	}
+	if t.IntentSchema == "" && t.TerminalSchema == "" {
+		return receipt.NonProjectingIntentSchema, receipt.NonProjectingTerminalSchema, nil
+	}
+	if !receipt.NonProjectingSchemaPair(t.IntentSchema, t.TerminalSchema) {
+		return "", "", errors.New("non-projecting intent and terminal schemas must form an exact supported pair")
+	}
+	return t.IntentSchema, t.TerminalSchema, nil
+}
 func workspaceState(s TransactionWorkspace) receipt.GenerationWorkspaceState {
 	return receipt.GenerationWorkspaceState{Target: s.Target, Parents: generationArray(s.Parents), State: s.State, Conflict: s.Conflict, Bookmarks: generationArray(s.Bookmarks), Workspaces: generationArray(s.Workspaces), Descendants: generationArray(s.Descendants)}
 }
@@ -1027,6 +1156,12 @@ type NativeRecovery struct {
 	Chronology          []receipt.GenerationStep
 }
 
+// VerifyRetainedNonProjecting is read-only reconciliation of one exact original
+// request. It never checks/runs a new command, prepares another claim, moves a
+// line, publishes/replaces a terminal or repairs a workspace. A proven effect
+// with a missing/PARTIAL/UNKNOWN terminal is reported distinctly and remains a
+// receipt-root HOLD. Completed history is checked at its retained final op, so
+// later ordinary projected or non-projecting generations do not redirect it.
 func (t Transaction) VerifyRetainedNonProjecting(ctx context.Context, nativeRaw []byte, ref state.Reference) (result NativeRecovery, err error) {
 	if ctx == nil || t.Mode != PreserveWorkspacesMode || t.Store == nil || t.Backend == nil {
 		return result, errors.New("explicit non-projecting retained verifier unavailable")
@@ -1078,6 +1213,19 @@ func (t Transaction) VerifyRetainedNonProjecting(ctx context.Context, nativeRaw 
 	if err := state.Decode(intent, &original); err != nil {
 		return result, err
 	}
+	expectedTerminalSchema := receipt.NonProjectingTerminalFor(original.Schema)
+	if expectedTerminalSchema == "" {
+		return result, errors.New("unrecognized retained native intent schema")
+	}
+	if t.IntentSchema != "" || t.TerminalSchema != "" {
+		wantIntent, wantTerminal, err := t.nonProjectingSchemas()
+		if err != nil {
+			return result, err
+		}
+		if original.Schema != wantIntent || expectedTerminalSchema != wantTerminal {
+			return result, errors.New("retained native intent schema differs")
+		}
+	}
 	terminalName := id + ".terminal.json"
 	terminal, readErr := t.Store.ReadRecord(terminalName)
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
@@ -1090,7 +1238,7 @@ func (t Transaction) VerifyRetainedNonProjecting(ctx context.Context, nativeRaw 
 		if err := state.Decode(terminal, &retained); err != nil {
 			return result, err
 		}
-		if retained.Schema != receipt.NonProjectingTerminalSchema || retained.TransactionID != id || retained.Intent.Path != ref.Path || retained.Intent.SHA256 != ref.SHA256 || retained.NonProjecting == nil || !reflect.DeepEqual(*retained.NonProjecting, b) {
+		if retained.Schema != expectedTerminalSchema || retained.TransactionID != id || retained.Intent.Path != ref.Path || retained.Intent.SHA256 != ref.SHA256 || retained.NonProjecting == nil || !reflect.DeepEqual(*retained.NonProjecting, b) {
 			return result, errors.New("retained terminal native binding differs")
 		}
 		terminalState = retained.State

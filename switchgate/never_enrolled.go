@@ -16,6 +16,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// NeverEnrolledError reports a failed system check without record contents.
 type NeverEnrolledError struct{ Path, Check, Reason string }
 
 func (e *NeverEnrolledError) Error() string { return e.Reason + ": " + e.Path + ": " + e.Check }
@@ -44,6 +45,8 @@ type neverResidueRule struct {
 
 type neverResidueHook func(role, name string) (neverResidueRule, bool)
 
+// A source-owned adapter may classify inert metadata. Public exports leave
+// this hook nil; a name never authorizes reading a residue file's contents.
 var classifyNeverObserverResidue neverResidueHook
 
 type neverResidueRecord struct {
@@ -97,6 +100,8 @@ func neverDirectoryNames(dir *os.File, limit int) ([]string, error) {
 	return names, nil
 }
 
+// NeverEnrolledWitness retains a complete bounded root-custody observation.
+// It proves local integrity under the permanent-residue law, not authenticity.
 type NeverEnrolledWitness struct {
 	kind    string
 	dirs    []neverDirectory
@@ -179,6 +184,8 @@ type neverReader struct {
 	residue              neverResidueHook
 }
 
+// CaptureNeverEnrolled reads only the fixed permanent Stones namespaces.
+// There is no production environment or command-line path override.
 func CaptureNeverEnrolled(ctx context.Context, repositorySHA256 string) (*NeverEnrolledWitness, error) {
 	return (neverReader{etcParent: sysport.PhysicalSystemPath("/etc/kukunochi"), varParent: sysport.PhysicalSystemPath("/var/lib/kukunochi"), uid: 0, gid: 0, open: openRootOwned, root: "/", residue: classifyNeverObserverResidue}).capture(ctx, repositorySHA256)
 }

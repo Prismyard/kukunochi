@@ -13,6 +13,8 @@ import (
 const LocalBytePin = "local-byte-pin-v1"
 const LocalJJReceiptSchema = "kuku.local-tool-retention.v1"
 
+// LocalJJReceipt makes no package-signature or upstream provenance claim.
+// The operator selected these locally measured bytes for this node.
 type LocalJJReceipt struct {
 	Schema               string `json:"schema"`
 	Authority            bool   `json:"authority"`

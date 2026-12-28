@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+// Per-call admission limits for the pure gates. Wall encoding and tree-delta
+// completeness are independent of these limits.
 const (
 	scopeInputCountLimit  = 16 << 10
 	scopeSinglePathLimit  = 4 << 10
@@ -25,6 +27,8 @@ func (b *scopeBudget) takePath(p string) error {
 	return nil
 }
 
+// The pure gates use only a complete capture. I also checks in-flight deltas and
+// switch decisions while holding repository mutation serialization.
 func CheckCreate(s Snapshot, name string, scope []string) error {
 	if !s.valid {
 		return errors.New("incomplete Bough snapshot")
@@ -101,6 +105,9 @@ func (b *scopeBudget) checkPath(live []Live, path string, checkDescendants bool)
 	return nil
 }
 
+// Each formation already has a byte-sorted scope. For descendants, comparing
+// at most len(key) bytes makes every match for the slash-terminated prefix
+// equal. Both exact and prefix searches therefore use the same binary search.
 func (b *scopeBudget) search(live []Live, path, key string, descendants bool) error {
 	for i := range live {
 		scope := live[i].Formation.Scope
@@ -326,6 +333,8 @@ func validatePhaseProofs(i Intent, e Event) error {
 	return nil
 }
 
+// validateUpdate checks immutable endpoints and the phase predecessor. For a
+// diagnostic hold, origin is the last substantive phase of the same intent.
 func validateUpdate(v Live, origin string, u PhaseUpdate) error {
 	if len(u.Proofs) > 8 {
 		return errors.New("too many proof kinds")

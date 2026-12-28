@@ -17,6 +17,9 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// The immutable request inode is the cooperative sender/settler exclusion.
+// Settlement holds an exclusive lock. Census and disposition readers also
+// briefly probe exclusive access. None of these opens reserves a replay.
 type runnerRequestLock struct {
 	path     string
 	root     *os.Root
@@ -105,11 +108,16 @@ func (l *runnerRequestLock) Close() error {
 
 const OrphanSettlement = "settle-orphan-lease"
 
+// False historical cleanup flags mean "not asserted by the settler", not "never happened".
 func validOrphanSettlement(e RunnerLeaseCleanup) bool {
 	return e.SettledBy == OrphanSettlement && e.NodeAuthenticated && e.UnitLoadState == "not-found" && e.UnitActiveState == "inactive" && e.ReceivedAbsent &&
 		!e.MkdirAttempted && !e.ReceivedCreated && !e.RunAttempted && !e.UnitStopped && !e.ReceivedRemoved
 }
 
+// SettleOrphanRunnerLease closes only an existing ordinary local lease. The
+// trusted caller holds the node/reprofile fences and supplies fresh physical
+// path and authenticated unit observations. Both samples must prove absence;
+// no historical transport effect is inferred from the interrupted prefix.
 func SettleOrphanRunnerLease(directory, requestSHA, intentSHA, host string, node NodeBinding, receivedRoot string, observe func(RunnerLeaseIntent) (RunnerLeaseCleanup, error)) (RunnerLeaseRef, error) {
 	if !runnerHex(requestSHA, 64) || !runnerHex(intentSHA, 64) || observe == nil {
 		return RunnerLeaseRef{}, leaseError("settlement arguments")
@@ -166,6 +174,14 @@ func SettleOrphanRunnerLease(directory, requestSHA, intentSHA, host string, node
 	return w.Finish("CANCELLED", evidence)
 }
 
+// External runner-lease disposition sidecars.
+//
+// This surface decodes and strictly validates immutable external disposition
+// records stored in a sibling root outside trunk-guard, runner-leases, nightly,
+// guard-switch, and trunk-generations. Validation leaves the files untouched
+// but briefly contends for each request flock. It cannot change H1 status,
+// retention apply eligibility, original cleanup bytes, open liveness, capacity,
+// acquisition, or live crossings.
 const (
 	RunnerLeaseDispositionSchema   = "bifrost.guard-runner-lease-disposition.v1"
 	RunnerLeaseDispositionDir      = "runner-lease-dispositions"
@@ -198,11 +214,16 @@ func dispositionError(detail string) error {
 	return fmt.Errorf("%w: %s", ErrRunnerLeaseDisposition, detail)
 }
 
+// RunnerLeaseDispositionKey uniquely identifies one runner lease across the
+// two fixed guard namespaces (ordinary runner-leases and nightly/runner-leases).
 type RunnerLeaseDispositionKey struct {
 	Namespace     string
 	RequestSHA256 string
 }
 
+// RunnerLeaseDispositionAnchor pins the exact original immutable bytes and
+// identity of the target runner lease. Any drift, later intent/terminal, or
+// conflicting evidence voids the disposition.
 type RunnerLeaseDispositionAnchor struct {
 	Kind               string `json:"kind"`
 	RequestSHA256      string `json:"request_sha256"`
@@ -218,6 +239,9 @@ type RunnerLeaseDispositionAnchor struct {
 	CargoCleanupSHA256 string `json:"cargo_cleanup_sha256,omitempty"`
 }
 
+// RunnerLeaseDispositionApproval binds the recorded governance decision for
+// this external disposition without elevating the sidecar itself into live
+// crossing authority.
 type RunnerLeaseDispositionApproval struct {
 	Class      string `json:"class"`
 	Actor      string `json:"actor"`
@@ -225,6 +249,8 @@ type RunnerLeaseDispositionApproval struct {
 	ApprovedAt string `json:"approved_at"`
 }
 
+// RunnerLeaseDispositionCustody explicitly preserves original lease bytes,
+// closed cleanup=RETAINED status, open liveness status, and retention APPLY HOLD.
 type RunnerLeaseDispositionCustody struct {
 	OriginalBytesPinned      bool   `json:"original_bytes_pinned"`
 	OriginalCleanup          string `json:"original_cleanup"`
@@ -233,6 +259,9 @@ type RunnerLeaseDispositionCustody struct {
 	RequiresFreshObservation bool   `json:"requires_fresh_observation"`
 }
 
+// RunnerLeaseDisposition is an immutable, non-authoritative external sidecar
+// binding one runner lease in ordinary or nightly custody to its exact original
+// state anchor and approval provenance.
 type RunnerLeaseDisposition struct {
 	Schema        string                         `json:"schema"`
 	Authority     bool                           `json:"authority"`
@@ -245,6 +274,11 @@ type RunnerLeaseDisposition struct {
 	ObservedAt    string                         `json:"observed_at"`
 }
 
+// RunnerLeaseDispositionInput supplies the guard state root and sibling
+// disposition root to ValidateRunnerLeaseDispositions. When Files is nil, the
+// validator reads and custody-checks DispositionRoot directly; when Files is
+// non-nil, the caller supplies custody-sampled raw file bytes keyed by basename.
+// Now bounds every disposition in this batch. An empty batch needs no clock.
 type RunnerLeaseDispositionInput struct {
 	Now             time.Time
 	StateRoot       string
@@ -252,6 +286,9 @@ type RunnerLeaseDispositionInput struct {
 	Files           map[string][]byte
 }
 
+// RunnerLeaseDispositionValidation is the read-only result of validating all
+// external runner-lease dispositions. In this decoder/custody-only cut,
+// ChangesH1Status and ChangesRetentionApply are always false.
 type RunnerLeaseDispositionValidation struct {
 	Validated                  map[RunnerLeaseDispositionKey]RunnerLeaseDisposition
 	ClosedRetainedCount        int
@@ -261,10 +298,15 @@ type RunnerLeaseDispositionValidation struct {
 	subjects                   map[RunnerLeaseDispositionKey]RunnerLeaseSubject
 }
 
+// RunnerLeaseDispositionRoot constructs the versioned sibling disposition root
+// beneath a shared state base directory (strictly outside trunk-guard,
+// runner-leases, nightly, guard-switch, and trunk-generations).
 func RunnerLeaseDispositionRoot(stateBase string) string {
 	return filepath.Join(stateBase, RunnerLeaseDispositionDir, RunnerLeaseDispositionVersion)
 }
 
+// RunnerLeaseDispositionName returns the exact canonical filename for one
+// disposition sidecar bound to its namespace and request digest.
 func RunnerLeaseDispositionName(namespace, requestSHA string) (string, error) {
 	if !runnerHex(requestSHA, 64) {
 		return "", dispositionError("invalid request digest")
@@ -308,6 +350,9 @@ func pathsOverlap(a, b string) bool {
 	return a == b || strings.HasPrefix(a, b+string(filepath.Separator)) || strings.HasPrefix(b, a+string(filepath.Separator))
 }
 
+// ValidateRunnerLeaseDispositionRoot verifies that dispositionRoot is a clean,
+// symlink-free absolute path strictly outside stateRoot, trunk-guard,
+// runner-leases, nightly, guard-switch, and trunk-generations.
 func ValidateRunnerLeaseDispositionRoot(dispositionRoot, stateRoot string) error {
 	if err := checkNoSymlinkPath(stateRoot); err != nil {
 		return err
@@ -365,6 +410,8 @@ func validLeaseID(id string) bool {
 	return ok && runnerHex(manifest, 64) && runnerHex(nonce, 32)
 }
 
+// DecodeRunnerLeaseDisposition decodes and strictly validates one canonical
+// external runner-lease disposition JSON document.
 func DecodeRunnerLeaseDisposition(raw []byte) (RunnerLeaseDisposition, error) {
 	var d RunnerLeaseDisposition
 	if len(raw) == 0 || len(raw) > RunnerLeaseDispositionMaxBytes {
@@ -463,6 +510,9 @@ func DecodeRunnerLeaseDisposition(raw []byte) (RunnerLeaseDisposition, error) {
 	return d, nil
 }
 
+// ReadRunnerLeaseDispositions reads all immutable sidecar records beneath an
+// optional sibling dispositionRoot under strict directory and file custody. A
+// missing dispositionRoot returns an empty map and nil error.
 func ReadRunnerLeaseDispositions(dispositionRoot, stateRoot string) (map[string][]byte, error) {
 	if err := ValidateRunnerLeaseDispositionRoot(dispositionRoot, stateRoot); err != nil {
 		return nil, err
@@ -513,6 +563,9 @@ func ReadRunnerLeaseDispositions(dispositionRoot, stateRoot string) (map[string]
 	return files, nil
 }
 
+// Like the busy census, probe LOCK_EX|LOCK_NB so either kind of holder
+// prevents adjudication. This can briefly deny a sender or settler its lock.
+// Release immediately. A successful probe says nothing about future liveness.
 func probePinnedRequestFlock(root *os.Root, name string) (bool, error) {
 	pin, err := root.Lstat(name)
 	if err != nil || !requestIdentity(pin, pin) {
@@ -540,6 +593,11 @@ func probePinnedRequestFlock(root *os.Root, name string) (bool, error) {
 	return false, nil
 }
 
+// ValidateRunnerLeaseDispositions uses a brief exclusive request probe for
+// external runner-lease disposition sidecars across both ordinary and nightly
+// lease namespaces. Any malformed record, custody violation, live flock,
+// conflict, anchor drift, or later intent/terminal/evidence voids all
+// dispositions and returns an error.
 func ValidateRunnerLeaseDispositions(ctx context.Context, input RunnerLeaseDispositionInput) (RunnerLeaseDispositionValidation, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -823,6 +881,9 @@ func validateOneRunnerLeaseDisposition(leaseDir string, root *os.Root, d RunnerL
 	}
 }
 
+// RunnerLeaseSubject binds the exact lease and approval sampled by custody
+// validation. The request and intent digests cover the full daily controller
+// binding, plan, check, node and unit even for a single-check lane send.
 type RunnerLeaseSubject struct {
 	Key        RunnerLeaseDispositionKey
 	Original   RunnerLeaseDispositionAnchor
@@ -834,11 +895,18 @@ type RunnerLeaseSubject struct {
 	DailyRunID string
 }
 
+// RunnerLeaseDecision binds one sample to the digest of the full canonical
+// observer request (including nonce, phase and both journal identities).
+// A caller must supply a fresh request and bracket the sample under the
+// generation, queue and node fences. Time bounds do not make a nonce unique.
 type RunnerLeaseDecision struct {
 	Phase, RequestSHA256 string
 	StartedAt            time.Time
 }
 
+// RunnerLeaseObservation is supplied by the trusted sampler for this decision.
+// It must authenticate the node, approval and exact received path separately.
+// The external disposition cannot provide any of these observations.
 type RunnerLeaseObservation struct {
 	Decision                                        RunnerLeaseDecision
 	Subject                                         RunnerLeaseSubject
@@ -850,6 +918,8 @@ type RunnerLeaseObservation struct {
 	ReceivedSHA256                                  string
 }
 
+// MatchesReceived requires explicit signed custody of an open retained tree.
+// A missing digest on an open anchor can only mean physical absence.
 func (f RunnerLeaseObservation) MatchesReceived() bool {
 	r := f.Subject.Original
 	if r.ReceivedSHA256 != f.ReceivedSHA256 {
@@ -862,12 +932,19 @@ func (f RunnerLeaseObservation) MatchesReceived() bool {
 		r.Kind == RunnerLeaseAnchorClosedRetained && f.ReceivedState == "RETAINED"
 }
 
+// RunnerLeaseProjection describes the runner portion alone. Remaining retains
+// census order, including side locks and unadjudicated leases. No holder is
+// removed from the input, no terminal is published and retention stays held.
 type RunnerLeaseProjection struct {
 	Total     int
 	Remaining []string
 	Quiescent []RunnerLeaseDispositionKey
 }
 
+// ProjectRunnerLeases is the dormant shared LIVE and STARTED path. It always
+// samples the normal census and actual sibling files. No caller-supplied Files
+// map can authorize a status projection. A failed join voids the whole sample.
+// It is never called by the installed observation or recovery routes.
 func ProjectRunnerLeases(ctx context.Context, root string, decision RunnerLeaseDecision, now time.Time, facts []RunnerLeaseObservation) (RunnerLeaseProjection, error) {
 	var none RunnerLeaseProjection
 	if ctx == nil || !oneOf(decision.Phase, "LIVE", "STARTED") || !runnerHex(decision.RequestSHA256, 64) ||
@@ -911,6 +988,9 @@ func ProjectRunnerLeases(ctx context.Context, root string, decision RunnerLeaseD
 	return projection, nil
 }
 
+// Pure decision rule. Never subtract by request digest alone. In particular a
+// REQUEST_ONLY lease has no intent, hence no subject against which to verify
+// the unit and received path. It stays active even with an approved sidecar.
 func (v RunnerLeaseDispositionValidation) project(total int, active []string, decision RunnerLeaseDecision, now time.Time, facts []RunnerLeaseObservation) (RunnerLeaseProjection, error) {
 	var none RunnerLeaseProjection
 	seen := make(map[string]RunnerLeaseDispositionKey, len(facts))
@@ -960,6 +1040,9 @@ func (v RunnerLeaseDispositionValidation) project(total int, active []string, de
 	return out, nil
 }
 
+// Subjects returns the exact observed subjects in stable order. There is no
+// subject for REQUEST_ONLY. The returned values have no reference to the
+// validator's private map, even if its diagnostic fields were later modified.
 func (v RunnerLeaseDispositionValidation) Subjects() []RunnerLeaseSubject {
 	subjects := make([]RunnerLeaseSubject, 0, len(v.subjects))
 	for _, subject := range v.subjects {

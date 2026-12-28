@@ -124,6 +124,9 @@ func (s PredecessorStore) resolveQualifyingMembers(ctx context.Context, reader j
 	return members, hasPendingQualifying, nil
 }
 
+// RecheckQualifyingScope permits only the already LANDED oldest prefix while
+// checks run ahead of the queue. It constructs no seal and grants no fold:
+// RebindQueued still requires every predecessor and every full transition.
 func (s PredecessorStore) RecheckQualifyingScope(ctx context.Context, reader jj.Reader, captured *jj.LandingScope, p *plan.Plan, profile plan.Profile) (operation string, err error) {
 	if p == nil || (p.View().Predecessor == nil && p.View().PendingPredecessor == nil) {
 		return reader.RecheckLandingScope(ctx, captured)

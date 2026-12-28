@@ -41,6 +41,8 @@ const (
 	createViewObserved
 )
 
+// PublicBoughCreateCapture is a source-read input lifetime, not an effect
+// capability. Its private owner and complete view cannot be supplied in JSON.
 type PublicBoughCreateCapture struct {
 	owner           *PublicBoughObservation
 	anchor, name    string
@@ -353,6 +355,8 @@ func (o *PublicBoughObservation) createPhysical(ctx context.Context, reference, 
 	return nil
 }
 
+// PublicBoughCreateProof is evidence, not a constructor or an approval. The
+// native owner re-reads the bounded operation interval before accepting it.
 type PublicBoughCreateProof struct {
 	Schema                string                 `json:"schema"`
 	Roots                 boughpublic.Roots      `json:"roots"`
@@ -418,8 +422,17 @@ func (o *PublicBoughObservation) createOriginal(ctx context.Context, row boughpu
 	return snapshot, nil
 }
 
+// runPublicCreateMutator is the single launch site of the tagged native create.
+// Production always uses refcas.Mutator.Run; tests may wrap it to count actual
+// launch attempts independently of the resulting bookmark or operation tail.
 var runPublicCreateMutator = refcas.Mutator.Run
 
+// publicCreateConsumed records every create intent whose preparation has been
+// presented for its effect in this process. A second preparation for the same
+// intent, a copy or a reuse is refused before any launch, whatever the
+// operation log says. Registration happens on any presentation that names the
+// preparation's own observation and Store, including one later refused, so a
+// caller presents only after the durable initiation.
 var publicCreateConsumed sync.Map
 
 type publicCreateConsumption struct {
@@ -427,6 +440,10 @@ type publicCreateConsumption struct {
 	used bool
 }
 
+// PublicBoughCreatePreparation is a one-use, source-owned admission of the
+// exact durable reserved create request, made under the caller's held receipt
+// acquisition before initiation. It owns no store, lease or file. Copies share
+// one consumption state; presenting any copy spends all of them.
 type PublicBoughCreatePreparation struct {
 	consumption *publicCreateConsumption
 	owner       *PublicBoughObservation
@@ -443,6 +460,12 @@ type PublicBoughCreatePreparation struct {
 	predecessor string
 }
 
+// PreparePublicBoughCreate runs the native create admission on the exact
+// durable reserved request, under the caller's held acquisition and before
+// initiation. Any refusal here leaves the request reserved: nothing was
+// initiated. A reserved request whose recorded operation has changed stays
+// held (the v0.1.0 W2 ceiling): recovery requires the original operation and
+// no create cancellation is wired.
 func (o *PublicBoughObservation) PreparePublicBoughCreate(ctx context.Context, row boughpublic.Live, store *receipt.Store) (_ *PublicBoughCreatePreparation, err error) {
 	if o == nil || store == nil {
 		return nil, ErrPublicBoughObservation
@@ -509,6 +532,8 @@ func (o *PublicBoughObservation) PreparePublicBoughCreate(ctx context.Context, r
 	return &PublicBoughCreatePreparation{consumption: &publicCreateConsumption{}, owner: o, store: store, held: held, key: row.Key, intent: row.Intent, intentSHA: sha, formation: formation, wall: wall, base: row.Event.Base, epoch: row.Event.Epoch, sequence: sequence, predecessor: state.Digest(predecessor)}, nil
 }
 
+// consume spends the preparation before anything else is checked. It is
+// atomic and irreversible: a refusal after this point never makes it usable.
 func (p *PublicBoughCreatePreparation) consume(o *PublicBoughObservation, store *receipt.Store, row boughpublic.Live) error {
 	if p == nil || p.consumption == nil {
 		return errors.New("exact unused pre-initiation create admission required")
@@ -532,6 +557,15 @@ func (p *PublicBoughCreatePreparation) consume(o *PublicBoughObservation, store 
 	return nil
 }
 
+// CreatePublicBough is the sole native effect constructor. It runs once, after
+// durable initiation, with the exact unused preparation made before it. It
+// repeats no heavyweight admission which could strand a still-unlaunched
+// frame: no createPrimary, createView, physical check or BuildPortable runs
+// between the durable initiation and the launch.
+//
+// Any refusal, error or cancellation after initiation leaves a held
+// 'initiated' request (the v0.1.0 W1 ceiling). Nothing here withdraws,
+// retries or cancels it; only actual retained chronology can advance it.
 func (o *PublicBoughObservation) CreatePublicBough(ctx context.Context, prepared *PublicBoughCreatePreparation, row boughpublic.Live, store *receipt.Store) (_ []byte, err error) {
 	if o == nil || prepared == nil || store == nil {
 		return nil, ErrPublicBoughObservation
@@ -804,6 +838,9 @@ func (o *PublicBoughObservation) recoverPublicBoughCreate(ctx context.Context, r
 	return raw, nil
 }
 
+// Repository-only OFF reads cannot see sibling workspace locators. JJ must
+// confirm each missing root itself at the same operation with that one room
+// visible. Never infer a registered path from a name or expose the whole pool.
 func (o *PublicBoughObservation) publicRooms(ctx context.Context, operation string) ([]jj.RegisteredRoom, error) {
 	d := o.configuration.View()
 	reader := o.binding.Reader

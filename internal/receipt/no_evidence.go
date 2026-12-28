@@ -1,3 +1,4 @@
+// Package receipt owns read-only receipt-root observations.
 package receipt
 
 import (
@@ -16,6 +17,9 @@ var ErrUnsupportedEvidence = errors.New("receipt state requires validators outsi
 
 var ErrTerminalProjection = errors.New("validated terminal receipt cannot be projected")
 
+// TerminalProjection is the read-only subset of one validator-accepted
+// trunk-generation pair needed by downstream observers. It carries no
+// authority and makes no statement about the current repository.
 type TerminalProjection struct {
 	SchemaVersion      int                   `json:"schema_version"`
 	State              string                `json:"state"`
@@ -46,6 +50,11 @@ type TerminalIntent struct {
 
 type projectionObject map[string]json.RawMessage
 
+// ProjectTerminal extracts typed fields from a trunk-generation receipt pair
+// that the guard validator has already accepted. The checks here only make
+// projection fail closed when its required JSON shape is unavailable; they do
+// not replace receipt validation, authenticate the intent digest, or decide
+// whether a terminal state is admissible.
 func ProjectTerminal(intentBytes, terminalBytes []byte) (TerminalProjection, error) {
 	intent, err := decodeProjectionObject(intentBytes, "intent JSON shape")
 	if err != nil {
@@ -195,10 +204,16 @@ func projectionError(field string, cause error) error {
 	return fmt.Errorf("%w: %s", ErrTerminalProjection, field)
 }
 
+// ScanNoLocalEvidence implements only the closed absence branch. Unrelated
+// files (including .generation.lock) are ignored exactly as G's two qualified
+// globs ignore them. Any intent/terminal file, an invalid root, or an unreadable
+// listing fails closed for the caller before audit stdout is emitted.
 func ScanNoLocalEvidence(root string) (string, error) {
 	return scanNoLocalEvidence(root, nil)
 }
 
+// scanNoLocalEvidence's hook is a deterministic test seam at the only
+// pathname-to-descriptor transition. Production always passes nil.
 func scanNoLocalEvidence(root string, beforeOpen func()) (string, error) {
 	info, err := os.Lstat(root)
 	if errors.Is(err, os.ErrNotExist) {

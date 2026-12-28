@@ -5,6 +5,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// CaptureIdentity reuses the existing no-follow, retained-directory capture.
+// Its digest is the canonical settings.RepositoryIdentity, including its paths.
 func CaptureIdentity(root string) (IdentityFacts, error) {
 	captured, err := settings.CaptureRepositoryIdentity(root)
 	if err != nil {

@@ -9,6 +9,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// ChildAllocation permits one named private child directory while retaining the
+// actual held lock. A directory's link count is not a portable child census.
 type ChildAllocation struct {
 	lease   *Lease
 	name    string
@@ -67,6 +69,8 @@ func (l *Lease) allocationIdentityLocked(directoryLinks bool) error {
 	return nil
 }
 
+// BeginChildAllocation samples through the lease's own root descriptor. It
+// never creates a child, changes the lease, or grants a repository effect.
 func (l *Lease) BeginChildAllocation(name string, maxEntries int) (*ChildAllocation, error) {
 	if l == nil || name == "" || name == "." || name == ".." || name == ".generation.lock" || len(name) > 255 || strings.ContainsAny(name, "/\\\x00\r\n") || maxEntries < 1 || maxEntries > 4096 {
 		return nil, errors.New("invalid bounded child allocation")
@@ -92,6 +96,9 @@ func (l *Lease) BeginChildAllocation(name string, maxEntries int) (*ChildAllocat
 	return &ChildAllocation{lease: l, name: name, limit: maxEntries, before: before}, nil
 }
 
+// Recheck binds the complete before/after parent census to the actual held
+// descriptor, not a separately sampled lock path. Legacy Lease.Recheck retains
+// its original stricter directory-metadata contract.
 func (a *ChildAllocation) Recheck() error {
 	if a == nil || a.lease == nil {
 		return errors.New("child allocation unavailable")

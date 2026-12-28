@@ -35,6 +35,8 @@ func landContinuityHold(reason string, cause error) error {
 	return errors.Join(ErrPublicBoughLandContinuity, errors.New(reason), cause)
 }
 
+// PublicBoughLandCapture retains source-read inputs. No serialized value can
+// supply its owner, original checkpoint or complete native view.
 type PublicBoughLandCapture struct {
 	owner                   *PublicBoughObservation
 	anchor, operation, main string
@@ -291,6 +293,8 @@ func (o *PublicBoughObservation) RecheckLand(ctx context.Context, snapshot bough
 	return o.recheckLand(ctx, snapshot, row, capture)
 }
 
+// ErrLandRaced marks a recheck refusal that means only that another operation
+// changed the project while this land's checks ran.
 var ErrLandRaced = errors.New("another operation changed the project")
 
 func (o *PublicBoughObservation) recheckLand(ctx context.Context, snapshot boughpublic.Snapshot, row boughpublic.Live, capture *PublicBoughLandCapture) error {
@@ -364,6 +368,8 @@ func landPredecessorBinding(prior, row boughpublic.Live) error {
 	return nil
 }
 
+// The framed read only locates an intent. The shared retained reader then
+// proves its actual anchored completion and exact PreviousEvent association.
 func (o *PublicBoughObservation) landPredecessor(ctx context.Context, snapshot boughpublic.Snapshot, row boughpublic.Live) (boughpublic.Live, error) {
 	if row.Event.Phase == "complete" {
 		return row, nil
@@ -618,6 +624,9 @@ func (o *PublicBoughObservation) authenticateLandPredecessor(ctx context.Context
 	return endpoint.to, nil
 }
 
+// A fold's completed head is its successor, not the original Bough tip.
+// Both native effects must be re-proven by their original owners; a public
+// complete event or equal trees alone is not authorization for continued LAND.
 func (o *PublicBoughObservation) authenticateCompletedFold(ctx context.Context, prior boughpublic.Live, evidence *[]state.Reference) (_ string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -740,6 +749,8 @@ func landCheckRequest(base, head, candidate *bundle.PortableTree, row boughpubli
 		Expected: BoughCheckTree{Commit: candidate.Commit(), Tree: candidate.Tree(), ManifestSHA256: candidate.Digest()}, WallSets: [][]string{row.Wall.Checks}}
 }
 
+// LandQualification returns the original retained initialized qualification,
+// never a reconstructed or rerun replacement for an initiated operation.
 func (o *PublicBoughObservation) LandQualification(ctx context.Context, row boughpublic.Live) (_ []byte, err error) {
 	ctx, err = o.Context(ctx)
 	if err != nil {
@@ -826,6 +837,8 @@ func DecodePublicBoughLandProof(raw []byte) (PublicBoughLandProof, error) {
 	return proof, nil
 }
 
+// PublicBoughLandPreparation is a one-use source-owned admission made before
+// initiation. It owns no new store or file; the caller retains the acquisition.
 type PublicBoughLandPreparation struct {
 	mu                  sync.Mutex
 	owner               *PublicBoughObservation
@@ -932,6 +945,9 @@ func (o *PublicBoughObservation) PreparePublicBoughLand(ctx context.Context, row
 	return &PublicBoughLandPreparation{owner: o, store: store, file: file, intent: row.Intent, base: row.Event.Base, qualificationSHA256: state.Digest(qualification)}, nil
 }
 
+// MovePreparedPublicBough is called only once after durable initiation. It
+// repeats no heavyweight admission which could strand a still-unlaunched frame.
+// OS/capability failure after initiation is uncertain and never replayable.
 func (o *PublicBoughObservation) MovePreparedPublicBough(ctx context.Context, prepared *PublicBoughLandPreparation, row boughpublic.Live, store *receipt.Store) (_ []byte, err error) {
 	if o == nil || prepared == nil {
 		return nil, ErrPublicBoughObservation
@@ -1084,6 +1100,8 @@ func (o *PublicBoughObservation) landOperations(ctx context.Context, before, aft
 	return nil, errors.New("land DAG is missing, incomparable or beyond bounded history")
 }
 
+// Only the selected local/Git target fields may change. Preserve every other
+// row and all metadata, including non-Git remotes sharing the selected name.
 func landUnmovedBindings(rows []jj.BookmarkBinding, name string) []jj.BookmarkBinding {
 	result := make([]jj.BookmarkBinding, len(rows))
 	for index, row := range rows {

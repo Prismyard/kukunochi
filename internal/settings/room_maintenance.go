@@ -5,6 +5,8 @@ import (
 	"strings"
 )
 
+// RoomMaintenance selects bounded automatic repair of retained native lifecycle
+// journals. It is separate from pool use and from process-observer capability.
 type RoomMaintenance struct {
 	Enabled             bool   `json:"enabled"`
 	RecoverLandedTrains bool   `json:"recover_landed_trains"`

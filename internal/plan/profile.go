@@ -9,11 +9,14 @@ import (
 	"unicode/utf8"
 )
 
+// Check is argv, not a shell command. Execution belongs to qualification W5a.
 type Check struct {
 	Argv   []string `json:"argv"`
 	ID     string   `json:"id,omitempty"`
 	SHA256 string   `json:"sha256,omitempty"`
-
+	// ParallelSafe is a profile author's explicit assertion that this check
+	// may overlap other admitted checks on the same received tree and host.
+	// Unmarked checks run exclusively, even when lanes are enabled.
 	ParallelSafe bool `json:"parallel_safe,omitempty"`
 }
 
@@ -24,6 +27,8 @@ type CheckSet struct {
 	RequiresEnvironment bool    `json:"requires_environment,omitempty"`
 }
 
+// PathClass matches exact Paths or component-delimited Prefixes. Overlapping
+// classes select the union of their sets; an unmatched path selects the full set.
 type PathClass struct {
 	Name          string   `json:"name"`
 	Paths         []string `json:"paths"`
@@ -41,12 +46,15 @@ type Profile struct {
 	MaxStackDepth            int                  `json:"max_stack_depth,omitempty"`
 	QualificationConcurrency int                  `json:"qualification_concurrency,omitempty"`
 	TrainAllocatorRoot       string               `json:"train_allocator_root,omitempty"`
-
+	// ExecutionPath is pinned in the Profile digest. Nil denotes the exact
+	// legacy v1 environment, not an invitation to inherit ambient PATH.
 	ExecutionPath *string `json:"execution_path,omitempty"`
 }
 
 const LegacyExecutionPath = "/usr/bin:/bin"
 
+// ValidateExecutionPath admits only explicit absolute directory components.
+// Empty components, relative paths and control characters are never safe PATH.
 func ValidateExecutionPath(value string) error {
 	if value == "" || len(value) > 8192 || !utf8.ValidString(value) {
 		return invalid("Profile execution PATH is empty, invalid UTF-8 or oversized")
@@ -64,6 +72,8 @@ func ValidateExecutionPath(value string) error {
 	return nil
 }
 
+// ExecutionPath resolves the exact legacy constant only when the field was
+// absent in an older retained profile. It never reads the process environment.
 func ExecutionPath(profile Profile) (string, error) {
 	if profile.ExecutionPath == nil {
 		return LegacyExecutionPath, nil
@@ -80,6 +90,8 @@ type PathSelection struct {
 	CheckSets []string `json:"check_sets"`
 }
 
+// DefaultProfile is conservative metadata, not a claim that a suite ran. The
+// installed Profile must supply actual argv before qualification can execute it.
 func DefaultProfile() Profile {
 	return Profile{FullCheckSet: "full", CheckSets: []CheckSet{{Name: "full", Execution: "runner", Checks: []Check{}}}, Classes: []PathClass{}}
 }
@@ -310,6 +322,9 @@ func runnerSetCoveredByFull(full, set CheckSet, requiredIDs map[string]bool) boo
 	return true
 }
 
+// RequiredPathClasses derives the pinned validators for paths whose legacy
+// admission is closed. It reads only path names and Profile metadata; content
+// validation belongs to the declared check, never this package.
 func RequiredPathClasses(profile Profile, paths []string) ([]RequiredClass, error) {
 	canonical, err := canonicalProfile(profile)
 	if err != nil {
@@ -341,6 +356,8 @@ func RequiredPathClasses(profile Profile, paths []string) ([]RequiredClass, erro
 
 const OrdinaryTrainOnly = "ordinary-train-only"
 
+// DirectRouteRestricted uses the effective profile's component-delimited
+// classes. Typed planning remains admitted; only direct/local routes use it.
 func DirectRouteRestricted(profile Profile, path string) bool {
 	for _, class := range profile.Classes {
 		if class.DirectRoute != OrdinaryTrainOnly {

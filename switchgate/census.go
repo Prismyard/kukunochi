@@ -6,6 +6,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// RequireLocalTarget is a necessary local-target fence, not full admission.
+// Integration must also enforce the repository decision and the line verdict.
 func RequireLocalTarget(line LineVerdict) error {
 	if line.Disposition == "LOCAL_TARGET" {
 		return nil
@@ -54,6 +56,8 @@ type lineSource struct {
 	local    *LocalBoughFacts
 }
 
+// lineVerdicts reconciles independently captured local identities with signed
+// enrollment metadata. It never constructs local facts from enrollment data.
 func lineVerdicts(in Inputs, lock *Lock, p *Project) []LineVerdict {
 	lines := map[string]lineSource{"trunk": {line: EnrollmentLine{LineID: "trunk", Bookmark: in.Settings.Primary}}}
 	enrollmentCode, enrollmentReason := "", ""

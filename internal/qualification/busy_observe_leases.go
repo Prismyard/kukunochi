@@ -12,6 +12,11 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// ObserveRunnerLeases samples both reservation namespaces below an existing
+// trunk-guard root. Caller holds the generation fence throughout. Missing
+// optional directories are allowed. No recovery, durability sync or send.
+// Active IDs are relative namespace/request SHA pairs in directory/name
+// order. Side lock names are opaque. Return only a digest for correlation.
 func ObserveRunnerLeases(ctx context.Context, stateRoot string) (total int, activeIDs []string, err error) {
 	if err = ctx.Err(); err != nil {
 		return 0, nil, err
@@ -79,6 +84,8 @@ func ObserveRunnerLeases(ctx context.Context, stateRoot string) (total int, acti
 	return total, activeIDs, nil
 }
 
+// Probe only the pinned inode, never create or truncate. The request
+// reservation itself is the sender's lock. Open one descriptor at a time.
 func (d *busyDirectory) probe(name string) (bool, error) {
 	f, err := d.root.OpenFile(name, os.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -203,6 +210,8 @@ func (d *busyDirectory) runnerInventory(ctx context.Context, label string) (int,
 	return len(requests), active, nil
 }
 
+// Profile-independent fields only. Old requests need not match today's
+// compiled profile. DecodeRunnerRequest already verifies the daily binding.
 func validateBusyRequest(r RunnerRequest) error {
 	if r.Schema != RunnerRequestSchema || !runnerHex(r.PlanSHA256, 64) || !runnerHex(r.ProfileSHA256, 64) ||
 		!runnerHex(r.CheckSetSHA256, 64) || !runnerHex(r.Commit, 40) || !runnerHex(r.Tree, 40) ||

@@ -8,8 +8,12 @@ import (
 	"syscall"
 )
 
+// HeldLease borrows one existing registrar acquisition. It cannot acquire or
+// release the lock, and remains invalid after its owning release runs.
 type HeldLease struct{ lease *creationLease }
 
+// AcquireHeld keeps release ownership with the caller while exposing a sampled
+// capability and the borrowed descriptor for children that inherit the lock.
 func AcquireHeld(ctx context.Context, lockRoot, repository, workspaceRoot string) (func(), *HeldLease, error) {
 	if !abs(lockRoot) || !abs(repository) || !abs(workspaceRoot) || !disjoint(lockRoot, repository) || !disjoint(lockRoot, workspaceRoot) {
 		return nil, nil, errors.New("registrar lock roots are invalid or overlap")
@@ -26,6 +30,7 @@ func AcquireHeld(ctx context.Context, lockRoot, repository, workspaceRoot string
 	return l.Close, held, nil
 }
 
+// File is borrowed. A consumer must never close it or unlock its flock.
 func (h *HeldLease) File() *os.File {
 	if h == nil || h.lease == nil {
 		return nil

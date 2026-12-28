@@ -1,5 +1,7 @@
 //go:build linux || darwin
 
+// flock(2) is a BSD call and has the same meaning on macOS: the lock belongs
+// to the open file description and is released when it is closed.
 package boughpublic
 
 import (

@@ -50,6 +50,8 @@ func (r Reference) Read(max int64) ([]byte, error) {
 	return raw, nil
 }
 
+// Decode rejects duplicate keys at every depth before decoding typed UTF-8 JSON.
+// unknown fields are a refusal for closed record shapes.
 func Decode(raw []byte, value any) error {
 	if !utf8.Valid(raw) {
 		return errors.New("record is not UTF-8")
@@ -75,6 +77,9 @@ func Decode(raw []byte, value any) error {
 	return d.Decode(value)
 }
 
+// exactShape runs before encoding/json's case-insensitive struct matching.
+// Pointer/interface fields explicitly admit null. omitempty marks an optional
+// key, not a case alias. RawMessage is an intentionally open JSON subtree.
 func exactShape(value any, t reflect.Type) error {
 	if t == reflect.TypeOf(json.RawMessage{}) {
 		return nil

@@ -21,7 +21,8 @@ func decodeCapture(raw []byte) (object, error) {
 	}
 	d := json.NewDecoder(bytes.NewReader(raw[:len(raw)-1]))
 	d.UseNumber()
-
+	// Retain insertion order separately: Python parses the complete object
+	// (including its duplicate hook), checks schema, then traverses its shape.
 	type node struct {
 		v        any
 		children []*node
@@ -151,6 +152,8 @@ func decodeCapture(raw []byte) (object, error) {
 	return o, nil
 }
 
+// RecheckBytes retains no caller-owned slice. It decodes a complete canonical
+// capture, then uses the scoped config-capture equality against a fresh capture.
 func (c ConfigSource) RecheckBytes(workspace, profile string, raw []byte) ([]byte, error) {
 	expected, err := decodeCapture(raw)
 	if err != nil {
@@ -173,6 +176,11 @@ func (c ConfigSource) RecheckBytes(workspace, profile string, raw []byte) ([]byt
 	return emit(captureResult("recheck", current))
 }
 
+// JJ may atomically rewrite an existing config ID with identical bytes when a
+// config home first encounters it. Only these identity-source records permit
+// an inode change. Keep the device, path, content and all resolved secure-entry
+// captures strict, and keep the original stat identity in emitted evidence.
+// The projection also accepts captures retained before this comparison rule.
 func configCaptureEqual(a, b object) bool {
 	return captureEqual(configCaptureProjection(a), configCaptureProjection(b))
 }
@@ -215,6 +223,8 @@ func configCaptureProjection(v object) object {
 	return out
 }
 
+// Python compares parsed captures, where bool is an integer subtype. Preserve
+// that predicate without rounding any inode or integer through float64.
 func captureEqual(a, b any) bool {
 	if x, ok := a.(object); ok {
 		y, ok := b.(object)

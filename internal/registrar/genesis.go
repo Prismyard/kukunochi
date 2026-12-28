@@ -34,6 +34,8 @@ type checkoutFrame struct {
 	Parts         []checkoutPart
 }
 
+// checkoutState observes the default's physical working-copy state without
+// running a snapshotting jj command in it. It pins file bytes and identity.
 func checkoutState(repository string) (checkoutFrame, error) {
 	var result checkoutFrame
 	root, info, err := state.OpenReadRoot(filepath.Join(repository, ".jj", "working_copy"))
@@ -95,6 +97,9 @@ func sortCheckout(parts []checkoutPart) {
 	}
 }
 
+// genesisAllocator runs only with the outer generation lock and registrar lock
+// held. It never snapshots the existing default checkout. Any partial effect
+// keeps a durable HOLD and requires explicit reconciliation.
 func genesisAllocator(ctx context.Context, c Config, bound string, rows map[string]row, cards *state.Store, pool os.FileInfo) (string, map[string]row, error) {
 	refuseGenesis := func(e error) (string, map[string]row, error) { return "", nil, fail("ALLOCATOR_GENESIS", e) }
 	name := allocatorName(c)

@@ -1,3 +1,5 @@
+// Package roompool contains filesystem-only room reuse proofs. It grants no
+// lifecycle authority and performs no Jujutsu operations.
 package roompool
 
 import (

@@ -7,6 +7,8 @@ import (
 	"sort"
 )
 
+// MaxBatchTips and MaxBatchConcurrency bound both retained evidence and the
+// expensive work admitted by one batch. Each tip remains subject to MaxBytes.
 const (
 	MaxBatchTips        = 64
 	MaxBatchConcurrency = 16
@@ -25,6 +27,9 @@ var (
 	ErrBatchOperation   = errors.New("qualification batch scope operations diverged")
 )
 
+// BatchRequest describes one independently qualified tip. TipID is the exact
+// lowercase 40-hex commit ID. Input order is not significant: PrepareBatch
+// sorts requests by TipID before it invokes any qualifier or retains evidence.
 type BatchRequest struct {
 	TipID   string
 	Scope   *Scope
@@ -36,6 +41,9 @@ type preparedTip struct {
 	seal *Seal
 }
 
+// PreparedBatch is an immutable in-process set of independently GREEN tips.
+// It retains seals, but no payload aliases or qualifier callback. Its only
+// constructor is PrepareBatch, so callers cannot reorder or replace its tips.
 type PreparedBatch struct {
 	tips []preparedTip
 }
@@ -47,6 +55,7 @@ func (b *PreparedBatch) Len() int {
 	return len(b.tips)
 }
 
+// TipIDs returns a copy in canonical lexical order.
 func (b *PreparedBatch) TipIDs() []string {
 	if b == nil {
 		return nil
@@ -58,6 +67,9 @@ func (b *PreparedBatch) TipIDs() []string {
 	return ids
 }
 
+// BatchFoldItem is the immutable view supplied to the one batch fold. Its
+// current operation is freshly rechecked; its Seal retains the captured
+// operation and exact qualified request/result.
 type BatchFoldItem struct {
 	tipID     string
 	operation string
@@ -68,8 +80,17 @@ func (i BatchFoldItem) TipID() string            { return i.tipID }
 func (i BatchFoldItem) CurrentOperation() string { return i.operation }
 func (i BatchFoldItem) Seal() *Seal              { return i.seal }
 
+// BatchFold consumes all tips once, in canonical TipID order, while the
+// caller's cooperative generation lock is held. It is not itself a landing,
+// receipt, authority decision, or lock implementation.
 type BatchFold func(ctx context.Context, tips []BatchFoldItem) error
 
+// PrepareBatch validates the complete batch before invoking any qualifier,
+// copies every payload, establishes canonical TipID order, and runs expensive
+// qualification with at most concurrency callbacks active. It acquires no lock
+// and performs no repository recheck. If multiple tips fail, the error for the
+// lexically first TipID is returned, independent of completion order. Qualify
+// must be safe for that many concurrent invocations, or concurrency must be 1.
 func PrepareBatch(ctx context.Context, requests []BatchRequest, concurrency int, qualify Qualifier) (*PreparedBatch, error) {
 	if len(requests) == 0 {
 		return nil, ErrBatchEmpty
@@ -147,6 +168,10 @@ func buildPreparedBatch(ordered []BatchRequest, seals []*Seal, errs []error) (*P
 	return prepared, nil
 }
 
+// GuardedBatchFold acquires once and releases on every path after a successful
+// acquisition. With the lock held it first verifies every immutable payload
+// and seal, then rechecks every bound LandingScope, then invokes fold exactly
+// once. It has no qualifier callback to retry under the lock.
 func GuardedBatchFold(ctx context.Context, prepared *PreparedBatch, current []BatchRequest, acquire Acquire, fold BatchFold) (err error) {
 	if acquire == nil || fold == nil {
 		return ErrFoldBoundary
@@ -218,6 +243,8 @@ func GuardedBatchFold(ctx context.Context, prepared *PreparedBatch, current []Ba
 	return fold(ctx, items)
 }
 
+// QualifyAndFoldBatch is the combined path for callers that do not retain a
+// PreparedBatch. All qualifiers finish before the one acquisition.
 func QualifyAndFoldBatch(ctx context.Context, requests []BatchRequest, concurrency int, qualify Qualifier, acquire Acquire, fold BatchFold) error {
 	if acquire == nil || fold == nil {
 		return ErrFoldBoundary
@@ -229,6 +256,10 @@ func QualifyAndFoldBatch(ctx context.Context, requests []BatchRequest, concurren
 	return GuardedBatchFold(ctx, prepared, requests, acquire, fold)
 }
 
+// canonicalBatchRequests returns a canonical view. Preparation requests are
+// fully validated and copied before workers start. Current requests retain
+// their live payload slice headers; Verify validates their scope and size under
+// the lock and detects changes made after qualification or during acquisition.
 func canonicalBatchRequests(requests []BatchRequest, prepare bool) ([]BatchRequest, error) {
 	if len(requests) == 0 {
 		return nil, ErrBatchEmpty

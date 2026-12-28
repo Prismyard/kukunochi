@@ -15,6 +15,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/kukunext"
 )
 
+// The experiment is deliberately outside config/profile discovery and the
+// scheduler. Every byte used by a command has to be named by the caller.
 type nextOptions map[string]string
 
 func parseNext(verb string, args []string) (nextOptions, bool) {
@@ -107,6 +109,8 @@ func (o nextOptions) integer(key string, fallback int) int {
 	return n
 }
 
+// nextConsume releases a result only after a complete read of the same
+// regular file. Holding the descriptor does not freeze its contents.
 func nextConsume(ctx context.Context, name, path string, limit int64, use func(io.Reader, int64) error) error {
 	bad := fmt.Errorf("--%s requires a stable regular file of 1 to %d bytes", name, limit)
 	if ctx.Err() != nil {
@@ -349,6 +353,7 @@ func runNext(ctx context.Context, args []string, out, diag io.Writer) int {
 	return code
 }
 
+// Fabricated pins and line numbers make a portable, directly editable input.
 func nextExample() kukunext.Snapshot {
 	pin := strings.Repeat
 	s := kukunext.Snapshot{Schema: kukunext.SnapshotSchema, Base: pin("a", 40), Operation: pin("b", 128), ProfileSHA256: pin("c", 64), ToolchainSHA256: pin("d", 64)}

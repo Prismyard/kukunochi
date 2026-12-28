@@ -26,6 +26,8 @@ const (
 	parentsTemplate = `parents.map(|p| p.commit_id()).join("\n")`
 )
 
+// ReadOnly is satisfied by jj.Reader. No mutation or general process callback
+// is available to the engine; tests can supply a closed observation transcript.
 type ReadOnly interface {
 	Query(context.Context, string, string, ...string) ([]byte, error)
 	CaptureOperation(context.Context, string) (string, error)
@@ -42,7 +44,10 @@ type Hooks struct {
 	NoNetworkTracking    func(context.Context, string) error
 	HistoricalMainMarker func(context.Context, string, string) error
 	TreeID               func(context.Context, string, string) (string, error)
-
+	// PublicCallerClean compares the actual caller with its own exact target,
+	// without snapshotting. PublicWorkspaceInputs admits the complete immutable,
+	// conflict-free input census under the public profile/reservation policy.
+	// Neither hook may fabricate the legacy stepped-off candidate child.
 	PublicCallerClean     func(context.Context, Observation) error
 	PublicWorkspaceInputs func(context.Context, string, []receipt.GenerationWorkspace) error
 }
@@ -60,11 +65,13 @@ type Observer struct {
 	PrimaryReference   string
 	PrimaryAliasConfig string
 	SkipHistoricalMain bool
-
+	// DirectRouteRestricted is supplied by the effective qualification profile.
+	// ObservePlan keeps typed admission; ordinary Observe refuses before effects.
 	DirectRouteRestricted func(string) bool
 
 	DirectRouteRemedy string
-
+	// A queued plan observes the physical canonical base separately from the
+	// future composition base. It never substitutes a working-copy or op view.
 	PhysicalBase string
 }
 
@@ -109,6 +116,11 @@ type publicObservation struct {
 	fold           *foldCustody
 }
 
+// foldCustody is the typed, source-owned authority for one composed fold
+// candidate that carries no bookmark. Only PublicBoughBackend.PrepareFold
+// builds it, from a *PreparedFold, and only observeFold accepts it. It is
+// sealed into the private public observation and the prepared digest. It is
+// never decoded from persisted bytes, so recovery cannot mint it.
 type foldCustody struct {
 	Intent         boughpublic.Intent
 	Record         state.Reference
@@ -179,10 +191,15 @@ type engine struct {
 	fold             *foldCustody
 }
 
+// Observe runs land's full read-only qualification, in oracle order, through
+// its preflight endpoint. A non-preflight request can be prepared for a typed
+// plan, but this API never grants landing authority or enters the lock half.
 func (o Observer) Observe(ctx context.Context, request Request) (Result, error) {
 	return o.observe(ctx, request, false)
 }
 
+// ObservePlan leaves check-set selection to the typed Profile layer. Only this
+// new-form entry admits zero explicit checks; legacy Observe never does.
 func (o Observer) ObservePlan(ctx context.Context, request Request) (Result, error) {
 	return o.observe(ctx, request, true)
 }
@@ -191,6 +208,9 @@ func (o Observer) observe(ctx context.Context, request Request, plan bool) (Resu
 	return o.observeMode(ctx, request, plan, false, nil)
 }
 
+// ObserveNonProjecting is a separate public clean-caller admission path. Its
+// private seal is required by the native non-projecting transaction; ordinary
+// Observe/ObservePlan retain the stepped-off caller and projection laws.
 func (o Observer) ObserveNonProjecting(ctx context.Context, request Request) (Result, error) {
 	if o.Hooks.PublicCallerClean == nil || o.Hooks.PublicWorkspaceInputs == nil {
 		return Result{}, refused("public caller and workspace admission owners required")
@@ -198,6 +218,10 @@ func (o Observer) ObserveNonProjecting(ctx context.Context, request Request) (Re
 	return o.observeMode(ctx, request, false, true, nil)
 }
 
+// observeFold is the only route that may admit a carrier-free candidate. It is
+// unexported and takes the typed custody PublicBoughBackend.PrepareFold builds
+// from a source-owned *PreparedFold; the candidate must then carry no local
+// bookmark at all. Every other route keeps the namespaced carrier law.
 func (o Observer) observeFold(ctx context.Context, request Request, fold *foldCustody) (Result, error) {
 	if !fold.complete() {
 		return Result{}, refused("complete typed fold custody required")
@@ -353,6 +377,8 @@ func (e *engine) run() error {
 	return e.recheck("before successful preflight result")
 }
 
+// foldBinding proves the observed candidate is exactly its sealed typed fold
+// custody: repository, candidate, ordered parents [main, Bough] and tree.
 func (e *engine) foldBinding() error {
 	f, o, r := e.fold, e.p.Observation, e.p.Request
 	if !e.public || o.public == nil || o.public.fold == nil || *o.public.fold != *f {
@@ -852,6 +878,9 @@ func (e *engine) topology() error {
 	return nil
 }
 
+// This named divergence is an ancestor bookmark census, never a path check:
+// docs/evidence/notes is legal, an evidence/x ancestor is not. Already-landed
+// ancestry is excluded so the refusal concerns only commits being introduced.
 func (e *engine) incomingNamespaceCensus() error {
 	r := e.p.Request
 	raw, err := e.log("ancestors(commit_id("+r.Candidate+")) ~ ancestors(commit_id("+r.ExpectedTrunk+"))", `json(local_bookmarks.map(|b| b.name())) ++ "\n"`)

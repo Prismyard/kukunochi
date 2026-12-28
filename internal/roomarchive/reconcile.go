@@ -53,6 +53,13 @@ var alwaysLiveMarkerSuffixes = []string{
 	".returning",
 }
 
+// MigrateConfig configures bounded, idempotent scanning, ingest, verification,
+// and optional reader-aware pruning of historical room-lifecycle files.
+//
+// Live operational files (.json cards, .creation-op, .retiring, .hold,
+// .releasing, .burying-*, pool .lease/.pooled/.free/.returning, unresolved
+// graveyard INTENT-only dirs, and unpurged graveyard room/ dirs) are NEVER
+// pruned or modified.
 type MigrateConfig struct {
 	CardsDir        string
 	WorkspacesDir   string
@@ -60,30 +67,54 @@ type MigrateConfig struct {
 	BookmarksDir    string
 	RetiredCardsDir string
 
+	// RepositoryID optionally supplies a canonical repository identity digest
+	// (or repository path to digest) used as a fallback when migrating pool
+	// .returned-<12hex> return ledgers that carry neither repository_id nor
+	// free.jj_repo_pointer_sha256.
 	RepositoryID string
 
+	// Prune enables reader-aware removal of historical files ONLY when:
+	//   1. Store implements DurablePruneStore with Durable() == true;
+	//   2. Fresh Store.Verify(ctx, ack) == nil succeeds for every record from the file;
+	//   3. No live sibling/intent/hold/workspace fence blocks removal;
+	//   4. PruneGrace has elapsed since the artifact's terminal timestamp;
+	//   5. Exact no-follow custody and SHA-256 re-checks pass immediately before unlink.
 	Prune bool
 
+	// PruneGrace is the reader-aware delay before pruning verified historical files.
+	// Zero defaults to DefaultPruneGraceSeconds (300s) unless AllowZeroPruneGrace is true.
 	PruneGrace          time.Duration
 	AllowZeroPruneGrace bool
 
+	// LiveWorkspaceCheck optionally checks whether workspaceName is still registered
+	// or live. Returning true or a non-nil error blocks pruning (fail closed).
 	LiveWorkspaceCheck func(workspaceName string) (bool, error)
 
+	// Bounded per-run scan, ingest, aggregate byte, and report-item budgets.
+	// Zero values use safe bounded defaults (DefaultMaxScanEntries,
+	// DefaultMaxIngestEntries, DefaultMaxBytesPerRun, DefaultMaxReportItems).
+	// Negative values fail closed with ErrArchiveInvalid.
 	MaxScanEntries   int
 	MaxIngestEntries int
 	MaxBytesPerRun   int64
 	MaxReportItems   int
 
+	// StartAfter optionally resumes a prior truncated Reconciler.Run from
+	// MigrateReport.NextCursor to make fair bounded progress across all entries
+	// without duplicates or omissions.
 	StartAfter string
 
+	// Now supplies the reference clock (defaults to time.Now when nil).
 	Now func() time.Time
 }
 
+// MigrateError captures one non-fatal file/entry failure encountered during migration.
 type MigrateError struct {
 	Path string `json:"path"`
 	Err  string `json:"error"`
 }
 
+// MigrateReport summarizes one bounded, idempotent Reconciler.Run pass.
 type MigrateReport struct {
 	Scanned             int64          `json:"scanned"`
 	Ingested            int64          `json:"ingested"`
@@ -200,11 +231,15 @@ func parseReconcileCursor(cursor string) (stageIdx int, entryAfter string, err e
 	}
 }
 
+// Reconciler scans historical room-lifecycle directories in bounded batches,
+// ingests exact bytes into a Store idempotently, verifies committed read-backs,
+// and optionally performs reader-aware pruning when backed by a durable Store.
 type Reconciler struct {
 	store Store
 	cfg   MigrateConfig
 }
 
+// NewReconciler creates a Reconciler for store and cfg.
 func NewReconciler(store Store, cfg MigrateConfig) *Reconciler {
 	return &Reconciler{store: store, cfg: cfg}
 }
@@ -237,6 +272,10 @@ func requireDurablePruneStore(store Store) error {
 	return nil
 }
 
+// Run performs one bounded, idempotent scan -> parse -> Ingest -> Verify ->
+// optional prune pass. If cfg.Prune is true and store is non-durable (e.g.
+// MemoryStore or remote BackendLibSQL), Run fails closed immediately with
+// ErrNonDurableStore without modifying any file on disk.
 func (r *Reconciler) Run(ctx context.Context) (MigrateReport, error) {
 	if err := ctx.Err(); err != nil {
 		return MigrateReport{}, err
@@ -304,6 +343,18 @@ func (r *Reconciler) Run(ctx context.Context) (MigrateReport, error) {
 	return report, nil
 }
 
+// PruneVerifiedFile requires positive exact source-file closure before unlink:
+//  1. store MUST implement DurablePruneStore with Durable() == true;
+//  2. target name MUST NOT be a live marker or have live room siblings;
+//  3. target file bytes are safely re-read via no-follow os.Root (regular 0444),
+//     its SHA-256 MUST equal expectedFileSHA256, and classifying/canonicalizing
+//     those exact bytes MUST derive an exact (Kind, CanonicalKey, ContentSHA256)
+//     matching ack;
+//  4. fresh Store.Verify(ctx, ack) AND Store.Lookup(ctx, ack.Key) MUST prove the
+//     committed row matches ack.Sequence, expectedFileSHA256, exact file bytes,
+//     and original filename/digest provenance;
+//  5. TOCTOU-safe custody + SHA-256 re-check passes immediately before unlink,
+//     parent directory fsync, and idempotent RecordPrune.
 func PruneVerifiedFile(ctx context.Context, store Store, dir, name string, ack Ack, expectedFileSHA256 string, now time.Time) (PruneProof, error) {
 	if err := ctx.Err(); err != nil {
 		return PruneProof{}, err
@@ -1931,6 +1982,10 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// listRootNamesPage reads directory entries in bounded Readdirnames batches
+// (never Readdirnames(-1)) and keeps only a bounded O(limit) max-heap of the
+// lexicographically smallest entry names strictly greater than startAfter.
+// The optional observe callback sees each directory entry name during streaming.
 func listRootNamesPage(root *os.Root, startAfter string, limit int, observe func(string)) ([]string, bool, error) {
 	if limit <= 0 {
 		return nil, false, nil

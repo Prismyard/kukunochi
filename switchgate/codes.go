@@ -6,8 +6,12 @@ import (
 	"strconv"
 )
 
+// switchSetupUnavailable is the one remedy for every refusal whose cure is to
+// write or repair the machine switch. This build ships no tool that does it.
 const switchSetupUnavailable = "the machine switch has no setup tool in this build"
 
+// Refusal preserves the CLI's stable code/reason/fix envelope. Codes are values,
+// rather than exported identifiers tied to a particular provider.
 type Refusal struct {
 	Code   string `json:"code"`
 	Reason string `json:"reason"`

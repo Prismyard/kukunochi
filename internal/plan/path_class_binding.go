@@ -2,12 +2,18 @@ package plan
 
 import "reflect"
 
+// PathClassBinding is build-owned policy, not an argv or environment input.
+// Disabled bindings contribute no class, check, or digest bytes. An enabled
+// binding installs one required validator set into the existing Profile format.
 type PathClassBinding struct {
 	Enabled  bool
 	Class    PathClass
 	CheckSet CheckSet
 }
 
+// BindPathClasses resolves source bindings before planning, qualification,
+// recovery and landing. It never replaces a differently bound class or set.
+// Validator content and execution remain outside the guard's path classifier.
 func BindPathClasses(input Profile, bindings []PathClassBinding) (Profile, error) {
 	profile, err := canonicalProfile(input)
 	if err != nil {

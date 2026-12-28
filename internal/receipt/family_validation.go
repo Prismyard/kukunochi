@@ -31,6 +31,7 @@ const (
 	generationTerminalSchemaV4  = "bifrost.trunk-generation-receipt.v4"
 )
 
+// ProjectionState is the closed audit_current_projection_evidence vocabulary.
 type ProjectionState string
 
 const (
@@ -51,7 +52,8 @@ type ValidationPolicy struct {
 	CanonicalArchiveLifecycleRoots [2]string
 	CanonicalArchiveOwner          string
 	ProductionFalseArchiveFixture  bool
-
+	// Empty values retain the exact legacy trunk binding. Non-default lines
+	// come from the immutable settings profile, never from receipt contents.
 	PrimaryReference   string
 	PrimaryAliasConfig string
 }
@@ -81,6 +83,10 @@ func (p ValidationPolicy) normalized(snapshot RootSnapshot) ValidationPolicy {
 	return p
 }
 
+// ValidatedPair is the minimum typed output of a full pair validation. The
+// terminal value remains private to this package; callers receive only the
+// family, schema version, terminal state, candidate identity for negative
+// evidence, and projection behavior.
 type ValidatedPair struct {
 	Family              Family
 	Transaction         string
@@ -90,20 +96,54 @@ type ValidatedPair struct {
 	generationCandidate string
 }
 
+// GenerationCandidate identifies the candidate named in a fully validated
+// generation pair, even for an inert abort or a non-projecting v5 fold.
+// Its presence blocks an absence claim. It cannot prove a landing.
 func (p ValidatedPair) GenerationCandidate() string {
 	return p.generationCandidate
 }
 
+// ValidationReport is a fail-closed aggregate. Pairs is populated only when
+// every recognized pair passed its complete family validator.
 type ValidationReport struct {
 	PairState PairState
 	Pairs     []ValidatedPair
 	Err       error
 }
 
+// PairMemo retains successful pure pair validations for one transaction run.
+// Its zero value is ready for use. The caller must still freshly sample every
+// receipt through its existing store; this memo owns no filesystem inventory.
+// A memo must not be shared between runs or used concurrently.
 type PairMemo struct {
 	bound   bool
 	policy  ValidationPolicy
 	results map[pairMemoKey]ValidatedPair
+}
+
+// A source-only adapter can corroborate a retained generation with a
+// separately bound observation. Its results are never memoized. Portable
+// builds have no adapter, no additional family and no partial admission.
+type retainedEvidenceAdapter interface {
+	requiresHistory(string) bool
+	family() Family
+	transaction() string
+	join(map[string]Pair, ValidationPolicy, string, jsonOps) (map[string]ValidatedPair, error)
+	partial(Pair, jsonView) bool
+	matches(pairProjection, ProjectionTarget) bool
+	checkCounts([]ValidatedPair) error
+	checkSuccessor(ValidationPolicy, ProjectionTarget, bool, []string) error
+}
+
+var installedEvidence retainedEvidenceAdapter
+
+// CheckGenerationSuccessor permits a retained-evidence adapter to refuse a
+// proposed transaction. It never replaces any normal generation predicate.
+func CheckGenerationSuccessor(policy ValidationPolicy, prior ProjectionTarget, projecting bool, heads []string) error {
+	if installedEvidence == nil {
+		return nil
+	}
+	return installedEvidence.checkSuccessor(policy, prior, projecting, heads)
 }
 
 type pairMemoKey struct {
@@ -125,6 +165,7 @@ func (m *PairMemo) bind(policy ValidationPolicy) {
 	m.results = make(map[pairMemoKey]ValidatedPair)
 }
 
+// ProjectionTarget is the separately sampled repository tuple used by audit.
 type ProjectionTarget struct {
 	LocalTrunk    string
 	GitTrunk      string
@@ -156,6 +197,8 @@ type pairProjection struct {
 
 var ErrReceiptValidation = errors.New("receipt pair validation failed")
 
+// Projection evaluates only already validated pairs. A HOLD can therefore not
+// be turned into MATCHED by a plausible-looking terminal in the same root.
 func (r ValidationReport) Projection(target ProjectionTarget, includeRepairs bool) ProjectionState {
 	switch r.PairState {
 	case PairNoLocalEvidence:
@@ -217,7 +260,7 @@ func (p pairProjection) matches(target ProjectionTarget) bool {
 			p.defaultDescendants == "0" && p.defaultWorkspaces == "default" &&
 			p.emptyDiff && p.physicalMatch
 	default:
-		return false
+		return installedEvidence != nil && p.family == installedEvidence.family() && installedEvidence.matches(p, target)
 	}
 }
 
@@ -226,8 +269,16 @@ func validateSnapshotWith(snapshot RootSnapshot, policy ValidationPolicy, ops js
 }
 
 func validateSnapshotWithMemo(snapshot RootSnapshot, policy ValidationPolicy, ops jsonOps, memo *PairMemo) ValidationReport {
+	return validateSnapshotUsing(snapshot, policy, ops, memo, installedEvidence)
+}
+
+func validateSnapshotUsing(snapshot RootSnapshot, policy ValidationPolicy, ops jsonOps, memo *PairMemo, adapter retainedEvidenceAdapter) ValidationReport {
 	if snapshot.scanErr != nil {
 		return validationHold(snapshot.scanErr)
+	}
+	requireHistory := snapshot.fullRoot && adapter != nil && adapter.requiresHistory(snapshot.Root)
+	if requireHistory && snapshot.State == PairNoLocalEvidence {
+		return validationHold(errors.New("required retained history absent"))
 	}
 	if snapshot.State == PairNoLocalEvidence && len(snapshot.Records) == 0 {
 		return ValidationReport{PairState: PairNoLocalEvidence}
@@ -251,12 +302,28 @@ func validateSnapshotWithMemo(snapshot RootSnapshot, policy ValidationPolicy, op
 	for _, pair := range pairs {
 		byTransaction[pair.Transaction] = pair
 	}
+	var joined map[string]ValidatedPair
+	if adapter != nil {
+		if requireHistory {
+			if _, ok := byTransaction[adapter.transaction()]; !ok {
+				return validationHold(errors.New("required retained history absent"))
+			}
+		}
+		joined, err = adapter.join(byTransaction, policy, snapshot.Root, ops)
+		if err != nil {
+			return validationHold(err)
+		}
+	}
 	validated := make([]ValidatedPair, 0, len(pairs))
 	hasLocal := false
 	for _, pair := range pairs {
+		if retained, ok := joined[pair.Transaction]; ok {
+			validated = append(validated, retained)
+			continue
+		}
 		hasLocal = hasLocal || pair.Family == FamilyLocalRef
 
-		cacheable := memo != nil && pair.Family != FamilyProjectionRefresh
+		cacheable := memo != nil && pair.Family != FamilyProjectionRefresh && pair.Settlement.Name == ""
 		var key pairMemoKey
 		if cacheable {
 			key = pairMemoKey{family: pair.Family, transaction: pair.Transaction,
@@ -383,6 +450,9 @@ func stringIs(value jsonView, want string, path ...string) bool {
 	return ok && got == want
 }
 
+// shellExtractedString models zsh command substitution around jq -r: every
+// trailing LF byte is removed from the captured value. Callers must still
+// apply the source site's raw jq predicate independently.
 func shellExtractedString(value jsonView, path ...string) (string, bool) {
 	text, ok := fieldString(value, path...)
 	return strings.TrimRight(text, "\n"), ok

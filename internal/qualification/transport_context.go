@@ -22,6 +22,8 @@ const (
 	SupervisorPlanReceiptSchema    = "bifrost.guard-supervisor-plan-verification.v1"
 )
 
+// TransportRoot identifies an already held, independently opened directory.
+// A pathname alone does not prove the logical-to-physical world mapping.
 type TransportRoot struct {
 	Path   string `json:"path"`
 	Device uint64 `json:"device"`
@@ -34,6 +36,9 @@ func (r TransportRoot) Valid() bool {
 	return (r.Path == "/" || transportPath(r.Path)) && r.Device != 0 && r.Inode != 0 && r.UID >= 0 && r.GID >= 0
 }
 
+// TrainContext binds original invocation facts, not the random generated train
+// caller. The native verifier must prove the latter's immutable creation card,
+// registered pool membership, target/parents and composition-derived source.
 type SupervisorTrainContext struct {
 	CallerRoot        string        `json:"caller_root"`
 	CallerTarget      string        `json:"caller_target"`
@@ -47,6 +52,10 @@ type SupervisorTrainContext struct {
 	CheckPolicySHA256 string        `json:"check_policy_sha256"`
 }
 
+// SupervisorContext intentionally contains no request or bundle hash. In the
+// dynamic-plan mode it also contains no plan hash. These are derived once from
+// held world custody, sealed before launch, and may never remain absent in a
+// host manifest or terminal receipt. Host-only keys/config paths are excluded.
 type SupervisorRootBinding struct {
 	Role             string         `json:"role"`
 	Kind             string         `json:"kind"`
@@ -176,6 +185,8 @@ func (c SupervisorCapability) dynamic() bool {
 	return c.Schema == SupervisorCapabilitySchemaV2 && (c.AuthorizationMode == ContextBoundDynamicRequest || c.AuthorizationMode == ContextBoundDynamicPlanRequest)
 }
 
+// ValidatePublicHandoff checks the post-commit capability's transcript pins.
+// The supervisor independently verifies the transcript records and their links.
 func nonzeroTransportSHA(sha string) bool {
 	return runnerHex(sha, 64) && sha != strings.Repeat("0", 64)
 }
@@ -214,6 +225,10 @@ func (c SupervisorCapability) validateDynamic(raw []byte, peer TransportPeer) er
 	return nil
 }
 
+// PrepareRequest fills only measured echo values and the actual offered bytes.
+// Neither operation grants admission. The host must consume this capability
+// once, independently validate held plan/bundle custody with the native proof,
+// and seal the actual plan/request/manifest hashes before any launch.
 func (c SupervisorCapability) PrepareRequest(raw []byte, peer TransportPeer, capabilitySHA string) (SupervisorRequest, error) {
 	if !runnerHex(capabilitySHA, 64) {
 		return SupervisorRequest{}, ErrTransport
@@ -238,6 +253,9 @@ func (c SupervisorCapability) PrepareRequest(raw []byte, peer TransportPeer, cap
 	return q, nil
 }
 
+// ValidateContextOffer proves the packet/context joins only. Its success is
+// not permission to launch: host custody and the native plan receipt must also
+// join exactly, then AdmitContextManifest seals the post-authorization values.
 func (q SupervisorRequest) ValidateContextOffer(c SupervisorCapability, capabilitySHA string, peer TransportPeer) error {
 	if !c.dynamic() || c.Context == nil || !validTransportPeer(peer) || !runnerHex(capabilitySHA, 64) {
 		return ErrTransport
@@ -252,6 +270,9 @@ func (q SupervisorRequest) ValidateContextOffer(c SupervisorCapability, capabili
 	return nil
 }
 
+// SupervisorPlanReceipt is a native semantic proof, not an execution result.
+// It binds the exact reconstructed ordinary RunnerRequest and complete bundle;
+// the host compares its SHA to the one offered packet before copying custody.
 type SupervisorPlanReceipt struct {
 	Schema                  string        `json:"schema"`
 	ContextCapabilitySHA256 string        `json:"context_capability_sha256"`
@@ -343,6 +364,8 @@ func (r SupervisorResponse) ValidateForCapability(q SupervisorRequest, c Supervi
 	return result, nil
 }
 
+// SupervisorCheckPolicyDigest binds the complete check policy, not a caller's
+// asserted check subset. It uses canonical declaration order and a final LF.
 func SupervisorCheckPolicyDigest(p plan.Profile) (string, error) {
 	raw, err := runnerCanonical(p.CheckSets)
 	if err != nil {
@@ -423,10 +446,17 @@ func HostCustodyDigest(r TransportRoot) (string, error) {
 	return runnerDigest(raw), nil
 }
 
+// SSHConfigPolicySHA256 fingerprints the fixed adapter template, with inert
+// placeholders for separately bound per-run coordinates. It is never executed.
 func SSHConfigPolicySHA256() string {
 	return runnerDigest((HostTransport{User: "BOUND_USER", Identity: TransportFile{Path: "BOUND_IDENTITY"}, KnownHosts: TransportFile{Path: "BOUND_KNOWN_HOSTS"}}).SSHConfig())
 }
 
+// RootBindings are exact host-authenticated mount relations. The host must
+// open physical sources through its already-held world descriptors, prove the
+// world/mask/mount mapping and keep those holds through verification. Native
+// code opens only Logical.Path and compares the bound inode identity; it never
+// follows a host physical path or substitutes paths in a product request.
 func sameRootIdentity(a, b TransportRoot) bool {
 	return a.Device == b.Device && a.Inode == b.Inode && a.UID == b.UID && a.GID == b.GID
 }
@@ -515,6 +545,9 @@ type SupervisorObservedRoot struct {
 	Filesystem string        `json:"filesystem"`
 }
 
+// ValidateReady joins the host-observed, fixed-gate process/namespace proof to
+// the semantic receipt. The host must independently verify those observations;
+// JSON echoes alone do not authorize a process, namespace or launch.
 func (p SupervisorPlanReceipt) ValidateReady(c SupervisorCapability, capabilitySHA string) error {
 	if c.Context == nil || runnerDigest(p.Ready) != p.ReadySHA256 {
 		return ErrTransport

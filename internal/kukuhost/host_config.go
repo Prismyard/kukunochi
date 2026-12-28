@@ -16,6 +16,8 @@ import (
 	"github.com/prismyard/kukunochi/internal/bundle"
 )
 
+// HostConfig is local operator policy for exactly one repository and line.
+// Neither its path nor any of its execution settings occur in a wire request.
 type HostConfig struct {
 	Version           int               `json:"version"`
 	GitPath           string            `json:"git_path"`
@@ -37,6 +39,8 @@ type HostCheckConfig struct {
 	OutputLimit    int      `json:"output_limit"`
 }
 
+// DefaultHostConfigPath takes the account database's home, never a wire value
+// or the SSH client's HOME environment. Receive has no config-path argument.
 func DefaultHostConfigPath(accountHome string) (string, error) {
 	if !physicalAbsolutePath(accountHome) {
 		return "", errors.New("invalid authenticated account home")
@@ -170,6 +174,8 @@ func (c HostConfig) validateAccountHome(accountHome string) error {
 	return checkHostDirectory(filepath.Dir(c.JournalPath), true)
 }
 
+// QueryFor reads the authorized request's journal independently of the Git
+// repository, staging directory, and executables required for admission.
 func (c HostConfig) QueryFor(ctx context.Context, accountHome string, query Request) (Response, error) {
 	if err := query.Validate(); err != nil || query.Operation != OpQuery {
 		return Response{}, errors.New("a valid query is required")
@@ -194,6 +200,8 @@ func (c HostConfig) QueryFor(ctx context.Context, accountHome string, query Requ
 	return response, nil
 }
 
+// Open binds host-owned submission resources and may create the final journal
+// directory. The closed Git environment excludes ambient repository settings.
 func (c HostConfig) Open(accountHome string) (*Service, error) {
 	if err := c.validateAccountHome(accountHome); err != nil {
 		return nil, err

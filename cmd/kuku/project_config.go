@@ -144,8 +144,7 @@ func runConfig(args []string, out, diag io.Writer) int {
 	}
 	repo, err := projectDirectory()
 	if err != nil {
-		fmt.Fprintf(diag, "kuku: CONFIG_REFUSED: %q\n", err.Error())
-		return 1
+		return writeRefusal(diag, "CONFIG_REFUSED", err, "run from inside a configured Jujutsu project directory")
 	}
 	if args[0] == "export" && len(args) == 1 {
 		_, raw, err := kukuproject.Read(filepath.Join(repo, kukuproject.Name))
@@ -153,8 +152,7 @@ func runConfig(args []string, out, diag io.Writer) int {
 			_, err = out.Write(raw)
 		}
 		if err != nil {
-			fmt.Fprintf(diag, "kuku: CONFIG_REFUSED: %q\n", err.Error())
-			return 1
+			return writeRefusal(diag, "CONFIG_REFUSED", err, "ensure kuku.toml exists and is valid in this project, or run kuku init")
 		}
 		return 0
 	}
@@ -168,8 +166,7 @@ func runConfig(args []string, out, diag io.Writer) int {
 			}
 		}
 		if err != nil {
-			fmt.Fprintf(diag, "kuku: CONFIG_REFUSED: %q\n", err.Error())
-			return 1
+			return writeRefusal(diag, "CONFIG_REFUSED", err, "pass a readable valid portable kuku.toml file to import into a project without an existing kuku.toml")
 		}
 		fmt.Fprintln(out, "Imported portable kuku.toml. The next land resolves this machine's tools and asks once before trusting.")
 		return 0

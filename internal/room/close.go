@@ -91,6 +91,8 @@ func (e Engine) Close(ctx context.Context, r Request) (CloseRecord, error) {
 	return e.closeHeld(ctx, r, record, lease)
 }
 
+// CloseWithHeldLock is for a later landing consumer. It verifies the original
+// acquisition capability and never recursively calls Acquire.
 func (e Engine) CloseWithHeldLock(ctx context.Context, r Request, lease *receipt.GenerationLease) (CloseRecord, error) {
 	record, err := e.newDecision(r)
 	if err != nil {

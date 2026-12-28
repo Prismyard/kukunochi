@@ -1,3 +1,6 @@
+// Package registrar creates ordinary Jujutsu rooms under a configured pool.
+// Its lock coordinates only participants using the same lock; it is not an
+// authorization boundary and cannot serialize raw jj or legacy creators.
 package registrar
 
 import (
@@ -17,6 +20,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/helpers"
 	"github.com/prismyard/kukunochi/internal/qualification"
+	"github.com/prismyard/kukunochi/internal/room"
 	"github.com/prismyard/kukunochi/internal/settings"
 	"github.com/prismyard/kukunochi/internal/state"
 	"github.com/prismyard/kukunochi/internal/sysport"
@@ -34,29 +38,58 @@ type Config struct {
 	Cap               int
 	DefaultLifecycle  string
 	ProtectedBookmark string
-
+	// Borrowed generation lease, inherited by children that need the lock.
 	GenerationLease *os.File `json:"-"`
-
+	// Its owner's release function opts into unlocking before materialization.
 	ReleaseGeneration   func() error                                          `json:"-"`
 	ReacquireGeneration func(context.Context) (*os.File, func() error, error) `json:"-"`
-
+	// RecheckGeneration is asked while GenerationLease is held and has not
+	// been let go. It takes and releases nothing. It answers whether that
+	// lease is still the one its owner holds, at its own path and root, and
+	// whether the owner's Guard binding still stands at the operation that is
+	// current now. A pooled borrow asks it once after its jj new, before it
+	// reads the graph again or publishes anything.
 	RecheckGeneration func(context.Context) error `json:"-"`
 	Pool              *settings.RoomPool
 	Capacity          *settings.RoomCapacity
 	childLocks        []*os.File
-
+	// generationUnverified: a borrow started its jj new under the lease and
+	// RecheckGeneration has not passed since.
 	generationUnverified bool
 }
 type Request struct {
-	Name           string
-	Revision       string
-	CreatedBy      string
-	Lifecycle      string
-	LifecycleBasis string
-	Purpose        string
-	ExpectedAuthor *Author
+	Name             string
+	Revision         string
+	CreatedBy        string
+	Lifecycle        string
+	LifecycleBasis   string
+	Purpose          string
+	ExpectedAuthor   *Author
+	CardSchema       string
+	CreationOpSchema string
+	HoldSchema       string
+	Owner            string
+	ReleaseAuthority string
 }
 
+func (r Request) resolveSchemas() (string, string, string, error) {
+	return room.ResolveLeafSchemas(r.CardSchema, r.CreationOpSchema, r.HoldSchema)
+}
+
+func (r Request) resolveOwnership() (string, string, error) {
+	if r.Owner == "" && r.ReleaseAuthority == "" {
+		return room.HouseValue, room.HouseValue, nil
+	}
+	if r.Owner == room.HouseValue && r.ReleaseAuthority == room.HouseValue {
+		return room.HouseValue, room.HouseValue, nil
+	}
+	if r.Owner == room.ProjectValue && r.ReleaseAuthority == room.ProjectValue {
+		return room.ProjectValue, room.ProjectValue, nil
+	}
+	return "", "", errors.New("owner and release authority must both be \"house\" or both be \"project\"")
+}
+
+// Author is an expected commit identity, independent of room attribution.
 type Author struct{ Name, Email string }
 
 type Result struct {
@@ -118,6 +151,12 @@ func validate(c Config, r *Request) error {
 	if !validName.MatchString(r.Name) || r.Name == "default" || !validText(r.Revision, 512) || !validText(r.CreatedBy, 128) || !validText(r.Purpose, 512) || !validText(r.LifecycleBasis, 512) || !lifecycle(r.Lifecycle) {
 		return refuse("INVALID_ARGUMENT", "invalid room name, revision, attribution, lifecycle or purpose")
 	}
+	if _, _, _, err := r.resolveSchemas(); err != nil {
+		return refuse("INVALID_ARGUMENT", err.Error())
+	}
+	if _, _, err := r.resolveOwnership(); err != nil {
+		return refuse("INVALID_ARGUMENT", err.Error())
+	}
 	if len(c.JJEnv) == 0 {
 		return fail("INVALID_PROFILE", errors.New("an explicit Jujutsu environment is required"))
 	}
@@ -143,6 +182,10 @@ func read(ctx context.Context, c Config, root, op string, args ...string) ([]byt
 	return run(ctx, c, root, append([]string{"--at-operation", op, "--ignore-working-copy"}, args...)...)
 }
 
+// operationProcessErrorKind keeps process-boundary diagnostics useful without
+// publishing an error string, an executable path, argv, environment or host
+// path. The order is part of the closed diagnostic contract: when a joined
+// error contains more than one condition, the first matching class wins.
 func operationProcessErrorKind(err error) string {
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -297,6 +340,9 @@ func privateDir(path string) (os.FileInfo, error) {
 	return info, nil
 }
 
+// The retained room pool may be readable by other users, as in the existing
+// workspace helper, but must be owned and never writable by group or others.
+// Each newly-created room and its .jj remain strictly private.
 func safePool(path string) (os.FileInfo, error) {
 	root, info, e := state.OpenReadRoot(path)
 	if e != nil {
@@ -327,11 +373,17 @@ func exists(path string) (bool, error) {
 	return false, e
 }
 
+// Acquire takes the cooperative creation lock at <lockRoot>/.room-create.lock.
+// All participating room creators must use the same root and lock order; it
+// does not constrain raw jj or a legacy creator that does not take this lock.
+// Create acquires it internally, so callers must not hold it while calling Create.
 func Acquire(ctx context.Context, lockRoot, repository, workspaceRoot string) (func(), error) {
 	release, _, err := AcquireWithFile(ctx, lockRoot, repository, workspaceRoot)
 	return release, err
 }
 
+// AcquireWithFile exposes a borrowed descriptor for a child whose mutation
+// must continue to hold the lease if its parent dies. Do not close the file.
 func AcquireWithFile(ctx context.Context, lockRoot, repository, workspaceRoot string) (func(), *os.File, error) {
 	release, held, err := AcquireHeld(ctx, lockRoot, repository, workspaceRoot)
 	if err != nil {
@@ -340,6 +392,9 @@ func AcquireWithFile(ctx context.Context, lockRoot, repository, workspaceRoot st
 	return release, held.File(), nil
 }
 
+// CheckCapacityHeld is for cooperating non-registrar creators. The caller
+// must hold the same Acquire lease through its entire creation mutation.
+// Like Acquire, this cannot constrain raw jj or other nonparticipants.
 func CheckCapacityHeld(ctx context.Context, c Config) error {
 	r := Request{Name: "capacity-check", Revision: "root()", CreatedBy: "guard", LifecycleBasis: "capacity check", Purpose: "capacity check"}
 	if err := validate(c, &r); err != nil {
@@ -496,7 +551,7 @@ func allocator(ctx context.Context, c Config, op string, rows map[string]row) (r
 		Authority   bool   `json:"authority"`
 	}
 	raw, e = state.Read(filepath.Join(c.WorkspaceRoot, ".cards"), name+".json", 64<<10)
-	if e != nil || json.Unmarshal(raw, &card) != nil || card.Schema != "bifrost.jj-workspace-card.v1" || card.RecordKind != "creation" || card.Attribution != "self_declared" || card.Name != name || card.Root != c.AllocatorRoot || card.Source != strings.Repeat("0", 40) || card.Lifecycle != "STANDING_LANE" || card.Authority {
+	if e != nil || json.Unmarshal(raw, &card) != nil || !room.IsCardSchema(card.Schema) || card.RecordKind != "creation" || card.Attribution != "self_declared" || card.Name != name || card.Root != c.AllocatorRoot || card.Source != strings.Repeat("0", 40) || card.Lifecycle != "STANDING_LANE" || card.Authority {
 		return row{}, errors.New("allocator card differs")
 	}
 	expected, e := commitTree(ctx, c, op, a.commit)
@@ -510,6 +565,9 @@ func allocator(ctx context.Context, c Config, op string, rows map[string]row) (r
 	return a, nil
 }
 
+// Create registers a room under the creation lock. With a generation release
+// function (or no generation lease), it registers sparse-empty and releases
+// the locks before materializing. The durable hold covers the entire creation.
 func Create(ctx context.Context, cfg Config, request Request) (Result, error) {
 	return create(ctx, cfg, request, nil)
 }
@@ -680,6 +738,14 @@ func create(ctx context.Context, cfg Config, request Request, birth *poolBirth) 
 	if birth != nil {
 		cardLifecycle, cardBasis = "POOLED_ROOM", "house room pool, class H"
 	}
+	cardSchema, creationOpSchema, _, schemaErr := request.resolveSchemas()
+	if schemaErr != nil {
+		return out, refuse("INVALID_ARGUMENT", schemaErr.Error())
+	}
+	cardOwner, cardReleaseAuthority, ownerErr := request.resolveOwnership()
+	if ownerErr != nil {
+		return out, refuse("INVALID_ARGUMENT", ownerErr.Error())
+	}
 	card := struct {
 		Schema      string `json:"schema"`
 		RecordKind  string `json:"record_kind"`
@@ -697,7 +763,7 @@ func create(ctx context.Context, cfg Config, request Request, birth *poolBirth) 
 		Source      string `json:"source_commit"`
 		Release     string `json:"release_authority"`
 		Authority   bool   `json:"authority"`
-	}{"bifrost.jj-workspace-card.v1", "creation", "self_declared", request.Name, root, now, node, request.CreatedBy, "house", cardLifecycle, cardBasis, request.Purpose, request.Revision, resolved, "house", false}
+	}{cardSchema, "creation", "self_declared", request.Name, root, now, node, request.CreatedBy, cardOwner, cardLifecycle, cardBasis, request.Purpose, request.Revision, resolved, cardReleaseAuthority, false}
 	cardBytes, e := json.Marshal(card)
 	if e != nil {
 		return out, fail("CARD", e)
@@ -879,7 +945,7 @@ func create(ctx context.Context, cfg Config, request Request, birth *poolBirth) 
 		Final      string `json:"final_operation"`
 		Node       string `json:"node"`
 		Written    string `json:"written_at_utc"`
-	}{"bifrost.jj-workspace-creation-op.v1", "creation_operation", false, request.Name, root, out.CardSHA256, resolved, created.commit, bound, registered, final, node, time.Now().UTC().Format(time.RFC3339)}
+	}{creationOpSchema, "creation_operation", false, request.Name, root, out.CardSHA256, resolved, created.commit, bound, registered, final, node, time.Now().UTC().Format(time.RFC3339)}
 	receiptBytes, e := json.Marshal(receipt)
 	if e != nil {
 		return hold(e, final)
@@ -929,6 +995,10 @@ func materialize(ctx context.Context, cfg Config, root, expectedCommit string) e
 }
 
 func holdRecord(r Request, root, bound, node string) ([]byte, error) {
+	_, _, holdSchema, err := r.resolveSchemas()
+	if err != nil {
+		return nil, err
+	}
 	hold := struct {
 		Schema    string   `json:"schema"`
 		Kind      string   `json:"record_kind"`
@@ -947,7 +1017,7 @@ func holdRecord(r Request, root, bound, node string) ([]byte, error) {
 		Authority bool     `json:"authority"`
 		Label     string   `json:"label"`
 		Steps     []string `json:"reconciliation_steps"`
-	}{"bifrost.jj-workspace-hold.v1", "reconciliation_hold", "HOLD", r.Name, root, "allocation of " + r.Name, 3, []string{"creation in progress or interrupted"}, filepath.Join(filepath.Dir(root), ".cards", r.Name+".json"), bound, "", time.Now().UTC().Format(time.RFC3339), node, false, false, "cooperative guide-rail; same-UID race; not an authorization boundary", []string{"Inspect the exact room, card and operation history before any recovery; do not undo or remove retained evidence."}}
+	}{holdSchema, "reconciliation_hold", "HOLD", r.Name, root, "allocation of " + r.Name, 3, []string{"creation in progress or interrupted"}, filepath.Join(filepath.Dir(root), ".cards", r.Name+".json"), bound, "", time.Now().UTC().Format(time.RFC3339), node, false, false, "cooperative guide-rail; same-UID race; not an authorization boundary", []string{"Inspect the exact room, card and operation history before any recovery; do not undo or remove retained evidence."}}
 	raw, e := json.Marshal(hold)
 	return append(raw, '\n'), e
 }

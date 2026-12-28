@@ -25,6 +25,9 @@ import (
 
 const composeCleanupTimeout = 15 * time.Second
 
+// ComposeConflictError reports that composing exact collected members onto the
+// expected tip produced a merge conflict. No conflict is resolved silently and
+// no protected reference is moved.
 type ComposeConflictError struct {
 	Expected string
 	Paths    []string
@@ -45,6 +48,9 @@ func (e *ComposeConflictError) Error() string {
 	return "composing collected members onto expected tip produced a conflict (" + strings.Join(parts, "; ") + ")"
 }
 
+// MemberSurvival records whether one exact collected member commit's intended
+// change survived into the candidate by tree-entry identity (without reading
+// file contents or guessing from line counts).
 type MemberSurvival struct {
 	Commit           string   `json:"commit"`
 	Survived         bool     `json:"survived"`
@@ -56,6 +62,8 @@ type MemberSurvival struct {
 	ChangedByMembers []string `json:"changed_by_members,omitempty"`
 }
 
+// SurvivalReport summarizes member survival and any unrelated work present
+// between expected and candidate.
 type SurvivalReport struct {
 	Expected         string           `json:"expected"`
 	Candidate        string           `json:"candidate"`
@@ -67,11 +75,16 @@ type SurvivalReport struct {
 	UnrelatedPaths   []string         `json:"unrelated_paths,omitempty"`
 }
 
+// ComposedMember binds one exact original collected commit to the linear
+// single-parent commit applied onto the composition stack.
 type ComposedMember struct {
 	Original string `json:"original"`
 	Applied  string `json:"applied"`
 }
 
+// ComposeRecord preserves the exact inputs, per-member linear copies (in
+// applied stack order), and resulting single-parent candidate commit produced
+// by a workset composition.
 type ComposeRecord struct {
 	Candidate    string           `json:"candidate"`
 	Expected     string           `json:"expected"`
@@ -82,6 +95,9 @@ type ComposeRecord struct {
 	Squashed     bool             `json:"squashed,omitempty"`
 }
 
+// compactDiffEntry uses short JSON keys so large commits stay compact inside
+// jj.Reader's bounded output buffer. jj diff compares entire tree entries by
+// identity (file type, executable bit, blob/symlink/submodule id, and conflict).
 type compactDiffEntry struct {
 	Path       string `json:"p"`
 	SourcePath string `json:"sp"`
@@ -94,6 +110,9 @@ const (
 	commitMetaTpl     = `"{\"parents\":" ++ json(parents.map(|p| p.commit_id())) ++ ",\"empty\":" ++ json(empty) ++ ",\"conflict\":" ++ json(conflict) ++ "}\n"`
 )
 
+// quoteJJString formats s as a jj double-quoted string literal, escaping only
+// backslash, double quote, and ASCII control characters while passing all valid
+// UTF-8 (including U+202F, ZWJ, and NBSP) through verbatim.
 func quoteJJString(s string) string {
 	var b strings.Builder
 	b.Grow(len(s) + 2)
@@ -123,10 +142,19 @@ func quoteJJString(s string) string {
 	return b.String()
 }
 
+// composeGroup composes all exact collected members linearly onto expected as a
+// single-parent commit chain using the profile's retained jj executable. Each
+// original collected commit and its anchor remain untouched. Author commit
+// subjects are preserved with a trailing "Kuku-Compose: <name> <nonce>" line.
+// On any conflict, cancellation, or error, temporary commits created by this
+// call are abandoned on a non-cancelled timeout context; any commit that could
+// not be removed is named in the returned error.
 func composeGroup(ctx context.Context, reader jj.Reader, d settings.DTO, guardFile *os.File, groupName, expected string, members []Member, beforeOp string, recheck func(context.Context) error) (ComposeRecord, string, []byte, error) {
 	return composeGroupWithWarning(ctx, reader, d, guardFile, groupName, expected, members, beforeOp, recheck, nil)
 }
 
+// Only standalone trunk composition permits a deliberate off-tip base.
+// Compare the local primary from the same snapshot used to detect movement.
 func warnComposeBase(w io.Writer, refs []jj.BookmarkBinding, primary, expected string) error {
 	for _, ref := range refs {
 		if ref.Name != primary || ref.Remote != nil {
@@ -335,6 +363,11 @@ type abandonOutcome struct {
 	Reason    string
 }
 
+// abandonComposedIfUnreferenced abandons the commits owned by composed ONLY if
+// none of them are referenced by an external descendant, a registered workspace
+// target, or any bookmark (local or remote, including user bookmarks and other
+// worksets' anchors). When any external reference exists, it leaves all commits
+// untouched and reports them in Retained/Reason instead of abandoning them.
 func abandonComposedIfUnreferenced(
 	ctx context.Context,
 	reader jj.Reader,
@@ -494,6 +527,10 @@ func composedMatches(composed *ComposeRecord, expected string, members []Member)
 	return true
 }
 
+// squashStackForBough collapses a verified multi-member linear composition
+// stack onto a single-parent child commit whose sole parent is expected and
+// whose tree matches the stack tip entry-for-entry. Public Bough custody
+// requires candidates to have the current Bough head as their sole parent.
 func squashStackForBough(
 	ctx context.Context,
 	reader jj.Reader,
@@ -696,6 +733,9 @@ func abandonTempCommits(ctx context.Context, reader jj.Reader, mutator refcas.Mu
 	return cleanupErr
 }
 
+// orderMembersTopologically orders member commit IDs so any collected ancestor
+// is applied before its collected descendant, preserving collected order for
+// independent siblings.
 func orderMembersTopologically(ctx context.Context, reader jj.Reader, repo, op string, memberIDs []string) ([]string, error) {
 	if len(memberIDs) <= 1 {
 		return append([]string(nil), memberIDs...), nil
@@ -801,6 +841,9 @@ func validComposedCandidate(ctx context.Context, reader jj.Reader, repo, op stri
 	return carriers, true
 }
 
+// listConflictPaths reads exact repo-relative conflict paths using jj's
+// conflicted_files template (handling deletions, renames, spaces, and Unicode
+// without parsing human text output from jj resolve --list).
 func listConflictPaths(ctx context.Context, reader jj.Reader, repo, op, commit string) []string {
 	tplRaw, tplErr := reader.Query(ctx, repo, op, "--config", "ui.paginate=never", "log", "--no-graph", "-r", "commit_id("+commit+")", "-T", `conflicted_files.map(|f| json(f.path()) ++ "\n").join("")`)
 	if tplErr != nil {
@@ -868,6 +911,8 @@ func attributeConflictMembers(ctx context.Context, reader jj.Reader, repo, op st
 	return involved
 }
 
+// evaluateSurvival judges each collected member's survival against candidate by
+// tree-entry identity (via jj diff only — no file bodies, no line counts).
 func evaluateSurvival(ctx context.Context, reader jj.Reader, repo, op, expected, candidate string, members []Member) (SurvivalReport, error) {
 	memberSet := make(map[string]bool, len(members))
 	memberIDs := make([]string, 0, len(members))
@@ -910,6 +955,9 @@ func evaluateSurvival(ctx context.Context, reader jj.Reader, repo, op, expected,
 	return evaluateSurvivalTargets(ctx, reader, repo, op, expected, candidate, refs, memberSet)
 }
 
+// evaluateSurvivalComposed judges each composed member against its own applied
+// single-parent copy in MemberCopies, attributing any later change on the same
+// path strictly to the later applied members.
 func evaluateSurvivalComposed(ctx context.Context, reader jj.Reader, repo, op, expected, candidate string, copies []ComposedMember, carrierSet map[string]bool) (SurvivalReport, error) {
 	refs := make([]survivalTarget, 0, len(copies))
 	for i, mc := range copies {
@@ -1185,6 +1233,8 @@ func sortedKeys(set map[string]bool) []string {
 	return out
 }
 
+// FormatSurvivalLines renders a concise human-readable survival and
+// unrelated-work report.
 func FormatSurvivalLines(s *SurvivalReport) string {
 	if s == nil {
 		return ""

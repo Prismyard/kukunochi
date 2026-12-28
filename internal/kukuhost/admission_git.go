@@ -30,6 +30,8 @@ const (
 	maxHostExecutableBytes  = 256 << 20
 )
 
+// checkRefusal records a completed check with a policy result. Failures to
+// start, time, capture, or verify a check have no durable policy disposition.
 type checkRefusal struct {
 	id     string
 	reason string
@@ -39,6 +41,8 @@ func (e *checkRefusal) Error() string {
 	return fmt.Sprintf("host check %q %s", e.id, e.reason)
 }
 
+// HostCheck is trusted host configuration. No wire request can add a command,
+// argument, environment variable, working directory, or output destination.
 type HostCheck struct {
 	ID          string
 	Argv        []string
@@ -46,6 +50,8 @@ type HostCheck struct {
 	OutputLimit int
 }
 
+// GitAdmission imports a submitted object closure and checks its exact tree.
+// It has no protected-reference mutation method; Service owns the only CAS.
 type GitAdmission struct {
 	Repository     GitRepository
 	RepositoryName string
@@ -116,6 +122,8 @@ type hostPolicySnapshot struct {
 	Checks       []hostCheckDigest `json:"checks"`
 }
 
+// PolicyIdentity computes the canonical digest and ordered check IDs over the
+// configured admission policy and the current on-disk Git and check binaries.
 func (a GitAdmission) PolicyIdentity() (string, []string, error) {
 	digest, ids, _, err := a.policyIdentity()
 	return digest, ids, err
@@ -167,6 +175,8 @@ func measureHostCheck(check HostCheck) (hostCheckDigest, error) {
 	return binding, nil
 }
 
+// This is a private digest input. The wire and journal carry the existing
+// opaque policy digest, never a machine path or the private environment.
 func (a GitAdmission) policyIdentity() (string, []string, []hostCheckDigest, error) {
 	if err := a.Validate(); err != nil {
 		return "", nil, nil, err
@@ -243,6 +253,8 @@ func sameExecutableStat(a, b os.FileInfo) bool {
 	return xOK && yOK && x.Uid == y.Uid && x.Gid == y.Gid && sysport.Mtim(x) == sysport.Mtim(y)
 }
 
+// Admit may leave unreachable candidate objects in the host object store.
+// Those objects grant no landing authority and make an identical retry cheap.
 func (a GitAdmission) Admit(ctx context.Context, submission Submission, pack []byte) (resultErr error) {
 	if err := a.Validate(); err != nil {
 		return err

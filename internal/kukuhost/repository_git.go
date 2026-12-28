@@ -18,21 +18,32 @@ import (
 	"github.com/prismyard/kukunochi/internal/sysport"
 )
 
+// RepositoryOutcome describes what can be asserted about a requested move.
 type RepositoryOutcome uint8
 
 const (
+	// The zero value is deliberately uncertain. A backend that returns without
+	// setting an outcome must never be interpreted as proof that no effect ran.
 	RepositoryUncertain RepositoryOutcome = iota
 	RepositoryRefused
 	RepositoryMoved
 )
 
+// ErrStoreNotBare refuses a host store that a working tree can also hold. A
+// direct reference move on a checked-out branch leaves that working tree and
+// its index behind the line, so Stones A keeps 1:1 custody of bare stores only.
 var ErrStoreNotBare = errors.New("Stones host stores must be bare Git repositories")
 
+// Repository is the host's narrow, exact-object repository boundary.
 type Repository interface {
 	Head(context.Context) (string, error)
 	CompareAndSwap(context.Context, string, string) (RepositoryOutcome, error)
 }
 
+// GitRepository addresses a local Git directory and a single direct branch
+// using Git's files reference backend.
+// Environment is a deliberately closed environment for the Git executable;
+// callers must supply an isolated HOME and PATH, not the ambient environment.
 type GitRepository struct {
 	Executable  string
 	GitDir      string
@@ -73,6 +84,7 @@ func (r GitRepository) command(ctx context.Context, args ...string) ([]byte, err
 	return result.Stdout, nil
 }
 
+// exactOID admits full 40-hex lowercase SHA-1 object IDs only for 0.1.0.
 func exactOID(s string) bool {
 	return state.Hex(s, 40)
 }
@@ -341,6 +353,10 @@ func uniqueCleanPaths(paths []string) []string {
 	return out
 }
 
+// verifyPhysicalStandaloneStore fails closed when gitDir is backing, colocated
+// with, or attached to a Jujutsu or Guard-managed repository using structural
+// metadata checks rather than path-name heuristics, and when it is not a bare
+// store that no working tree holds.
 func verifyPhysicalStandaloneStore(gitDir string) error {
 	info, err := os.Lstat(gitDir)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
@@ -389,6 +405,11 @@ func verifyPhysicalStandaloneStore(gitDir string) error {
 	return refuseAttachedStore(resolvedGitDir, cfg)
 }
 
+// refuseAttachedStore requires the store to be bare with no working tree
+// attached to it: none named by core.worktree, none linked through worktrees/,
+// and no .git file beside it pointing at it. The configured directory must also
+// be the store itself, not a linked worktree's administrative directory or a
+// working tree. Anything it cannot look at refuses.
 func refuseAttachedStore(resolvedGitDir string, cfg physicalGitConfig) error {
 	for _, marker := range []string{"commondir", "gitdir", ".git"} {
 		_, err := os.Lstat(filepath.Join(resolvedGitDir, marker))
@@ -447,6 +468,11 @@ func refuseAttachedStore(resolvedGitDir string, cfg physicalGitConfig) error {
 	return nil
 }
 
+// verifyStandaloneStore checks the store physically and then asks the pinned
+// Git, in this package's closed environment, whether the store is bare and
+// names no working tree. Git also honours configuration the physical reader
+// does not parse, such as includes, so both views must agree. A configuration
+// Git cannot read refuses.
 func (r GitRepository) verifyStandaloneStore(ctx context.Context) error {
 	if err := r.valid(); err != nil {
 		return err
@@ -472,6 +498,7 @@ func (r GitRepository) verifyStandaloneStore(ctx context.Context) error {
 	}
 }
 
+// Head rejects missing and symbolic refs and returns a full object ID.
 func (r GitRepository) Head(ctx context.Context) (string, error) {
 	if err := r.verifyStandaloneStore(ctx); err != nil {
 		return "", err
@@ -493,6 +520,8 @@ func (r GitRepository) Head(ctx context.Context) (string, error) {
 
 type moverFenceKey struct{}
 
+// withMoverFence returns a context that carries the open, locked file a ref
+// mover must hold for its whole life. A nil lock returns ctx unchanged.
 func withMoverFence(ctx context.Context, lock *os.File) context.Context {
 	if lock == nil {
 		return ctx
@@ -500,13 +529,19 @@ func withMoverFence(ctx context.Context, lock *os.File) context.Context {
 	return context.WithValue(ctx, moverFenceKey{}, lock)
 }
 
+// moverFence returns the file withMoverFence placed in ctx, or nil when the
+// context carries none.
 func moverFence(ctx context.Context) *os.File {
 	lock, _ := ctx.Value(moverFenceKey{}).(*os.File)
 	return lock
 }
 
+// errMoverUnconfirmed reports that CompareAndSwap returned before the mover's
+// descendant cleanup was confirmed.
 var errMoverUnconfirmed = errors.New("ref mover cleanup unconfirmed")
 
+// CompareAndSwap permits only a descendant commit. A failed update command or
+// post-update observation cannot prove whether a move occurred and is unknown.
 func (r GitRepository) CompareAndSwap(ctx context.Context, expected, candidate string) (RepositoryOutcome, error) {
 	if !exactOID(expected) || !exactOID(candidate) || len(expected) != len(candidate) || expected == candidate {
 		return RepositoryRefused, errors.New("invalid object IDs")
@@ -550,6 +585,8 @@ func (r GitRepository) CompareAndSwap(ctx context.Context, expected, candidate s
 	return RepositoryMoved, nil
 }
 
+// Admission checks topology before reconstructing a tree or running project
+// code. CAS repeats this independent defense immediately before the effect.
 func (r GitRepository) verifyLinearDescendant(ctx context.Context, expected, candidate string) error {
 	if !exactOID(expected) || !exactOID(candidate) || len(expected) != len(candidate) || expected == candidate {
 		return errors.New("invalid candidate object IDs")
@@ -568,6 +605,9 @@ func (r GitRepository) verifyLinearDescendant(ctx context.Context, expected, can
 	return nil
 }
 
+// Git hardens the reference's lock-file data before its rename. Persist the
+// renamed directory entry and any newly created ancestor linkage before a
+// successful move can authorize a durable LANDED record.
 func (r GitRepository) syncReferenceParents() (resultErr error) {
 	namedRoot, err := os.Lstat(r.GitDir)
 	if err != nil || !namedRoot.IsDir() {
@@ -614,6 +654,10 @@ func (r GitRepository) syncReferenceParents() (resultErr error) {
 	return nil
 }
 
+// referenceLockPresent looks, without following a link, for Git's own lock
+// file of the reference through an opened root of the Git directory. It never
+// removes or renames that file. An error means the look itself failed, and
+// then nothing is known.
 func (r GitRepository) referenceLockPresent() (present bool, resultErr error) {
 	if err := r.valid(); err != nil {
 		return false, err
@@ -646,6 +690,8 @@ func (r GitRepository) referenceLockPresent() (present bool, resultErr error) {
 	return false, nil
 }
 
+// requireNoReferenceLock passes only on a confirmed absence. A present lock
+// and a failed look are both errors.
 func (r GitRepository) requireNoReferenceLock() error {
 	present, err := r.referenceLockPresent()
 	if err != nil {
@@ -657,8 +703,14 @@ func (r GitRepository) requireNoReferenceLock() error {
 	return nil
 }
 
+// GitRepository is the recovery boundary declared in types.go.
 var _ repositoryRecovery = GitRepository{}
 
+// physicalIdentity names the directory GitDir opens now by its filesystem ID
+// and inode. A store reached through a renamed path keeps its identity. A
+// different directory at the same path, a copy and a rebound configuration
+// do not. A store deleted and created again can receive the same inode, and
+// this identity cannot tell those two apart. It runs no Git process.
 func (r GitRepository) physicalIdentity() (identity string, resultErr error) {
 	if err := r.valid(); err != nil {
 		return "", err
@@ -705,6 +757,11 @@ func (r GitRepository) physicalIdentity() (identity string, resultErr error) {
 	return fmt.Sprintf("git-dir-v1:%08x%08x:%d", uint32(sysport.FsidVal(&filesystem)[0]), uint32(sysport.FsidVal(&filesystem)[1]), stat.Ino), nil
 }
 
+// observeDurable reports the designated reference's tip only after it read
+// that tip from a loose reference file, made the file and its directories
+// durable, found the same file with the same bytes again, saw Git report the
+// same tip, and saw the store's physical identity unchanged throughout. An
+// error proves nothing about the reference.
 func (r GitRepository) observeDurable(ctx context.Context) (repositoryObservation, error) {
 	if err := r.verifyStandaloneStore(ctx); err != nil {
 		return repositoryObservation{}, err
@@ -735,6 +792,11 @@ func (r GitRepository) observeDurable(ctx context.Context) (repositoryObservatio
 	return repositoryObservation{Tip: tip, Identity: identity}, nil
 }
 
+// readDurableLooseReference reads the reference's loose file through an opened
+// root without following a link, syncs the file and its directories, and
+// accepts the tip only if the same file still holds the same bytes afterwards.
+// os.Root follows a final in-root link even under O_NOFOLLOW, so the name is
+// checked with Lstat first and bound to the opened file with SameFile.
 func (r GitRepository) readDurableLooseReference() (oid string, resultErr error) {
 	namedRoot, err := os.Lstat(r.GitDir)
 	if err != nil || !namedRoot.IsDir() {

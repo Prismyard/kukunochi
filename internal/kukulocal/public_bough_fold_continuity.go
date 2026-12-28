@@ -104,6 +104,8 @@ func (o *PublicBoughObservation) completedFoldPrimary(ctx context.Context, opera
 	return nil
 }
 
+// This port is local to read-only retained-fold verification. Each process is
+// executed and verified by the existing OFF descendant owner, never directly.
 type foldContinuityReader struct {
 	mu         sync.Mutex
 	life       *qualification.OffNative

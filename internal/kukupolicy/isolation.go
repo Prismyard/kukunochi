@@ -26,6 +26,10 @@ const (
 	MaxExtraROPaths = 32
 )
 
+// CheckIsolationPolicy selects the OS isolation boundary for check execution.
+// Portable repository files (kuku.toml, .kuku/policy.json) may select mode,
+// network, ro_tree, launcher_verification and extra_ro_paths, while
+// machine-local launcher pins stay private to local frozen profiles.
 type CheckIsolationPolicy struct {
 	Mode                 string   `json:"mode"`
 	Network              string   `json:"network,omitempty"`
@@ -45,6 +49,9 @@ func HouseCheckIsolation() *CheckIsolationPolicy {
 	}
 }
 
+// WildCheckIsolation returns the portable default isolation posture for
+// standalone Linux installations: pure kernel user+net+ipc+uts unshare with
+// no external launcher requirement.
 func WildCheckIsolation() *CheckIsolationPolicy {
 	return &CheckIsolationPolicy{
 		Mode:    IsolationUnshare,
@@ -64,6 +71,7 @@ func (p *CheckIsolationPolicy) Clone() *CheckIsolationPolicy {
 	return &copy
 }
 
+// Effective resolves omitted fields into explicit concrete policy values.
 func (p *CheckIsolationPolicy) Effective() CheckIsolationPolicy {
 	if p == nil || p.Mode == "" {
 		return CheckIsolationPolicy{Mode: IsolationOff, Network: NetworkInherit}
@@ -143,6 +151,8 @@ func validIsolationPath(p string) bool {
 	return p != "" && p != "/" && len(p) <= 4096 && utf8.ValidString(p) && filepath.IsAbs(p) && filepath.Clean(p) == p && !strings.ContainsAny(p, "\x00\r\n\t")
 }
 
+// Describe returns the exact honest human-readable boundary description for
+// check reports.
 func (p *CheckIsolationPolicy) Describe() string {
 	eff := p.Effective()
 	switch eff.Mode {

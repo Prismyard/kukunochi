@@ -17,6 +17,9 @@ import (
 
 const maxProjectRepositoryPath = 64 << 10
 
+// ProjectRepository finds a physical colocated primary repository from its
+// primary or secondary JJ workspace. It reads no configuration and runs no JJ
+// command; workspace-relative project configuration remains at the caller.
 func ProjectRepository(workspace string) (repository string, err error) {
 	if !projectRepositoryPath(workspace) || !filepath.IsAbs(workspace) || workspace == "/" {
 		return "", fmt.Errorf("%w: canonical absolute workspace required", settings.ErrRepositoryIdentity)

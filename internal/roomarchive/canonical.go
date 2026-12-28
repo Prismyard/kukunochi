@@ -14,6 +14,7 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// ValidKind reports whether k is one of the 5 closed archive record kinds.
 func ValidKind(k Kind) bool {
 	switch k {
 	case KindRetiredCard, KindGraveyardHeadstone, KindLandedTrainBookmark, KindBuriedBookmark, KindRoomEvent:
@@ -23,6 +24,7 @@ func ValidKind(k Kind) bool {
 	}
 }
 
+// ClampBacklogLimit normalizes a Backlog limit into [1, MaxBacklogLimit].
 func ClampBacklogLimit(limit int) int {
 	if limit <= 0 {
 		return DefaultBacklogLimit
@@ -33,6 +35,7 @@ func ClampBacklogLimit(limit int) int {
 	return limit
 }
 
+// ValidateKey checks that k names a closed Kind and a safe, bounded CanonicalKey.
 func ValidateKey(k Key) error {
 	if !ValidKind(k.Kind) {
 		return fmt.Errorf("%w: unsupported kind %q", ErrArchiveInvalid, k.Kind)
@@ -43,6 +46,8 @@ func ValidateKey(k Key) error {
 	return nil
 }
 
+// NormalizeUTC validates an RFC3339/RFC3339Nano timestamp (or formats fallback
+// when ts is empty and fallback is non-zero) and returns canonical UTC RFC3339Nano.
 func NormalizeUTC(ts string, fallback time.Time) (string, error) {
 	if ts == "" {
 		if fallback.IsZero() {
@@ -57,6 +62,10 @@ func NormalizeUTC(ts string, fallback time.Time) (string, error) {
 	return parsed.UTC().Format(time.RFC3339Nano), nil
 }
 
+// Canonicalize validates rec, enforces UTF-8 duplicate-free JSON and MaxPayloadBytes,
+// populates or verifies ContentSHA256 == state.Digest(rec.Payload) directly over
+// exact raw bytes (preserving original whitespace and trailing LF without re-encoding),
+// and normalizes OccurredAtUTC.
 func Canonicalize(rec Record, now time.Time) (Record, error) {
 	if err := ValidateKey(rec.Key); err != nil {
 		return Record{}, err
@@ -131,6 +140,7 @@ func Canonicalize(rec Record, now time.Time) (Record, error) {
 	return rec, nil
 }
 
+// ValidateAck validates an Ack before Verify or RecordPrune.
 func ValidateAck(ack Ack) error {
 	if err := ValidateKey(ack.Key); err != nil {
 		return err
@@ -150,6 +160,7 @@ func ValidateAck(ack Ack) error {
 	return nil
 }
 
+// ValidatePruneProof validates a PruneProof before recording it in the audit log.
 func ValidatePruneProof(proof PruneProof) error {
 	if err := ValidateAck(proof.Ack); err != nil {
 		return err
@@ -169,6 +180,8 @@ func ValidatePruneProof(proof PruneProof) error {
 	return nil
 }
 
+// ComputeEpochRoot computes the deterministic SHA-256 commitment over ordered
+// rows formatted as "<seq>|<kind>|<canonical_key>|<content_sha256>\n".
 func ComputeEpochRoot(rows []EpochRow) (string, error) {
 	if len(rows) == 0 {
 		return "", fmt.Errorf("%w: epoch requires at least one row", ErrEpochInvalid)
@@ -198,6 +211,7 @@ func ComputeEpochRoot(rows []EpochRow) (string, error) {
 	return state.Digest(buf.Bytes()), nil
 }
 
+// FormatEpochID builds the deterministic epoch identifier for bounds and root digest.
 func FormatEpochID(seqFrom, seqTo int64, rootSHA256 string) string {
 	prefix := rootSHA256
 	if len(prefix) > 16 {
@@ -241,6 +255,8 @@ type remoteReceiptBody struct {
 	VerifiedAtUTC   string `json:"verified_at_utc"`
 }
 
+// ComputeRemoteReceiptDigest computes state.Digest over the canonical JSON
+// encoding of receipt excluding ReceiptSHA256.
 func ComputeRemoteReceiptDigest(r RemoteReceipt) (string, error) {
 	body := remoteReceiptBody{
 		EpochID:         r.EpochID,
@@ -259,6 +275,8 @@ func ComputeRemoteReceiptDigest(r RemoteReceipt) (string, error) {
 	return state.Digest(encoded), nil
 }
 
+// SanitizeEndpoint validates a remote archive endpoint URL and ensures it
+// carries no embedded userinfo, query parameters, fragments, or control characters.
 func SanitizeEndpoint(raw string) (string, error) {
 	if !safeString(raw, 1, 512) || strings.ContainsAny(raw, " \t\r\n") {
 		return "", fmt.Errorf("%w: invalid remote endpoint", ErrArchiveInvalid)
@@ -280,6 +298,10 @@ func SanitizeEndpoint(raw string) (string, error) {
 	return clean, nil
 }
 
+// ValidateRemoteCustodyAcceptance verifies that a provider-attested durability
+// acceptance carries a canonical sanitized remote endpoint, valid epoch ID and
+// 64-hex digest, positive record count, non-empty durable commit reference, and
+// a valid RFC3339/RFC3339Nano timestamp.
 func ValidateRemoteCustodyAcceptance(a RemoteCustodyAcceptance) error {
 	sanitized, err := SanitizeEndpoint(a.Endpoint)
 	if err != nil || sanitized != a.Endpoint {
@@ -303,6 +325,8 @@ func ValidateRemoteCustodyAcceptance(a RemoteCustodyAcceptance) error {
 	return nil
 }
 
+// ValidateRemoteReceipt verifies all structural bounds, endpoint hygiene, and
+// ReceiptSHA256 self-commitment on r.
 func ValidateRemoteReceipt(r RemoteReceipt) error {
 	if r.SeqFrom < 1 || r.SeqTo < r.SeqFrom || r.RecordCount < 1 || r.RecordCount > r.SeqTo-r.SeqFrom+1 {
 		return fmt.Errorf("%w: invalid receipt bounds", ErrEpochInvalid)
@@ -333,10 +357,13 @@ func ValidateRemoteReceipt(r RemoteReceipt) error {
 	return nil
 }
 
+// RepositoryIdentityDigest returns a deterministic 64-hex digest identifying a
+// canonical repository path or descriptor without embedding raw host paths.
 func RepositoryIdentityDigest(canonicalRepo string) string {
 	return state.Digest([]byte(canonicalRepo))
 }
 
+// RetiredCardKey builds "card:<workspace>:<card_sha256>".
 func RetiredCardKey(workspace, cardSHA256 string) (Key, error) {
 	if !safeSegment(workspace) || !state.Hex(cardSHA256, 64) {
 		return Key{}, fmt.Errorf("%w: invalid retired card key inputs", ErrArchiveInvalid)
@@ -345,6 +372,7 @@ func RetiredCardKey(workspace, cardSHA256 string) (Key, error) {
 	return k, ValidateKey(k)
 }
 
+// AllocatorCardKey builds "card:allocator:<workspace>:<generation_sha256>".
 func AllocatorCardKey(workspace, generationSHA256 string) (Key, error) {
 	if !safeSegment(workspace) || !state.Hex(generationSHA256, 64) {
 		return Key{}, fmt.Errorf("%w: invalid allocator card key inputs", ErrArchiveInvalid)
@@ -353,6 +381,7 @@ func AllocatorCardKey(workspace, generationSHA256 string) (Key, error) {
 	return k, ValidateKey(k)
 }
 
+// CardHeadstoneKey builds "headstone:card:<workspace>:<final_operation>:<card_sha256_or_nocard>".
 func CardHeadstoneKey(workspace, finalOperation, cardSHA256 string) (Key, error) {
 	if !safeSegment(workspace) || !safeSegment(finalOperation) {
 		return Key{}, fmt.Errorf("%w: invalid card headstone key inputs", ErrArchiveInvalid)
@@ -368,6 +397,7 @@ func CardHeadstoneKey(workspace, finalOperation, cardSHA256 string) (Key, error)
 	return k, ValidateKey(k)
 }
 
+// LeafHeadstoneKey builds "headstone:leaf:<workspace>:<operation>".
 func LeafHeadstoneKey(workspace, operation string) (Key, error) {
 	if !safeSegment(workspace) || !safeSegment(operation) {
 		return Key{}, fmt.Errorf("%w: invalid leaf headstone key inputs", ErrArchiveInvalid)
@@ -376,6 +406,7 @@ func LeafHeadstoneKey(workspace, operation string) (Key, error) {
 	return k, ValidateKey(k)
 }
 
+// GraveBuriedKey builds "headstone:grave:<entry_id>:buried".
 func GraveBuriedKey(entryID string) (Key, error) {
 	if !state.Hex(entryID, 64) {
 		return Key{}, fmt.Errorf("%w: invalid grave entry_id", ErrArchiveInvalid)
@@ -384,6 +415,7 @@ func GraveBuriedKey(entryID string) (Key, error) {
 	return k, ValidateKey(k)
 }
 
+// GravePurgedKey builds "headstone:grave:<entry_id>:purged".
 func GravePurgedKey(entryID string) (Key, error) {
 	if !state.Hex(entryID, 64) {
 		return Key{}, fmt.Errorf("%w: invalid grave entry_id", ErrArchiveInvalid)
@@ -392,6 +424,7 @@ func GravePurgedKey(entryID string) (Key, error) {
 	return k, ValidateKey(k)
 }
 
+// LandedTrainBookmarkKey builds "bookmark:landed:<bookmark_name>:<target_commit>:<landing_tx_id>".
 func LandedTrainBookmarkKey(bookmarkName, targetCommit, landingTxID string) (Key, error) {
 	if !safeSegment(bookmarkName) || !validHexRange(targetCommit, 40, 128) || !safeSegment(landingTxID) {
 		return Key{}, fmt.Errorf("%w: invalid landed bookmark key inputs", ErrArchiveInvalid)
@@ -400,6 +433,7 @@ func LandedTrainBookmarkKey(bookmarkName, targetCommit, landingTxID string) (Key
 	return k, ValidateKey(k)
 }
 
+// BuriedBookmarkKey builds "bookmark:buried:<bookmark_name>:<target_commit>".
 func BuriedBookmarkKey(bookmarkName, targetCommit string) (Key, error) {
 	if !safeSegment(bookmarkName) || !validHexRange(targetCommit, 40, 128) {
 		return Key{}, fmt.Errorf("%w: invalid buried bookmark key inputs", ErrArchiveInvalid)
@@ -408,6 +442,7 @@ func BuriedBookmarkKey(bookmarkName, targetCommit string) (Key, error) {
 	return k, ValidateKey(k)
 }
 
+// RoomEventKey builds "event:<event_type>:<event_id>".
 func RoomEventKey(eventType, eventID string) (Key, error) {
 	if !safeSegment(eventType) || !safeString(eventID, 1, 200) || strings.ContainsAny(eventID, " \t\r\n") {
 		return Key{}, fmt.Errorf("%w: invalid room event key inputs", ErrArchiveInvalid)
@@ -416,6 +451,9 @@ func RoomEventKey(eventType, eventID string) (Key, error) {
 	return k, ValidateKey(k)
 }
 
+// ReturnLedgerEventKey builds the collision-free canonical key for a pool return
+// ledger event binding repository identity, pool ID, full 32-hex lease ID, and
+// 64-hex terminal ledger digest (never a 12-char truncated filename).
 func ReturnLedgerEventKey(repoIdentity, poolID, leaseID, ledgerSHA256 string) (Key, error) {
 	if !safeSegment(repoIdentity) {
 		return Key{}, fmt.Errorf("%w: invalid repository identity for return ledger event key", ErrArchiveInvalid)

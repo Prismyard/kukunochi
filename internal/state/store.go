@@ -1,3 +1,6 @@
+// Package state publishes external guard evidence. Readers never create roots,
+// locks, or recovery records. Admission for a Board reader is a separate policy;
+// the private 0700 root does not grant a world-readable audience.
 package state
 
 import (
@@ -24,10 +27,16 @@ type PublicationError struct {
 	Err       error
 }
 
+// ErrRootIdentityChanged reports a failed descriptor/name identity fence.
 var ErrRootIdentityChanged = errors.New("state root identity changed")
 
+// ErrUnsupportedDirectoryFilesystem means child-directory identity semantics
+// have not been admitted for this initialization protocol.
 var ErrUnsupportedDirectoryFilesystem = errors.New("unsupported directory filesystem")
 
+// PrivateRootError reports only the observed permission bits and whether the
+// root is owned by the effective caller. It deliberately retains no path or
+// owner identifier, so callers can attach a known role without exposing it.
 type PrivateRootError struct {
 	Mode         uint32
 	OwnerKnown   bool
@@ -64,6 +73,11 @@ type Store struct {
 
 func (s *Store) Path() string { return s.path }
 
+// ReconcilePending removes only Store.Publish's exact private temporary names.
+// The caller must hold the external ownership lock for this root, so no live
+// publisher can still own one of these files. A single-link file has not
+// published any effect; a two-link file is removed only when its immutable
+// public sibling is present in the same root. Any other identity fails closed.
 func ReconcilePending(path string) error {
 	root, _, err := physical(path, false)
 	if errors.Is(err, os.ErrNotExist) {
@@ -136,10 +150,14 @@ func publishPendingName(name string) bool {
 	return err == nil
 }
 
+// PublishContent permits immutable content-addressed reuse only. Ordinary
+// decision publication still rejects EEXIST, even for equal bytes.
 func (s *Store) PublishContent(name string, data []byte) error {
 	return s.publishContentMode(name, data, 0444)
 }
 
+// PublishExecutableContent retains exact executable bytes with the same
+// no-overwrite and directory-sync boundary as immutable evidence publication.
 func (s *Store) PublishExecutableContent(name string, data []byte) error {
 	return s.publishContentMode(name, data, 0555)
 }
@@ -172,6 +190,7 @@ func (s *Store) publishContentMode(name string, data []byte, mode os.FileMode) e
 	return nil
 }
 
+// OpenReadRoot creates no directories and follows no symlink ancestor.
 func OpenReadRoot(path string) (*os.Root, os.FileInfo, error) { return physical(path, false) }
 
 func (s *Store) Read(name string, max int64) ([]byte, error) {
@@ -191,10 +210,19 @@ func (s *Store) Read(name string, max int64) ([]byte, error) {
 	return raw, err
 }
 
+// ConfirmDurable makes an already-linked immutable record durable before a
+// caller treats it as decision evidence. It is the recovery half of Publish:
+// PublicationError.Published proves only that the link was observed, not that
+// the containing directory reached stable storage. A successful return proves
+// an exact, stable identity on both sides of a successful directory sync.
 func (s *Store) ConfirmDurable(name string, data []byte) error {
 	return s.ConfirmDurableRecords(map[string][]byte{name: data})
 }
 
+// ConfirmDurableRecords establishes one directory durability boundary for a
+// closed set of already-linked records. This is also required on process
+// reentry: a former publisher can die after unlinking its temporary name but
+// before syncing the directory, leaving visible evidence with no residue.
 func (s *Store) ConfirmDurableRecords(records map[string][]byte) error {
 	if len(records) == 0 {
 		return errors.New("no durable records to confirm")
@@ -268,6 +296,8 @@ func validName(name string) bool {
 }
 func Digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 
+// physical opens each ancestor with O_NOFOLLOW. Only explicit publication may
+// create a missing final component; it never repairs permissions or ancestry.
 func physical(path string, create bool) (*os.Root, os.FileInfo, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == "/" {
 		return nil, nil, errors.New("noncanonical state root")
@@ -365,6 +395,8 @@ func OpenWriter(path string, forbidden []string) (*Store, error) {
 	return openWriter(path, forbidden, true)
 }
 
+// directoryPolicy admits creation only where directory link-count changes are
+// known. Existing private children can be reused without making that assumption.
 func directoryPolicy(fsType uint32) error {
 	switch fsType {
 	case 0x58465342, 0xef53, 0x01021994:
@@ -374,6 +406,9 @@ func directoryPolicy(fsType uint32) error {
 	}
 }
 
+// OpenWriterWithChildren establishes intended private children before retaining
+// the parent's publication identity. Child creation is descriptor-relative and
+// requires a filesystem with known directory-link behavior; reuse only validates.
 func OpenWriterWithChildren(path string, children, forbidden []string) (*Store, error) {
 	return openWriterWithChildren(path, children, forbidden, directoryPolicy)
 }
@@ -471,6 +506,9 @@ func openWriterWithChildren(path string, children, forbidden []string, classify 
 	return s, nil
 }
 
+// OpenExistingWriter provides the same descriptor-bound private store as
+// OpenWriter, but never creates a missing root or parent. It is for consumers
+// that must treat disappearance of previously allocated custody as a hold.
 func OpenExistingWriter(path string, forbidden []string) (*Store, error) {
 	return openWriter(path, forbidden, false)
 }
@@ -490,6 +528,8 @@ func openWriter(path string, forbidden []string, create bool) (*Store, error) {
 	return &Store{path: path, root: root, identity: info, syncDirectory: syncDirectory}, nil
 }
 
+// cardsRootRefusal permits only a caller-owned cards root that cannot be
+// modified by group or other users. It never changes the root's permissions.
 func cardsRootRefusal(info os.FileInfo, callerUID uint32) *PrivateRootError {
 	stat, known := info.Sys().(*syscall.Stat_t)
 	known = known && stat != nil
@@ -501,6 +541,9 @@ func cardsRootRefusal(info os.FileInfo, callerUID uint32) *PrivateRootError {
 	return &PrivateRootError{Mode: mode, OwnerKnown: known, OwnerMatches: known && stat.Uid == callerUID, SpecialBits: special}
 }
 
+// OpenCardsWriter applies the cards-specific ownership policy. Unlike the
+// private state writer, a caller-owned root can remain group/other readable,
+// but it must not be group/other writable. The observed mode is never changed.
 func OpenCardsWriter(path string, forbidden []string) (*Store, error) {
 	if err := ValidateRoot(path, forbidden); err != nil {
 		return nil, err
@@ -563,6 +606,9 @@ func (s *Store) Publish(name string, data []byte) error {
 	return s.publishMode(name, data, 0444)
 }
 
+// PublishPrivate retains sensitive bytes in a caller-owned private store. It
+// never replaces an existing name. Owner-write mode is not immutability or
+// protection against another process running as the same UID.
 func (s *Store) PublishPrivate(name string, data []byte) error {
 	if s.cardsPolicy {
 		return errors.New("private records require a private state store")
@@ -647,6 +693,8 @@ func Read(path, name string, max int64) ([]byte, error) {
 	return readMode(path, name, max, 0444)
 }
 
+// ReadPrivate reads a stable caller-owned 0600 file only from an existing,
+// caller-owned 0700 state root, without following symlinks.
 func ReadPrivate(path, name string, max int64) ([]byte, error) {
 	store, err := OpenExistingWriter(path, nil)
 	if err != nil {
@@ -666,6 +714,7 @@ func ReadPrivate(path, name string, max int64) ([]byte, error) {
 	return raw, nil
 }
 
+// ReadExecutable verifies retained executable custody without executing it.
 func ReadExecutable(path, name string, max int64) ([]byte, error) {
 	return readMode(path, name, max, 0555)
 }
@@ -685,6 +734,8 @@ var executableDigestCache struct {
 	entries map[executableDigestKey]string
 }
 
+// DigestExecutable verifies retained executable custody and streams its SHA-256
+// digest without allocating the full binary on the heap.
 func DigestExecutable(path, name string, max int64) (string, error) {
 	if !validName(name) || max < 1 {
 		return "", errors.New("unsafe read")

@@ -162,6 +162,8 @@ func normalizeSuccessorView(view foldSuccessorView, n receipt.FoldSuccessorReque
 	return view
 }
 
+// PrepareSuccessor fixes the exact native role before public initiation. It
+// changes no line, receipt or workspace and is never usable as primary proof.
 func (b *PublicBoughBackend) PrepareSuccessor(ctx context.Context, row boughpublic.Live) ([]byte, error) {
 	if b == nil || ctx == nil || row.Intent.Kind != "fold" || row.Intent.ExpectedBough == row.Intent.Candidate {
 		return nil, ErrPublicBoughNative
@@ -199,6 +201,9 @@ func (b *PublicBoughBackend) PrepareSuccessor(ctx context.Context, row boughpubl
 	return raw, nil
 }
 
+// successorHistory validates every branch of the original operation interval.
+// Only one request-tagged Bough transition is permitted; the real primary and
+// every workspace/reference outside that exact Bough role remain unchanged.
 func (b *PublicBoughBackend) successorHistory(ctx context.Context, n receipt.FoldSuccessorRequest, raw []byte, to string, moved bool) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -348,6 +353,8 @@ func (b *PublicBoughBackend) ExecuteSuccessor(ctx context.Context, raw []byte) (
 	return b.successorHistory(ctx, n, raw, final, true)
 }
 
+// VerifySuccessor never attempts an effect. A retained proof pins its original
+// endpoint; absent proof reconciliation reads the original initiation to now.
 func (b *PublicBoughBackend) VerifySuccessor(ctx context.Context, raw, retainedProof []byte) ([]byte, error) {
 	n, _, origin, err := b.successorOriginal(ctx, raw)
 	if err != nil {

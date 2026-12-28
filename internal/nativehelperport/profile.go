@@ -15,6 +15,8 @@ type source struct {
 
 var protectionAliases = []string{"builtin_immutable_heads()", "immutable()", "immutable_heads()", "trunk()"}
 
+// This exact optional repo definition is the only extension of the original
+// closed profile. Builtin immutable heads remain protected.
 const boughImmutableHeads = `builtin_immutable_heads() | bookmarks(glob:"bough/*")`
 
 func protectionAlias(s string) bool {
@@ -26,6 +28,8 @@ func protectionAlias(s string) bool {
 	return false
 }
 
+// Shape is checked after the owned decoder parses TOML. Documents and output
+// remain bounded; arbitrary aliases never enter the protection dependency graph.
 func tomlShape(v any, depth int, count *int, order *tomlOrder) error {
 	*count++
 	if *count > 16384 {
@@ -57,6 +61,8 @@ func tomlShape(v any, depth int, count *int, order *tomlOrder) error {
 	return nil
 }
 
+// Semantic names distinguish a quoted key containing a dot from a dotted key.
+// Quote controls before diagnostics normalize whitespace; values never enter it.
 func profileName(path []string) string {
 	parts := make([]string, len(path))
 	for i, part := range path {

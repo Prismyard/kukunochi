@@ -21,12 +21,16 @@ const (
 	RunnerLeaseIntentSchema   = "bifrost.guard-runner-lease-intent.v1"
 	RunnerLeaseTerminalSchema = "bifrost.guard-runner-lease-terminal.v1"
 	RunnerLeaseCleanupSchema  = "bifrost.guard-runner-lease-cleanup.v1"
-
+	// Bound each result-reference path to the qualification path byte budget.
+	// Together with the fixed lease identifiers, this bounds the v2 reply envelope.
 	maxRunnerLeasePathBytes = 4096
 )
 
 var ErrRunnerLease = errors.New("qualification runner lease refused")
 
+// RunnerLeaseIntent is durable before any transport effect. Node and Profile
+// are the transport's trusted policy, never identities supplied by the bundle.
+// This is private local custody evidence, not a signature or same-UID boundary.
 type RunnerLeaseIntent struct {
 	Schema         string      `json:"schema"`
 	RequestSHA256  string      `json:"request_sha256"`
@@ -40,6 +44,8 @@ type RunnerLeaseIntent struct {
 	CreatedAt      string      `json:"created_at"`
 }
 
+// RunnerLeaseCleanup contains only fixed cleanup observations, never command
+// stderr, environment variables, check output, or transport credentials.
 type RunnerLeaseCleanup struct {
 	Schema            string `json:"schema"`
 	IntentSHA256      string `json:"intent_sha256"`
@@ -67,7 +73,7 @@ type RunnerLeaseTerminal struct {
 	Cleanup        string      `json:"cleanup"`
 	Evidence       ArtifactRef `json:"evidence"`
 	FinishedAt     string      `json:"finished_at"`
-
+	// Successful lane sends bind the validated response before its lease is attached.
 	NodeResponseSHA256 string `json:"node_response_sha256,omitempty"`
 }
 
@@ -110,6 +116,9 @@ func validRunnerUnitID(unit, leaseID string) bool {
 	return unit == RunnerUnitID(leaseID, false) || unit == RunnerUnitID(leaseID, true)
 }
 
+// BeginRunnerLease reserves one exact request exclusively. Equal replays also
+// refuse: an interrupted prefix never authorizes a second remote launch. The
+// read-only reader remains idempotent. The parent must already exist privately.
 func BeginRunnerLease(directory string, raw []byte, host string, node NodeBinding, receivedRoot string) (*RunnerLeaseWriter, error) {
 	request, err := DecodeRunnerRequest(raw)
 	if err != nil || request.Schema != RunnerRequestSchema || !runnerHex(request.ProfileSHA256, 64) || !runnerHex(request.Bundle.ManifestSHA256, 64) ||
@@ -188,6 +197,8 @@ type runnerCargoCleanup struct {
 	NodeEvidence json.RawMessage `json:"node_evidence"`
 }
 
+// PublishCargoCleanup retains the node's owned-target cleanup evidence beside
+// the existing lease. It does not change v1's received-tree ABSENT meaning.
 func (w *RunnerLeaseWriter) PublishCargoCleanup(raw []byte) error {
 	if len(raw) == 0 || len(raw) > 4096 || !json.Valid(raw) {
 		return leaseError("invalid Cargo cleanup record")
@@ -203,6 +214,8 @@ func (w *RunnerLeaseWriter) PublishCargoCleanup(raw []byte) error {
 	return w.store.Publish(leaseName("cargo-cleanup", w.lease.Ref.RequestSHA256), data)
 }
 
+// Recheck keeps a replaced root, changed prefix, or planted terminal from
+// authorizing later transport effects through a retained in-memory intent.
 func (w *RunnerLeaseWriter) Recheck() error {
 	if err := w.requestLock.Recheck(); err != nil {
 		return err
@@ -217,10 +230,14 @@ func (w *RunnerLeaseWriter) Recheck() error {
 	return nil
 }
 
+// Finish publishes a hash-joined terminal and evidence once. Repeating the
+// exact terminal is idempotent; a different outcome or changed prefix refuses.
 func (w *RunnerLeaseWriter) Finish(outcome string, evidence RunnerLeaseCleanup) (RunnerLeaseRef, error) {
 	return w.finish(outcome, evidence, "")
 }
 
+// FinishLane commits the validated node response before the sender wraps it
+// in a lease. Excluding that wrapper avoids a terminal-digest cycle.
 func (w *RunnerLeaseWriter) FinishLane(result RunnerResult, evidence RunnerLeaseCleanup) (RunnerLeaseRef, error) {
 	request := w.lease.Request
 	if !request.LaneUnit || result.Schema != RunnerResultSchema || result.Lease != nil ||
@@ -368,6 +385,9 @@ func validateLeaseTerminal(i RunnerLeaseIntent, intentSHA string, t RunnerLeaseT
 	return nil
 }
 
+// ReadRunnerLease performs no recovery or transport. No terminal means an
+// interrupted/unknown prefix, never permission to relaunch or assume absence.
+// Every file is immutable, caller-owned, no-follow, bounded, and hash-joined.
 func ReadRunnerLease(directory, requestSHA string) (RunnerLease, error) {
 	var joined RunnerLease
 	if !runnerHex(requestSHA, 64) {
@@ -385,6 +405,8 @@ func ReadRunnerLease(directory, requestSHA string) (RunnerLease, error) {
 	})
 }
 
+// Share the exact record joins. Only the original recovery reader confirms
+// durability. A census never syncs or repairs an interrupted publication.
 func readRunnerLeaseRecords(directory, requestSHA string, read func(string) ([]byte, error), confirm func(map[string][]byte) error) (RunnerLease, error) {
 	var joined RunnerLease
 	raw, err := read(leaseName("request", requestSHA))
@@ -438,6 +460,9 @@ func readRunnerLeaseRecords(directory, requestSHA string, read func(string) ([]b
 	return joined, confirm(records)
 }
 
+// Reentry can observe a link whose former publisher died before the final
+// directory fsync. Confirm that boundary and the exact stable retained bytes;
+// this writes no records and never repairs or replays an interrupted attempt.
 func confirmRunnerLeaseRead(directory string, root *os.Root, identity os.FileInfo, records map[string][]byte) error {
 	if err := checkArtifactDirectory(directory, root, identity); err != nil {
 		return err
@@ -470,6 +495,9 @@ func validateRunnerLeaseRef(ref *RunnerLeaseRef) error {
 	return nil
 }
 
+// VerifyRunnerLeaseRef authenticates local custody and exact request/Profile/
+// node joins. An external observer must still authenticate its own session and
+// query the exact retained unit and path; terminal evidence is not live proof.
 func VerifyRunnerLeaseRef(ref RunnerLeaseRef, requestSHA, manifestSHA, profileSHA string, node NodeBinding) error {
 	_, err := verifyRunnerLeaseRef(ref, requestSHA, manifestSHA, profileSHA, node)
 	return err
@@ -497,6 +525,8 @@ func verifyRecordRunnerLease(record *Record) error {
 	return VerifyRecordRunnerLease(record)
 }
 
+// VerifyRecordRunnerLease is the singular v2 observer boundary. Rebind
+// verifies each v4 lane separately against the selected plan and Profile.
 func VerifyRecordRunnerLease(record *Record) error {
 	if record == nil || record.Schema() != RecordSchemaV2 || record.RunnerLease() == nil {
 		return leaseError("external cleanup requires a v2 qualification receipt")

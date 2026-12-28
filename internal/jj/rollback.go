@@ -13,6 +13,9 @@ import (
 	"github.com/prismyard/kukunochi/internal/rawtree"
 )
 
+// PrepareRollback creates a new detached child with the full restored tree.
+// Every write ignores working copies; no existing commit, workspace or
+// bookmark is rewritten. The caller must hold the guard's generation lease.
 func (m Mutator) PrepareRollback(ctx context.Context, root, expected, good string) (string, error) {
 	if !scopeHex(expected, 40) || !scopeHex(good, 40) || expected == good {
 		return "", errors.New("rollback requires distinct full expected and restore commit IDs")
@@ -79,6 +82,11 @@ func (m Mutator) PrepareRollback(ctx context.Context, root, expected, good strin
 	return candidate, nil
 }
 
+// DiscardRollback abandons a restoring commit that PrepareRollback created and
+// that was never landed. It first proves the commit is exactly such a leftover:
+// its description, sole parent and tree match the preparation, and no
+// workspace, bookmark or descendant refers to it. Anything else is left alone
+// and reported. The caller must hold the guard's generation lease.
 func (m Mutator) DiscardRollback(ctx context.Context, root, expected, good, candidate string) error {
 	if !scopeHex(expected, 40) || !scopeHex(good, 40) || !scopeHex(candidate, 40) || candidate == expected || candidate == good {
 		return errors.New("rollback discard requires distinct full expected, restore and candidate commit IDs")

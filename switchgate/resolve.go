@@ -7,8 +7,14 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// enrollmentUnavailable is the one remedy for every refusal whose cure is an
+// enrollment or request command. This build ships none of them, so the text
+// names none. The cut that ships them replaces it with the real commands.
 const enrollmentUnavailable = "enrollment is not available in this build"
 
+// Resolve is deterministic and performs no I/O, clock or environment access.
+// Allowed describes the repository-wide path; per-line restrictions remain in
+// Lines. It is not an authority to dial, move a ref, or grant a provider TURN.
 func Resolve(in Inputs) Decision {
 	d := Decision{Path: "none", Lines: []LineVerdict{}, Bind: Binding{SettingsSHA256: in.Settings.SHA256}}
 	off := in.RequestMode == "" || in.RequestMode == "off"
@@ -274,6 +280,9 @@ func validBinding(b Binding) bool {
 		b.RequestEpoch > 0 && state.Hex(b.EnrollmentSHA256, 64) && state.Hex(b.SettingsSHA256, 64)
 }
 
+// A repository-wide ON does not identify a movable line. Only an enrolled
+// local target can use either projected route. Pre-HOLD continuation must
+// present the exact open decision and still satisfy the fresh route gates.
 func resolveRoute(in Inputs, req Request) (Decision, error) {
 	d := Resolve(in)
 	if d.Code != "" {

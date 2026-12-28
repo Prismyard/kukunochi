@@ -1,3 +1,5 @@
+// Package roommaintenance repairs retained native lifecycle facts under borrowed
+// profile-bound custody. It does not infer release from room names or idleness.
 package roommaintenance
 
 import (
@@ -36,6 +38,8 @@ type Capabilities struct {
 	Landed     LandedRecovery
 }
 
+// LandedRecovery is a source-injected native protocol adapter. Its methods are
+// sealed to this package; absence never means that retained work is empty.
 type LandedRecovery interface {
 	intent([]byte, string, string) (string, error)
 	headstone([]byte) (string, error)
@@ -67,6 +71,8 @@ func canonical(path string) bool {
 	return filepath.IsAbs(path) && filepath.Clean(path) == path && path != "/" && !strings.ContainsAny(path, "\x00\r\n")
 }
 
+// RunHeld acquires neither lease and never releases them. Callers must run it
+// before their own registrar acquisition, or lend that exact acquisition here.
 func RunHeld(ctx context.Context, cfg Config, c Capabilities) Report {
 	o := Report{Schema: "kuku.room-maintenance.v1", State: "DISABLED", Rows: []Row{}}
 	if !cfg.Options.Enabled {

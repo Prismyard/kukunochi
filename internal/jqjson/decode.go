@@ -1,3 +1,11 @@
+// Package jqjson implements the JSON edges the trunk guard previously reached
+// through jq 1.8.2 and Python 3.14's json module.
+//
+// DecodeJQ retains jq's ordered-object and decimal-literal semantics.
+// DecodeDuplicateFreeObject is deliberately separate: it retains Python's
+// encoding detection, non-finite constants and recursive duplicate check. A
+// receipt validator that needs both oracle gates calls both; neither function
+// silently widens the other's accept set.
 package jqjson
 
 import (
@@ -40,6 +48,8 @@ type parsedString struct {
 	identity string
 }
 
+// DecodeJQ decodes one jq JSON input value. Invalid UTF-8 follows jq's maximal
+// subpart replacement rather than Go's per-byte decoder behaviour.
 func DecodeJQ(raw []byte) (jqval.Value, error) {
 
 	if len(raw) >= 3 && raw[0] == 0xef && raw[1] == 0xbb && raw[2] == 0xbf {
@@ -49,6 +59,9 @@ func DecodeJQ(raw []byte) (jqval.Value, error) {
 	return parseRunes([]rune(text), parseProfile{jqNumberExtensions: true})
 }
 
+// DecodeDuplicateFreeObject implements the guard's Python precheck: Python's
+// detect_encoding-compatible UTF-8/16/32 input, its NaN/Infinity constants,
+// exactly one top-level object, and no duplicate key at any nesting depth.
 func DecodeDuplicateFreeObject(raw []byte) (jqval.Value, error) {
 	decoded, err := decodePythonBytes(raw)
 	if err != nil {
@@ -136,6 +149,12 @@ func (p *parser) parseValue() (jqval.Value, error) {
 	}
 }
 
+// parseJQNumber models the numeric reader jq applies before its decNumber
+// literal preservation. In addition to JSON numbers, jq accepts a leading
+// plus, leading zeroes, a missing digit on either side of the decimal point,
+// and case-insensitive nan/inf/infinity. Finite spellings are normalized into
+// strict decimal form before entering jqval so exact-decimal provenance is
+// retained.
 func (p *parser) parseJQNumber() (jqval.Value, error) {
 	start := p.index
 	negative := false
@@ -553,6 +572,8 @@ func validString(input []rune) string {
 	return out.String()
 }
 
+// runeIdentity preserves lone-surrogate identity for Python's duplicate check
+// even though the public jq value normalises such strings to valid UTF-8.
 func runeIdentity(input []rune) string {
 	raw := make([]byte, len(input)*4)
 	for index, char := range input {

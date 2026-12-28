@@ -13,8 +13,10 @@ import (
 	"github.com/prismyard/kukunochi/internal/state"
 )
 
+// BackupSchema identifies the portable NDJSON backup/export stream format.
 const BackupSchema = "kuku.room-archive-backup.v1"
 
+// BackupSummary reports the verified counts and digest produced by ExportBackup.
 type BackupSummary struct {
 	Schema            string `json:"schema"`
 	RecordCount       int64  `json:"record_count"`
@@ -24,6 +26,7 @@ type BackupSummary struct {
 	ExportedAtUTC     string `json:"exported_at_utc"`
 }
 
+// RestoreSummary reports the verified counts produced by RestoreBackup.
 type RestoreSummary struct {
 	RecordsIngested   int64  `json:"records_ingested"`
 	RecordsExisting   int64  `json:"records_existing"`
@@ -69,6 +72,10 @@ type backupRecord struct {
 	PayloadText        string          `json:"payload_text"`
 }
 
+// ExportBackup writes a deterministic, self-verifying NDJSON backup stream of
+// all committed records, epochs, and remote receipts. Every record's payload
+// digest is re-verified before export; any corruption fails closed with
+// roomarchive.ErrArchiveCorrupt.
 func (s *Store) ExportBackup(ctx context.Context, w io.Writer) (BackupSummary, error) {
 	if err := s.checkOpen(); err != nil {
 		return BackupSummary{}, err
@@ -201,6 +208,9 @@ func (s *Store) ExportBackup(ctx context.Context, w io.Writer) (BackupSummary, e
 	return summary, nil
 }
 
+// RestoreBackup streams an NDJSON backup into dst idempotently, preserving exact
+// payload bytes, running Store.Verify(ctx, ack) for every record, and proving
+// exact agreement with the footer's record count and ContentRootSHA256.
 func RestoreBackup(ctx context.Context, dst roomarchive.Store, r io.Reader) (RestoreSummary, error) {
 	if dst == nil {
 		return RestoreSummary{}, roomarchive.ErrArchiveUnavailable

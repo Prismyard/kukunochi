@@ -37,6 +37,8 @@ func fingerprint(v any) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Digest is the canonical semantic input binding. It includes item order,
+// projection details and evidence digests. It says nothing about the issuer.
 func (s Snapshot) Digest() string { return fingerprint(s) }
 
 func snapshotToken(s string) bool {
@@ -173,10 +175,15 @@ func (s Snapshot) Validate() error {
 	return nil
 }
 
+// Synthetic lists can omit sequence numbers altogether. Saved windows keep
+// their original positions even when earlier history was not supplied.
 func sequenceFollows(previous, current int) bool {
 	return previous == 0 && current == 0 || previous > 0 && current > 0 && current-1 == previous
 }
 
+// Older and synthetic snapshots can omit this projection. When present,
+// validate every transition before using the model state. A requeued
+// preparation may acquire a late qualification without ever being admitted.
 func validQueueStates(item Item) bool {
 	states := item.QueueStates
 	if item.QueueSequence == 0 || item.HistorySHA256 == "" || item.QualificationSHA256 == "" ||
@@ -209,6 +216,8 @@ func validQueueStates(item Item) bool {
 	return item.State == expected
 }
 
+// order returns the immutable order supplied by the caller. A preview may
+// expose cycles, but an experiment must never silently reorder prerequisites.
 func snapshotOrder(s Snapshot) error {
 	seen := map[string]bool{}
 	for _, item := range s.Items {

@@ -13,6 +13,8 @@ const textLengthScript = "emulate -L zsh\nvalue=$1\nprint -r -- ${#value}"
 
 var ErrTextLength = errors.New("zsh text-length observation failed")
 
+// TextLength observes zsh's locale-sensitive character count through one fixed
+// primitive. The value is an argv word, never shell source or an executed check.
 func TextLength(ctx context.Context, cwd, value string, environment []string) (int, error) {
 	result := helpers.RunProcess(ctx, helpers.ProcessSpec{
 		Path: "/usr/bin/zsh", Args: []string{"-fc", textLengthScript, "zsh", value},

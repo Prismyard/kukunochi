@@ -21,6 +21,8 @@ type offDutyVerifier struct {
 	lastHold         *ErrPublicBoughsHeld
 }
 
+// NewOFFDutyVerifier supplies local duty integrity only. Primary reservation
+// admission remains with the caller. It never reads the public Bough store.
 func NewOFFDutyVerifier(configuration settings.Configuration) boughpublic.DutyVerifier {
 	return newOffDutyVerifier(configuration.View(), standardPublicBoughServices())
 }

@@ -18,11 +18,16 @@ import (
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
 )
 
+// ErrCheckIsolationUnavailable reports that an explicitly selected check
+// isolation boundary could not be enforced before check execution.
 var ErrCheckIsolationUnavailable = errors.New("CHECK_ISOLATION_UNAVAILABLE: requested OS check isolation boundary is unavailable")
 
 type checkIsolationContextKey struct{}
 type isolationObserverKey struct{}
 
+// WithCheckIsolationObserver reports a confirmed check launch to the local
+// result renderer. The callback runs synchronously and grants no authority.
+// A configured policy alone, including one that failed setup, is not a launch.
 func WithCheckIsolationObserver(ctx context.Context, observe func(string)) context.Context {
 	return context.WithValue(ctx, isolationObserverKey{}, observe)
 }
@@ -33,6 +38,8 @@ func observeIsolation(ctx context.Context, policy *kukupolicy.CheckIsolationPoli
 	}
 }
 
+// WithCheckIsolation attaches an explicit CheckIsolationPolicy to ctx for
+// RunAdvice and RunFreshCommands.
 func WithCheckIsolation(ctx context.Context, policy kukupolicy.CheckIsolationPolicy) context.Context {
 	if ctx == nil {
 		return nil
@@ -40,6 +47,7 @@ func WithCheckIsolation(ctx context.Context, policy kukupolicy.CheckIsolationPol
 	return context.WithValue(ctx, checkIsolationContextKey{}, policy.Effective())
 }
 
+// CheckIsolationFromContext retrieves an attached isolation policy, if any.
 func CheckIsolationFromContext(ctx context.Context) (kukupolicy.CheckIsolationPolicy, bool) {
 	if ctx == nil {
 		return kukupolicy.CheckIsolationPolicy{}, false
@@ -48,6 +56,8 @@ func CheckIsolationFromContext(ctx context.Context) (kukupolicy.CheckIsolationPo
 	return policy, ok
 }
 
+// IsolationFilterForArch returns the cBPF seccomp bytecode for the requested
+// Linux architecture ("amd64" or "arm64") and network posture.
 func IsolationFilterForArch(goarch string, blockNetwork bool) ([]byte, error) {
 	return isoFilterForArch(goarch, blockNetwork)
 }
@@ -60,7 +70,7 @@ type sealedExec struct {
 	interpPath string
 	interpSHA  string
 	owned      []*offSealedTool
-
+	// copies replaces owned on macOS (iso_copy_exec.go); it is nil on Linux.
 	copies []*isoCopiedTool
 }
 
@@ -96,6 +106,11 @@ func (s *sealedExec) verify() error {
 	return nil
 }
 
+// runIsolatedCheck executes one check under an explicit CheckIsolationPolicy.
+// Modes other than "off" seal both ELF binaries and #! scripts + interpreters
+// into kernel-sealed memfds before execution (closing the same-UID exec race)
+// and fail closed with ErrCheckIsolationUnavailable if the boundary cannot be
+// established.
 func runIsolatedCheck(parent context.Context, policy kukupolicy.CheckIsolationPolicy, check AdviceCheck, limits AdviceLimits) (result AdviceResult, resultErr error) {
 	eff := policy.Effective()
 	if err := eff.Validate(false); err != nil {
@@ -330,6 +345,9 @@ func parseShebangFromBytes(head []byte) (string, []string, string) {
 	return fields[0], fields, ""
 }
 
+// wrapRecordRootIsolation wraps argv in a bwrap user+mount namespace on Linux
+// that mounts an inaccessible 0000 tmpfs over every existing guard record root
+// so candidate check code cannot read or mutate guard records by absolute path.
 func wrapRecordRootIsolation(argv []string, workDir string, scratchDirs []string, roots []string) ([]string, error) {
 	if len(roots) == 0 {
 		return argv, nil

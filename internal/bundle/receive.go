@@ -28,6 +28,10 @@ func safeLink(name, target string) bool {
 	return joined != ".." && !strings.HasPrefix(joined, "../")
 }
 
+// Extract requires a new empty receiver root. Archive entries are ordinary
+// payloads even for symlinks; the canonical manifest determines their type.
+// Every file is rehashed before links are created, then the entire received tree
+// is independently enumerated and rehashed again.
 func Extract(ctx context.Context, input io.Reader, directory string, canonical []byte) error {
 	if err := ExtractForRunner(ctx, input, directory, canonical); err != nil {
 		return err
@@ -35,6 +39,9 @@ func Extract(ctx context.Context, input io.Reader, directory string, canonical [
 	return VerifyTree(ctx, directory, canonical)
 }
 
+// ExtractForRunner checks and hashes every archive member into a new receiver
+// root. It defers the full-tree and content-policy verification to the runner,
+// which must call VerifyTree before executing any check or using received files.
 func ExtractForRunner(ctx context.Context, input io.Reader, directory string, canonical []byte) error {
 	m, err := DecodeManifest(canonical)
 	if err != nil {
@@ -51,6 +58,9 @@ func ExtractForRunner(ctx context.Context, input io.Reader, directory string, ca
 	return extractRunnerArchive(ctx, input, r, m)
 }
 
+// ExtractForRunnerRoot is the retained-root variant for the private seed
+// publisher. The caller owns the empty root and keeps its custody across
+// extraction and full-tree verification. This function never closes it.
 func ExtractForRunnerRoot(ctx context.Context, input io.Reader, r *os.Root, canonical []byte) error {
 	m, err := DecodeManifest(canonical)
 	if err != nil {
@@ -152,6 +162,9 @@ func extractRunnerArchive(ctx context.Context, input io.Reader, r *os.Root, m Ma
 	return nil
 }
 
+// VerifyTree is the receiver's load-bearing full-tree comparison. It refuses
+// missing and extra paths, type/mode changes, links escaping the tree, and every
+// digest/length discrepancy. A module-only export cannot satisfy it.
 func VerifyTree(ctx context.Context, directory string, canonical []byte) error {
 	m, err := DecodeManifest(canonical)
 	if err != nil {
@@ -165,6 +178,9 @@ func VerifyTree(ctx context.Context, directory string, canonical []byte) error {
 	return verifyTreeRoot(ctx, r, m, false)
 }
 
+// VerifyTreeRoot checks canonical manifest contents through a retained root.
+// The caller must exclude cooperative writers and recheck the root's named
+// binding when that name is part of its authority.
 func VerifyTreeRoot(ctx context.Context, r *os.Root, canonical []byte) error {
 	if r == nil {
 		return fmt.Errorf("%w: receiver root unavailable", ErrBundle)

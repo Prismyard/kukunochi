@@ -12,6 +12,9 @@ const MaxSetuidChecks = 32
 
 var checkUserNamePattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
+// reservedCheckAccountNames rejects root, shared service accounts, and common
+// privileged or device-owning system groups/users across Unix/Linux hosts.
+// Runtime OS custody audits additionally enforce zero supplementary groups.
 var reservedCheckAccountNames = map[string]bool{
 	"root":            true,
 	"toor":            true,
@@ -63,6 +66,16 @@ var reservedCheckAccountNames = map[string]bool{
 	"utmp":            true,
 }
 
+// CheckUserPolicy configures an optional dedicated unprivileged OS account for
+// check execution. Off by default (nil).
+//
+// Portable repository files (kuku.toml, .kuku/policy.json) may declare user,
+// optional group, and explicit per-check setuid_checks exceptions. Machine-local
+// paths (home, socket, setuid_socket) belong only to local frozen profiles.
+//
+// Every check defaults to NoNewPrivileges=yes with an empty capability bounding
+// set. Only checks explicitly named in SetuidChecks may use a separate scoped
+// setuid-helper unit (for helpers such as fusermount3).
 type CheckUserPolicy struct {
 	User         string   `json:"user"`
 	Group        string   `json:"group,omitempty"`
@@ -72,6 +85,7 @@ type CheckUserPolicy struct {
 	SetuidChecks []string `json:"setuid_checks,omitempty"`
 }
 
+// Clone returns a deep copy of p, or nil when p is nil.
 func (p *CheckUserPolicy) Clone() *CheckUserPolicy {
 	if p == nil {
 		return nil
@@ -83,6 +97,7 @@ func (p *CheckUserPolicy) Clone() *CheckUserPolicy {
 	return &cp
 }
 
+// EffectiveGroup returns the primary group name, defaulting to User.
 func (p *CheckUserPolicy) EffectiveGroup() string {
 	if p == nil {
 		return ""
@@ -93,6 +108,8 @@ func (p *CheckUserPolicy) EffectiveGroup() string {
 	return p.User
 }
 
+// AllowsSetuidCheck reports whether checkID is explicitly named as a per-check
+// setuid-helper exception.
 func (p *CheckUserPolicy) AllowsSetuidCheck(checkID string) bool {
 	if p == nil || checkID == "" {
 		return false
@@ -105,6 +122,8 @@ func (p *CheckUserPolicy) AllowsSetuidCheck(checkID string) bool {
 	return false
 }
 
+// SetuidCheckList returns a deterministic sorted copy of configured per-check
+// setuid-helper exceptions.
 func (p *CheckUserPolicy) SetuidCheckList() []string {
 	if p == nil || len(p.SetuidChecks) == 0 {
 		return nil
@@ -114,10 +133,14 @@ func (p *CheckUserPolicy) SetuidCheckList() []string {
 	return out
 }
 
+// ValidCheckUserName reports whether name is an admissible dedicated check
+// account or primary group name.
 func ValidCheckUserName(name string) bool {
 	return checkUserNamePattern.MatchString(name) && !reservedCheckAccountNames[name]
 }
 
+// Validate checks p for syntactic and security invariants. When portable is
+// true, machine-local paths (home, socket, setuid_socket) are refused.
 func (p *CheckUserPolicy) Validate(portable bool) error {
 	if p == nil {
 		return nil
@@ -156,6 +179,8 @@ func (p *CheckUserPolicy) Validate(portable bool) error {
 	return nil
 }
 
+// Describe returns an honest human-readable description of the dedicated check
+// account boundary and any per-check setuid exceptions.
 func (p *CheckUserPolicy) Describe() string {
 	if p == nil {
 		return "none (same uid)"

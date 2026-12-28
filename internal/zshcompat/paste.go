@@ -2,6 +2,8 @@ package zshcompat
 
 import "strings"
 
+// PasteWord matches G's shell_paste_word byte spelling. It emits one inert
+// bash/zsh word, never raw controls or non-ASCII bytes. It does not execute it.
 func PasteWord(value string) string {
 	printable := true
 	for index := 0; index < len(value); index++ {

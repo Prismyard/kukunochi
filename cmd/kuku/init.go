@@ -12,6 +12,7 @@ import (
 
 	"github.com/prismyard/kukunochi/internal/kukupolicy"
 	"github.com/prismyard/kukunochi/internal/kukusetup"
+	"github.com/prismyard/kukunochi/internal/linepolicy"
 )
 
 func runInit(ctx context.Context, args []string, out, diag io.Writer) int {
@@ -45,7 +46,7 @@ func runInitInput(ctx context.Context, args []string, input io.Reader, terminal 
 			request.JJGuards = key == "--jj-guards"
 			continue
 		}
-		if len(args) == 0 || key != "--repo" && key != "--home" && key != "--jj" && key != "--git" && key != "--check" && key != "--check-tool" && key != "--check-arg" && key != "--direct-mode" && key != "--isolation" && key != "--check-user" || key != "--check-arg" && seen[key] {
+		if len(args) == 0 || key != "--repo" && key != "--home" && key != "--line" && key != "--jj" && key != "--git" && key != "--check" && key != "--check-tool" && key != "--check-arg" && key != "--direct-mode" && key != "--isolation" && key != "--check-user" || key != "--check-arg" && seen[key] {
 			return usageRefusal(diag, "invalid, duplicate or incomplete init option: "+key, "run kuku --help and supply explicit repository, home, JJ and check tool")
 		}
 		value := args[0]
@@ -61,6 +62,11 @@ func runInitInput(ctx context.Context, args []string, input io.Reader, terminal 
 			request.Repository = value
 		case "--home":
 			request.Home = value
+		case "--line":
+			if err := (linepolicy.Lines{Primary: value, BoughPrefix: "bough/"}).Validate(); err != nil {
+				return usageRefusal(diag, "invalid --line "+value+": "+err.Error(), "pass a valid primary bookmark name such as main, master, or trunk (not under bough/)")
+			}
+			request.PrimaryLine = value
 		case "--jj":
 			request.JJ = value
 		case "--git":
@@ -105,7 +111,6 @@ func runInitInput(ctx context.Context, args []string, input io.Reader, terminal 
 			}
 		}
 		humanText := func(value string) string {
-			value = strings.ReplaceAll(value, "BIFROST_", "")
 			value = strings.ReplaceAll(value, "House policy", "project policy")
 			return strings.ReplaceAll(value, "remove this setting", "use a dedicated Kuku home")
 		}

@@ -124,6 +124,8 @@ func processFilesystemPath(mount procview.Mount, path string) (string, error) {
 	return filepath.Join(mount.Root, rel), nil
 }
 
+// Every directory descent uses a retained parent descriptor, never a symlink.
+// The second complete census is the mutation fence; this is not a kernel lock.
 func captureProcessObjectCensus(ctx context.Context, target string, limit int) (processObjectCensus, error) {
 	out := processObjectCensus{Target: target, Objects: map[processObjectKey]string{}}
 	if ctx == nil || !canonicalPath(target) || target == "/" || limit < 1 {
@@ -361,6 +363,7 @@ type processTaskSnapshot struct {
 	RootBefore       *processReferenceInfo
 }
 
+// A chroot-filtered table is not a namespace-wide absence proof.
 func (v *processTaskSnapshot) FullMountView(hostRoot processObjectKey) bool {
 	return v.RootBefore != nil && v.RootBefore.Object == hostRoot && v.RootBefore.Path == "/"
 }

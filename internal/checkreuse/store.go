@@ -1,3 +1,5 @@
+// Package checkreuse indexes immutable green evidence by exact execution inputs.
+// An index is a locator, not evidence: its consumer must validate the receipt.
 package checkreuse
 
 import (
@@ -37,6 +39,8 @@ type index struct {
 	ReceiptSHA256 string `json:"receipt_sha256"`
 }
 
+// Lookup reads one exact name; it never enumerates receipts or compares runs.
+// Only absence is a miss. Malformed or substituted custody is an error.
 func Lookup(directory string, key Key) (string, bool, error) {
 	digest, err := key.Digest()
 	if err != nil {
@@ -60,6 +64,8 @@ func Lookup(directory string, key Key) (string, bool, error) {
 	return v.ReceiptSHA256, true, nil
 }
 
+// Publish preserves the first exact-key locator. A later run cannot replace it.
+// Publication is ordered after the caller's immutable GREEN receipt publication.
 func Publish(directory string, key Key, receiptSHA256 string) error {
 	digest, err := key.Digest()
 	if err != nil || !state.Hex(receiptSHA256, 64) {

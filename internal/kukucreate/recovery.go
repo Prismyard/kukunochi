@@ -37,6 +37,8 @@ func (e *Engine) original(ctx context.Context, name string, key boughpublic.Gene
 	return snapshot, row, origin, nil
 }
 
+// Recover never makes a replacement request. Once initiated, only actual
+// retained native chronology can advance this original request; no CAS replays.
 func (e *Engine) Recover(ctx context.Context, name string, key boughpublic.Generation, record state.Reference, streams guardruntime.Streams) (result Result, err error) {
 	if err = e.ready(ctx); err != nil {
 		return result, err

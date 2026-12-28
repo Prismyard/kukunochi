@@ -29,6 +29,8 @@ func (e *protectedHistoryFailure) Error() string {
 }
 func (e *protectedHistoryFailure) Unwrap() error { return errors.Join(ErrProtectedHistory, e.cause) }
 
+// ProtectedHistoryReason distinguishes an unavailable immutable proof from a
+// canceled or failed read. Unknown query failures never imply missing history.
 func ProtectedHistoryReason(err error) string {
 	var failure *protectedHistoryFailure
 	if errors.As(err, &failure) {
@@ -61,6 +63,8 @@ func historyReadFailure(ctx context.Context, id string, err error) error {
 	return historyFailure("transient", err)
 }
 
+// A whole bounded prefix can exceed the ordinary 1 MiB query ceiling. Only
+// history metadata gets this larger hard limit; argv and custody stay pinned.
 func (r Reader) protectedOperationPrefix(ctx context.Context, root, id string, limit int) ([]byte, error) {
 	args := []string{"-R", root, "--at-operation", id, "--ignore-working-copy", "op", "log", "--no-graph", "-n", strconv.Itoa(limit), "-T", scopeOperationsTemplate}
 	result := helpers.RunProcess(ctx, helpers.ProcessSpec{Path: r.Executable, Args: args, Dir: r.Dir, Env: r.Env, OutputLimit: protectedHistoryOutputLimit})
@@ -74,6 +78,8 @@ func (r Reader) protectedOperationPrefix(ctx context.Context, root, id string, l
 	return result.Stdout, nil
 }
 
+// operationPages loads immutable operation metadata in bounded pages. The
+// budget bounds memory and process work, not the age of the last receipt.
 type operationPages struct {
 	query scopeQuery
 	root  string
@@ -136,6 +142,9 @@ func (p *operationPages) row(ctx context.Context, id string) (scopeOperation, er
 	return p.rows[id], nil
 }
 
+// Public op-log order is descendant-before-ancestor. Introducing old paint at
+// from therefore classifies every old row before it is processed, on all paths.
+// A shared pending frontier is a complete cut; no old-log subtraction is needed.
 func (p *operationPages) interval(ctx context.Context, from, to string) (map[string]scopeOperation, error) {
 	const current, shared = uint8(2), uint8(3)
 	for limit := 1024; ; limit *= 2 {
@@ -184,6 +193,8 @@ func (p *operationPages) interval(ctx context.Context, from, to string) (map[str
 	}
 }
 
+// LatestOperation selects by ancestry, never timestamps or log display order.
+// Serialized completed receipts must have a unique descendant-most anchor.
 func (r Reader) LatestOperation(ctx context.Context, root, head string, candidates []string) (string, error) {
 	return latestOperation(ctx, r, root, head, candidates)
 }
@@ -250,6 +261,11 @@ func latestOperation(ctx context.Context, q scopeQuery, root, head string, candi
 	return latest, nil
 }
 
+// VerifyProtectedUnchanged proves the entire retained DAG interval. Mainline
+// views must retain expected; reconciled side branches may retain an older
+// fork view, but no side-branch edge may change either protected bookmark.
+// at_operation and exactly batch these immutable view checks inside JJ's own
+// index, without parsing human op-diff output or private operation objects.
 func (r Reader) VerifyProtectedUnchanged(ctx context.Context, root, from, to, primary, expected string) error {
 	return verifyProtectedUnchanged(ctx, r, root, from, to, primary, expected)
 }

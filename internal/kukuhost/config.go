@@ -21,6 +21,8 @@ const (
 	MaxAuthorizations            = 256
 )
 
+// ClientConfig is operator configuration, never a field accepted from a wire
+// request. An omitted mode is off and cannot be enabled by the environment.
 type ClientConfig struct {
 	Version int        `json:"version"`
 	Mode    ClientMode `json:"mode"`
@@ -28,6 +30,10 @@ type ClientConfig struct {
 	SSH     SSHConfig  `json:"ssh"`
 }
 
+// SSHConfig intentionally has no arbitrary flags, environment, proxy, shell,
+// or remote argument vector. RemoteCommand is an absolute executable invoked
+// only with the literal "stones receive". Production SSH keys should force
+// exactly that command and bind their principal on the server side.
 type SSHConfig struct {
 	SSHPath        string `json:"ssh_path"`
 	Host           string `json:"host"`
@@ -77,6 +83,9 @@ func (s SSHConfig) Validate() error {
 	return nil
 }
 
+// The process runner reopens these names for exec and SSH. Each ancestor
+// must protect its entry from replacement by other users. A root-owned
+// sticky directory can safely contain an account-owned private directory.
 func (s SSHConfig) checkLocalFiles() error {
 	for _, pin := range []struct {
 		name, path string
@@ -181,6 +190,8 @@ func EncodeClientConfig(c ClientConfig) ([]byte, error) {
 	return raw, err
 }
 
+// Authorization binds an authenticated transport principal to an exact author
+// and destination. Request.Actor alone is a claim and never authentication.
 type Authorization struct {
 	Principal  string `json:"principal"`
 	Actor      string `json:"actor"`
@@ -263,6 +274,9 @@ func Authorize(rows []Authorization, principal string, request Request) error {
 	return errors.New("Stones principal is not authorized for this author and destination")
 }
 
+// SSHArgs uses fixed options before an explicit destination separator. OpenSSH
+// passes the one metacharacter-free absolute command to its remote command
+// channel; neither local code nor request data constructs a shell program.
 func (s SSHConfig) SSHArgs() ([]string, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err

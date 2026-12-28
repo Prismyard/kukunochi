@@ -57,6 +57,9 @@ type offPrivateWorld struct {
 	paths []offMount
 }
 
+// OffNative is a source-owned lifetime, not a mode selector or imported proof.
+// Contexts are mandatory: a closed or unavailable lifetime never falls back to
+// an ordinary subprocess. Each invocation still proves its own teardown.
 type OffNative struct {
 	mu       sync.Mutex
 	active   sync.WaitGroup
@@ -274,6 +277,8 @@ func (l *OffNative) Verify(spec helpers.ProcessSpec, result OffNativeResult) err
 	return nil
 }
 
+// RunProcess is the mandatory helpers boundary. No unverified result escapes
+// through the ordinary reader/mutator interface.
 func (l *OffNative) RunProcess(ctx context.Context, spec helpers.ProcessSpec) helpers.ProcessResult {
 	result := l.Run(ctx, spec)
 	if err := l.Verify(spec, result); err != nil {

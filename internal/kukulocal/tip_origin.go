@@ -41,6 +41,8 @@ type localHistoryProofs struct {
 	proved map[string]localHistoryRootProof
 }
 
+// withLocalHistoryProofs retains successful immutable ancestry proofs only for
+// one command. Receipt bytes and causal links are still validated on every use.
 func withLocalHistoryProofs(ctx context.Context) context.Context {
 	return context.WithValue(ctx, localHistoryProofKey{}, &localHistoryProofs{proved: map[string]localHistoryRootProof{}})
 }
@@ -88,6 +90,8 @@ func latestLocalOperation(ctx context.Context, reader jj.Reader, repository, ope
 	return latest, nil
 }
 
+// LegacyRootOrderError holds ambiguous retained roots without treating an
+// unrelated linked chain, a clock, or an unavailable proof as an ordering.
 type LegacyRootOrderError struct {
 	Transactions []string
 	Operations   []string
@@ -117,19 +121,29 @@ func (e *LegacyRootOrderError) LegacyRootOrderReason() string {
 	return jj.ProtectedHistoryReason(e.Cause)
 }
 
+// LegacyRootTransactions gives command adapters a typed HOLD without making
+// them depend on the implementation's underlying JJ history failure.
 func (e *LegacyRootOrderError) LegacyRootTransactions() []string {
 	return append([]string(nil), e.Transactions...)
 }
 
+// TipOrigin is read-only advice, never admission. A validated LANDED pair
+// names a tip Kuku checked; otherwise only the note for this exact profile can
+// distinguish its init baseline from a tip moved outside Kuku. Missing notes
+// and held evidence remain unknown rather than becoming an external-move claim.
 func TipOrigin(configuration settings.Configuration, tip string) (string, error) {
 	origin, _, _, err := tipEvidence(context.Background(), configuration, tip, "", nil)
 	return origin, err
 }
 
+// TipOriginObserved also proves that no raw away-and-back movement occurred
+// since the last completed receipt (or the original init operation).
 func TipOriginObserved(ctx context.Context, configuration settings.Configuration, tip land.LocalObservation, reader jj.Reader) (string, error) {
 	return conventionalTipOriginObserved(ctx, configuration, tip, reader)
 }
 
+// DiagnosticTipOriginObserved includes authenticated public FOLD origin. This
+// read-only entry point must not run under a held generation lock.
 func DiagnosticTipOriginObserved(ctx context.Context, configuration settings.Configuration, tip land.LocalObservation, reader jj.Reader) (string, error) {
 	origin, err := TipOriginObserved(ctx, configuration, tip, reader)
 	if err != nil || origin != TipExternal {
@@ -167,6 +181,9 @@ func conventionalTipOriginObserved(ctx context.Context, configuration settings.C
 	return origin, nil
 }
 
+// A command captures native execution evidence off guard. Its held callbacks
+// repeat the endpoint observation and revalidate retained evidence and history
+// without reacquiring the generation lock.
 type foldTipProof struct {
 	observation *PublicBoughObservation
 }
@@ -256,6 +273,9 @@ func (p *foldTipProof) prove(ctx context.Context, cfg settings.Configuration, su
 	return receipt.NativeTransactionID(origin.(foldPrimaryOrigin).request, "primary"), nil
 }
 
+// ReadOnlyObserver uses the same optional physical probe as landing. Signed
+// adapters retain their own admission; old profiles without Git keep the
+// historical JJ-only observation ceiling. It never opens an admission or lock.
 func ReadOnlyObserver(configuration settings.Configuration, reader jj.Reader) land.LocalObserver {
 	d := configuration.View()
 	observer := land.LocalObserver{Reader: reader, Repository: d.Roots.Repository, PrimaryReference: d.Lines().Primary}

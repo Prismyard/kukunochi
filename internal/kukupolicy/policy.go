@@ -1,3 +1,8 @@
+// Package kukupolicy admits the portable v0.1 kuku check policy subset: one
+// protected line, named ordered check profiles, host or tree tools, argv,
+// literal environment values, an optional relative working directory, and
+// bounded execution limits. Other policy features refuse instead of being
+// ignored. Admission is pure and never consults the filesystem or environment.
 package kukupolicy
 
 import (
@@ -60,6 +65,8 @@ type Policy struct {
 	digest        string
 }
 
+// ReviewPolicy configures an optional human-review gate on landing.
+// Omitted or empty required_for leaves human review off by default for agents.
 type ReviewPolicy struct {
 	RequiredFor []string `json:"required_for,omitempty"`
 }
@@ -92,6 +99,8 @@ func (r *ReviewPolicy) Validate() error {
 	return nil
 }
 
+// Match reports whether landing for actor and classes requires human review,
+// returning the first matching rule.
 func (r *ReviewPolicy) Match(actor string, classes []string) (string, bool) {
 	if r == nil || len(r.RequiredFor) == 0 {
 		return "", false
@@ -124,6 +133,8 @@ type Check struct {
 	Params Params            `json:"params,omitempty"`
 }
 
+// Tool contains exactly one of Host (a name resolved by the runner) or Tree
+// (a clean relative path in the checked tree).
 type Tool struct {
 	Host string
 	Tree string
@@ -174,6 +185,7 @@ type wireParams struct {
 	Dir json.RawMessage `json:"dir,omitempty"`
 }
 
+// Raw numbers distinguish an omitted limit (default) from explicit zero/null.
 type wireLimits struct {
 	OutputBytes    json.RawMessage `json:"output_bytes,omitempty"`
 	TimeoutSeconds json.RawMessage `json:"timeout_seconds,omitempty"`
@@ -187,6 +199,8 @@ var (
 	versionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 )
 
+// Decode admits only this package's supported policy subset and binds the exact
+// validated input bytes, including whitespace, to Digest.
 func Decode(raw []byte) (Policy, error) {
 	var p Policy
 	if len(raw) == 0 || len(raw) > MaxPolicyBytes {
@@ -296,16 +310,23 @@ func Decode(raw []byte) (Policy, error) {
 	return p, nil
 }
 
+// ExecutableBinding identifies the concrete absolute executable path and
+// SHA-256 bytes pinned by a local profile check.
 type ExecutableBinding struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
 }
 
+// LocalProfileBinding captures the concrete machine-local identity folded into
+// a synthesized local-profile Policy digest so distinct executables, bytes, or
+// immutable profile generations never collide on Policy.Digest().
 type LocalProfileBinding struct {
 	ProfileSHA256 string                       `json:"profile_sha256,omitempty"`
 	Executables   map[string]ExecutableBinding `json:"executables,omitempty"`
 }
 
+// LocalLandEnvDefaults returns the Go-offline environment defaults applied to
+// every local land and local-profile check execution (beyond ExecutionEnvironment).
 func LocalLandEnvDefaults() map[string]string {
 	return map[string]string{
 		"GOENV":   "off",
@@ -316,6 +337,11 @@ func LocalLandEnvDefaults() map[string]string {
 	}
 }
 
+// FromLocalProfile constructs an advice-only Policy from an already-consented
+// immutable local profile. Unlike Decode (which validates portable committed
+// .kuku/policy.json files), it accepts the local profile's literal consented
+// argv while preserving every line, bound, environment, toolchain, isolation,
+// and check-user invariant.
 func FromLocalProfile(line string, checks map[string]Check, selected []string, limits Limits, isolation *CheckIsolationPolicy, checkUser *CheckUserPolicy, binding ...LocalProfileBinding) (Policy, error) {
 	var p Policy
 	if !ValidBookmark(line) {
@@ -433,6 +459,8 @@ func FromLocalProfile(line string, checks map[string]Check, selected []string, l
 	return p, nil
 }
 
+// compareVersions compares strictly validated decimal MAJOR.MINOR.PATCH values
+// without converting components to integers, so their size cannot overflow.
 func compareVersions(a, b string) int {
 	left, right := strings.Split(a, "."), strings.Split(b, ".")
 	for i := range left {
@@ -456,6 +484,9 @@ func toolchainOverride(key, value string) error {
 	return nil
 }
 
+// ExecutionEnvironment is shared by admission and staging so the runner's
+// environment bound includes exactly the private defaults actually supplied.
+// It reads no host environment and never changes the caller's overrides.
 func ExecutionEnvironment(overrides map[string]string, pathValue, home, tmp string) []string {
 	env := map[string]string{"PATH": pathValue, "HOME": home, "TMPDIR": tmp, "TMP": tmp, "TEMP": tmp, "LC_ALL": "C", "TZ": "UTC", "GOTOOLCHAIN": "local", "RUSTUP_AUTO_INSTALL": "0", "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "XDG_CACHE_HOME": filepath.Join(home, ".cache"), "XDG_DATA_HOME": filepath.Join(home, ".local", "share")}
 	for key, value := range overrides {
@@ -472,6 +503,8 @@ func (p Policy) SelectedIDs() []string {
 	return append([]string(nil), p.CheckProfiles[p.Line.Checks]...)
 }
 
+// UnselectedIDs returns the sorted check IDs configured in p.Checks that are
+// not in p.SelectedIDs().
 func (p Policy) UnselectedIDs() []string {
 	selected := make(map[string]bool, len(p.CheckProfiles[p.Line.Checks]))
 	for _, id := range p.CheckProfiles[p.Line.Checks] {
@@ -527,6 +560,8 @@ func decodeLimits(w wireLimits) (Limits, error) {
 	return l, nil
 }
 
+// ValidBookmark is the shared portable protected-line validation. It admits no
+// blank, control-bearing, absolute, escaping, or remote-shaped names.
 func ValidBookmark(s string) bool {
 	if s == "" || len(s) > 255 || strings.Contains(s, "@") || !relativePath(s, false) {
 		return false
@@ -551,6 +586,8 @@ func relativePath(s string, allowDot bool) bool {
 	return true
 }
 
+// No shell parsing is performed. Path-valued options use a separate argv value
+// or '='; ambiguous attached short-option paths are outside this first subset.
 func portableValue(s string) bool {
 	if strings.Contains(s, "\\") || hasControl(s) {
 		return false
@@ -582,6 +619,8 @@ func hasControl(s string) bool {
 	return false
 }
 
+// ReservedEnvironment identifies names owned by private execution staging.
+// Profile-bound local execution uses the same loader and scratch boundaries.
 func ReservedEnvironment(key string) bool { return reservedEnv(key) }
 
 func reservedEnv(key string) bool {
@@ -609,6 +648,11 @@ func invalid(message string) *Error {
 	return &Error{PolicyInvalid, message, "edit .kuku/policy.json to use the supported portable kuku.policy.v1 subset"}
 }
 
+// CheckCommand resolves a configured check argv to the command that actually
+// runs. A leading /usr/bin/env or /bin/env is never executed: its NAME=value
+// assignments are applied to environment and the executable that follows them
+// is the one that is measured, pinned and run. It is pure, so preparing a
+// profile and admitting it resolve the same executable.
 func CheckCommand(input, environment []string) ([]string, []string, error) {
 	argv := append([]string{}, input...)
 	if len(argv) == 0 {
@@ -646,6 +690,9 @@ func CheckCommand(input, environment []string) ([]string, []string, error) {
 	return argv, environment, nil
 }
 
+// ShellProgramArgument identifies only the leading -c program slot of known
+// shells. After a script/operand or --, later -c words are ordinary arguments.
+// Options that consume operands are deliberately outside this small grammar.
 func ShellProgramArgument(argv []string) int {
 	if len(argv) == 0 {
 		return -1
@@ -678,6 +725,8 @@ func ShellProgramArgument(argv []string) int {
 	return -1
 }
 
+// ValidateCommittedCheckArgv fences standalone path arguments, not shell
+// programs or environment values. The measured executable has its own pin.
 func ValidateCommittedCheckArgv(input []string) error {
 	argv, _, err := CheckCommand(input, []string{})
 	if err != nil {

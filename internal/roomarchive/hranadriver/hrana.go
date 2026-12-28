@@ -1,3 +1,9 @@
+// Package hranadriver provides a stdlib-only Hrana v2/v3 over HTTPS
+// database/sql driver for opt-in remote archive mirrors (libsql:// and https://).
+//
+// Remote endpoints are strictly after-commit mirrors/outboxes and are never
+// local archive authority. Every SQL statement is checked against the closed
+// room-archive SQL subset before any network request is issued.
 package hranadriver
 
 import (
@@ -14,6 +20,7 @@ import (
 	"unicode/utf8"
 )
 
+// Sentinel errors returned by hranadriver.
 var (
 	ErrInvalidConfig    = errors.New("hranadriver: invalid configuration")
 	ErrSQLNotAllowed    = errors.New("hranadriver: SQL statement outside archive subset")
@@ -24,10 +31,11 @@ var (
 )
 
 const (
+	// DefaultMaxResponseBytes caps any single HTTP pipeline response body (16 MiB).
 	DefaultMaxResponseBytes int64 = 16 << 20
-
+	// DefaultTimeout is the default per-request HTTP timeout.
 	DefaultTimeout = 30 * time.Second
-
+	// maxArchiveSQLLen bounds any single SQL statement sent over Hrana.
 	maxArchiveSQLLen = 16 << 10
 )
 
@@ -93,6 +101,9 @@ type hranaError struct {
 	Code    string `json:"code,omitempty"`
 }
 
+// ValidateEndpoint validates raw, rejects credentials/query/fragment/unsafe
+// schemes, maps libsql:// to https://, and returns the canonical HTTP base URL
+// alongside its sanitized display form.
 func ValidateEndpoint(raw string, allowLoopbackHTTP bool) (httpBase string, sanitized string, err error) {
 	if raw == "" || len(raw) > 512 || !utf8.ValidString(raw) || strings.ContainsAny(raw, " \t\r\n\x00") {
 		return "", "", fmt.Errorf("%w: invalid endpoint", ErrInvalidConfig)
@@ -271,6 +282,9 @@ var allowedArchiveTables = map[string]bool{
 	"archive_remote_receipts":   true,
 }
 
+// validateArchiveSQL enforces that query belongs to the closed room-archive
+// SQL subset and rejects multi-statement injection, comments, PRAGMAs, ATTACH,
+// DROP, ALTER, or non-archive table targets.
 func validateArchiveSQL(query string) error {
 	if len(query) == 0 || len(query) > maxArchiveSQLLen || !utf8.ValidString(query) || strings.IndexByte(query, 0) >= 0 {
 		return ErrSQLNotAllowed
@@ -353,6 +367,8 @@ func selectTargetsOnlyArchiveTables(upperFields []string) bool {
 	return sawFrom
 }
 
+// stripSingleQuotedLiterals replaces SQL single-quoted literals with ” while
+// rejecting unclosed string literals.
 func stripSingleQuotedLiterals(q string) (string, bool) {
 	var out strings.Builder
 	out.Grow(len(q))

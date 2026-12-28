@@ -5,6 +5,9 @@ import (
 	"strings"
 )
 
+// ValidatePendingGenerationIntent exposes the existing generation-intent law
+// to read-only retention consumers. It proves no completion or mutation right.
+// Other maintenance families remain unsupported and must fail closed.
 func ValidatePendingGenerationIntent(record RootRecord, policy ValidationPolicy) error {
 	family, transaction, kind, ok := classifyRecordName(record.Name)
 	if !ok || family != FamilyTrunkGeneration || kind != IntentRecord || !isSafeTransaction(transaction, "trunk-generation-") {

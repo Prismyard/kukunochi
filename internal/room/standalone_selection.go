@@ -18,6 +18,8 @@ type releaseInput struct {
 	raw       []byte
 }
 
+// ReleaseSet preserves exact input references. Duplicate room entries hold that
+// room only; neither file order nor the last name mentioned selects a release.
 type ReleaseSet struct {
 	inputs []releaseInput
 }
@@ -46,6 +48,9 @@ func ReadReleaseSet(refs []state.Reference, now time.Time) (ReleaseSet, error) {
 	return set, nil
 }
 
+// Reference selects only the sole declaration for a room. Exact target and card
+// checks still run in Select and in Engine's complete observation gate (no owner
+// check: any hand may release a room).
 func (s ReleaseSet) Reference(workspace string) (state.Reference, error) {
 	var selected state.Reference
 	count := 0
@@ -109,6 +114,8 @@ func readRequestRelease(r Request, now time.Time) (Release, []byte, ReleaseSet, 
 	return Release{}, nil, ReleaseSet{}, errors.New("selected release unavailable")
 }
 
+// StandaloneTransactions is an index over one fully validated snapshot. Its
+// observations are not authority and never replace Engine's under-lock rescan.
 type StandaloneTransactions struct {
 	landed map[string][]LandedEvidence
 }
@@ -128,6 +135,9 @@ func (s StandaloneTransactions) Find(workspace, target, candidate string) (Lande
 	return rows[0], nil
 }
 
+// ReadStandaloneTransactions performs full receipt validation once for a rooms
+// report, then indexes exact single-head evidence. Train annex membership is a
+// separate W7b consumer and is never guessed from a room's name.
 func ReadStandaloneTransactions(snapshot receipt.RootSnapshot, policy receipt.ValidationPolicy) (StandaloneTransactions, error) {
 	if !canonicalPath(snapshot.Root) {
 		return StandaloneTransactions{}, errors.New("standalone receipt root unavailable")
@@ -171,6 +181,8 @@ func ReadStandaloneTransactions(snapshot receipt.RootSnapshot, policy receipt.Va
 	return index, nil
 }
 
+// DiscoverStandaloneTransaction selects exactly one single-head LANDED pair for
+// an observed empty target and its sole parent, never a caller-selected tx id.
 func DiscoverStandaloneTransaction(snapshot receipt.RootSnapshot, policy receipt.ValidationPolicy, workspace, target, candidate string) (LandedEvidence, error) {
 	index, err := ReadStandaloneTransactions(snapshot, policy)
 	if err != nil {
